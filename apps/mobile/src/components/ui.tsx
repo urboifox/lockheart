@@ -76,7 +76,13 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   return (
     <View style={{ marginBottom: space(4) }}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput placeholderTextColor={colors.muted} style={styles.input} {...props} />
+      <TextInput
+        placeholderTextColor={colors.muted}
+        style={styles.input}
+        // Password fields: never auto-capitalize or auto-correct what's typed.
+        {...(props.secureTextEntry ? { autoCapitalize: 'none' as const, autoCorrect: false, spellCheck: false } : null)}
+        {...props}
+      />
     </View>
   );
 }
