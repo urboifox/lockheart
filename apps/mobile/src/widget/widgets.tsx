@@ -29,6 +29,8 @@ const PLUM = '#8E3B5F';
 const TEXT_SHADOW = { textShadowColor: '#00000080' as const, textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } };
 const DOT = '#E8456B66';
 const BG = { from: '#FFF4F6', to: '#FFD9E2', orientation: 'TL_BR' } as const;
+/** The countdown widget on the day itself: warm rose instead of blush. */
+const BG_DAY = { from: '#F2668A', to: '#D93A62', orientation: 'TL_BR' } as const;
 
 const heartSvg = (color: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${color}" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.4 2.9 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.1 1.8-1.9 3.3-3.1 5.4-3.1 3.7 0 5.7 3.9 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>`;
@@ -36,7 +38,7 @@ const calendarSvg = (color: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>`;
 const pinSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${ROSE}" d="M12 1.8c-4 0-7.2 3.1-7.2 7.1 0 5.4 7.2 13.3 7.2 13.3s7.2-7.9 7.2-13.3c0-4-3.2-7.1-7.2-7.1z"/><circle cx="12" cy="9" r="2.6" fill="#FFF7F9"/></svg>`;
 
-function Shell({ children, uri }: { children: React.ReactNode; uri?: string }) {
+function Shell({ children, uri, special }: { children: React.ReactNode; uri?: string; special?: boolean }) {
   return (
     <FlexWidget
       clickAction={uri ? 'OPEN_URI' : 'OPEN_APP'}
@@ -46,7 +48,7 @@ function Shell({ children, uri }: { children: React.ReactNode; uri?: string }) {
         width: 'match_parent',
         justifyContent: 'center',
         alignItems: 'center',
-        backgroundGradient: BG,
+        backgroundGradient: special ? BG_DAY : BG,
         borderRadius: 24,
         padding: 12,
       }}
@@ -90,7 +92,15 @@ export function CountdownWidget({ data }: { data: WidgetData | null }) {
   if (!data.countdownDate) return <BigStat icon={calendarSvg(ROSE)} big="—" small="Set a date in the app" />;
   const days = daysUntilLocal(data.countdownDate);
   const label = data.countdownLabel || 'our date';
-  if (days === 0) return <BigStat icon={calendarSvg(ROSE)} big="Today" small={label} />;
+  if (days === 0)
+    return (
+      <Shell special>
+        <SvgWidget svg={heartSvg(WHITE)} style={{ width: 26, height: 26 }} />
+        <TextWidget text="Today" maxLines={1} style={{ fontSize: 38, color: WHITE, fontWeight: 'bold', marginTop: 2 }} />
+        <TextWidget text={label} maxLines={2} truncate="END" style={{ fontSize: 13, color: WHITE, textAlign: 'center' }} />
+        <TextWidget text="♡ ♡ ♡" maxLines={1} style={{ fontSize: 11, color: '#FFFFFFB3', marginTop: 3 }} />
+      </Shell>
+    );
   if (days < 0) return <BigStat icon={calendarSvg(ROSE)} big={String(-days)} small={`days since ${label}`} />;
   return <BigStat icon={calendarSvg(ROSE)} big={String(days)} small={`${days === 1 ? 'day' : 'days'} until ${label}`} />;
 }

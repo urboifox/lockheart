@@ -4,6 +4,7 @@ import { requestWidgetUpdate, type WidgetInfo } from 'react-native-android-widge
 import { CountdownWidget, DistanceWidget, DrawingWidget, TogetherWidget, WIDGETS, type WidgetName } from '../widget/widgets';
 import { api } from './api';
 import { API_URL } from './config';
+import { syncCountdownReminders } from './reminders';
 import { getToken } from './session';
 import {
   loadWidgetData,
@@ -73,6 +74,10 @@ export async function refreshWidget(known?: CoupleInfo | null): Promise<void> {
       }
     }
     await saveWidgetData(data);
+    // Same moment the countdown may have changed (app open, partner's push, sign-out): keep reminders in step.
+    await syncCountdownReminders(data.paired ? data.countdownDate : null, data.countdownLabel).catch((e) =>
+      console.warn('[reminders]', e),
+    );
   } finally {
     await renderWidgetsFromCache([WIDGETS.distance, WIDGETS.countdown, WIDGETS.together]);
   }

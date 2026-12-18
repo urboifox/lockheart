@@ -62,7 +62,7 @@ export default function Home() {
           i={1}
           icon="calendar"
           big={days == null ? '—' : days === 0 ? 'Today' : String(Math.abs(days))}
-          small={days == null ? 'countdown' : couple?.countdown.label || (days >= 0 ? 'days left' : 'days since')}
+          small={countdownSmall(days, couple?.countdown.label ?? null)}
           onPress={goSettings}
         />
         <Stat
@@ -120,6 +120,13 @@ export default function Home() {
       </Animated.View>
     </Screen>
   );
+}
+
+/** Under the countdown number: your own words, "since …" once the day has passed. */
+function countdownSmall(days: number | null, label: string | null): string {
+  if (days == null) return 'countdown';
+  if (days >= 0) return label || (days === 0 ? 'today' : 'days left');
+  return label ? `since ${label}` : 'days since';
 }
 
 function Stat({ i, icon, big, small, onPress }: { i: number; icon: IconName; big: string; small: string; onPress?: () => void }) {

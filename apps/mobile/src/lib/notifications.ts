@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { api } from './api';
+import { ensureReminderChannel } from './reminders';
 
 /**
  * Creates the notification channels. The "thinking of you" channel carries the heartbeat vibration;
@@ -31,6 +32,7 @@ export async function ensureNotificationChannels(): Promise<void> {
     name: 'General',
     importance: AndroidImportance.DEFAULT,
   });
+  await ensureReminderChannel();
   const existing = await Notifications.getNotificationChannelsAsync();
   for (const ch of existing) {
     if (ch.id.startsWith('tap_') && ch.id !== tapId) await Notifications.deleteNotificationChannelAsync(ch.id);
