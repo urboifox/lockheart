@@ -12,9 +12,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const googleServicesFile =
     process.env.GOOGLE_SERVICES_JSON ?? (existsSync('./google-services.json') ? './google-services.json' : undefined);
   const projectId = process.env.EAS_PROJECT_ID ?? config.extra?.eas?.projectId;
+  // Store builds talk to the HTTPS server only; dev builds may use http:// on the LAN.
+  const isProduction = process.env.EAS_BUILD_PROFILE === 'production';
+  const plugins = (config.plugins ?? []).map((p) =>
+    isProduction && Array.isArray(p) && p[0] === 'expo-build-properties'
+      ? [p[0], { ...p[1], android: { ...p[1]?.android, usesCleartextTraffic: false } }]
+      : p,
+  );
 
   return {
     ...(config as ExpoConfig),
+    plugins,
     android: {
       ...config.android,
       ...(googleServicesFile ? { googleServicesFile } : {}),

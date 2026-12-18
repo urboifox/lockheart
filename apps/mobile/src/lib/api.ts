@@ -103,6 +103,7 @@ export const api = {
   login: (username: string, password: string) =>
     request<AuthResponse>('/auth/login', { method: 'POST', json: { username, password }, auth: false }),
   logout: () => request<{ ok: true }>('/auth/logout', { method: 'POST' }),
+  deleteAccount: (password: string) => request<{ ok: true }>('/me', { method: 'DELETE', json: { password } }),
 
   me: () => request<Me>('/me'),
   updateMe: (displayName: string | null) => request<Me>('/me', { method: 'PUT', json: { displayName } }),

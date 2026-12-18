@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
-import { countdownSchema, togetherSchema, locationSchema, pairJoinSchema, pushTokenSchema, updateMeSchema } from '@lockheart/shared';
+import { countdownSchema, deleteAccountSchema, togetherSchema, locationSchema, pairJoinSchema, pushTokenSchema, updateMeSchema } from '@lockheart/shared';
 import type { CoupleInfo } from '@lockheart/shared';
 import type { Deps, HonoEnv, UserRow } from '../context';
 import { daysUntil, haversineKm } from '../geo';
 import { ApiError, body, toMe } from '../http';
-import { newPairCode } from '../security';
+import { newPairCode, verifyPassword } from '../security';
 
 export async function coupleMembers(deps: Deps, coupleId: string) {
   return deps.sql<UserRow[]>`
@@ -30,6 +30,28 @@ export function meRoutes(deps: Deps) {
   const { sql } = deps;
   // Mounted behind requireAuth in app.ts.
   const app = new Hono<HonoEnv>();
+
+  /**
+   * Deletes the account and everything it sent: its drawings (and their image files), its taps,
+   * its sessions. The partner keeps the drawings they sent. Required by Google Play.
+   */
+  app.delete('/me', async (c) => {
+    const user = c.get('user');
+    const { password } = await body(c, deleteAccountSchema);
+    const [row] = await sql<{ password_hash: string }[]>`SELECT password_hash FROM users WHERE id = ${user.id}`;
+    if (!row || !(await verifyPassword(row.password_hash, password))) throw new ApiError(401, 'invalid_credentials');
+
+    const files = await sql<{ storage_key: string; thumb_key: string }[]>`
+      DELETE FROM drawings WHERE sender_user_id = ${user.id} RETURNING storage_key, thumb_key`;
+    await sql`DELETE FROM taps WHERE sender_user_id = ${user.id}`;
+    await sql`DELETE FROM users WHERE id = ${user.id}`; // sessions cascade
+    if (user.couple_id) await deleteCoupleIfEmpty(deps, user.couple_id);
+    for (const f of files) {
+      await deps.storage.delete(f.storage_key).catch(() => {});
+      await deps.storage.delete(f.thumb_key).catch(() => {});
+    }
+    return c.json({ ok: true });
+  });
 
   app.get('/me', async (c) => {
     const user = c.get('user');

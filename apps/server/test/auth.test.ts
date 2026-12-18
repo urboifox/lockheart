@@ -95,3 +95,29 @@ describe('rate limiting', () => {
     }
   });
 });
+
+describe('account deletion', () => {
+  it('needs the password, then removes the account and what it sent; the partner keeps theirs', async () => {
+    const { a, b } = await t.couple();
+    const mine = (await t.upload(a.token)).data.id as string;
+    const theirs = (await t.upload(b.token)).data.id as string;
+    await t.req('POST', '/taps', { token: a.token, json: { pattern: 'heartbeat' } });
+
+    expect((await t.req('DELETE', '/me', { token: a.token, json: { password: 'wrong password' } })).status).toBe(401);
+    expect((await t.req('DELETE', '/me', { token: a.token, json: { password: a.password } })).status).toBe(200);
+
+    expect((await t.req('GET', '/me', { token: a.token })).status).toBe(401);
+    expect((await t.req('POST', '/auth/login', { json: { username: a.username, password: a.password } })).status).toBe(401);
+    const left = (await t.req('GET', '/drawings', { token: b.token })).data.items.map((d: { id: string }) => d.id);
+    expect(left).toEqual([theirs]);
+    expect(left).not.toContain(mine);
+    expect((await t.req('GET', '/me', { token: b.token })).data.paired).toBe(false);
+  });
+});
+
+describe('public pages', () => {
+  it('serves the privacy policy and account deletion page without sign-in', async () => {
+    expect((await t.req('GET', '/privacy')).status).toBe(200);
+    expect((await t.req('GET', '/delete-account')).status).toBe(200);
+  });
+});

@@ -46,6 +46,8 @@ export default function Settings() {
   const [name, setName] = useState(me?.displayName ?? '');
   const [auto, setAuto] = useState(true);
   const [testing, setTesting] = useState(false);
+  const [deleting, setDeleting] = useState<null | 'ask' | 'busy'>(null);
+  const [password, setPassword] = useState('');
 
   // Copy the saved countdown into the form whenever fresh couple data arrives
   // (state adjusted during render instead of in an effect).
@@ -127,6 +129,25 @@ export default function Settings() {
     if (await dialog.confirm({ title: 'Sign out?', confirmLabel: 'Sign out' })) await signOut();
   };
 
+  const deleteAccount = async () => {
+    const ok = await dialog.confirm({
+      title: 'Delete your account?',
+      message: 'This permanently deletes your account and every drawing you sent. It can’t be undone.',
+      confirmLabel: 'Delete forever',
+      destructive: true,
+    });
+    if (!ok) return;
+    setDeleting('busy');
+    try {
+      await api.deleteAccount(password);
+      toast('Your account was deleted');
+      await signOut();
+    } catch (err) {
+      toast(errorMessage(err), true);
+      setDeleting('ask');
+    }
+  };
+
   const together = couple?.togetherSince ?? null;
 
   return (
@@ -190,6 +211,17 @@ export default function Settings() {
       <Animated.View entering={FadeInDown.delay(240).duration(400)}>
         {paired && <Button title="Unpair" icon="heart-dislike-outline" variant="danger" onPress={leave} />}
         <Button title="Sign out" icon="log-out-outline" variant="ghost" onPress={confirmSignOut} />
+        {deleting ? (
+          <View style={[s.section, { marginTop: space(4) }]}>
+            <Text style={s.sectionTitle}>Delete account</Text>
+            <Muted>Type your password to permanently delete your account and everything you sent.</Muted>
+            <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />
+            <Button title="Delete my account" variant="danger" onPress={deleteAccount} loading={deleting === 'busy'} disabled={!password} />
+            <Button title="Cancel" variant="ghost" onPress={() => (setDeleting(null), setPassword(''))} />
+          </View>
+        ) : (
+          <Button title="Delete account" variant="ghost" onPress={() => setDeleting('ask')} style={{ opacity: 0.7 }} />
+        )}
         <Muted style={{ textAlign: 'center', marginTop: space(4) }}>Server: {API_URL || 'not set'}</Muted>
       </Animated.View>
     </Screen>

@@ -6,6 +6,7 @@ import { requireAuth } from './http';
 import { authRoutes } from './routes/auth';
 import { drawingRoutes } from './routes/drawings';
 import { meRoutes } from './routes/me';
+import { pageRoutes } from './pages';
 
 export function createApp(deps: Deps) {
   const app = new Hono<HonoEnv>();
@@ -22,6 +23,7 @@ export function createApp(deps: Deps) {
   });
 
   app.route('/auth', authRoutes(deps));
+  app.route('/', pageRoutes());
 
   // Everything else needs a session (checked once per request).
   const authed = new Hono<HonoEnv>();

@@ -1,0 +1,61 @@
+import { Hono } from 'hono';
+
+/**
+ * Public pages Google Play asks for: a privacy policy and an account deletion page.
+ * Linked from the Play Console as https://<domain>/privacy and https://<domain>/delete-account.
+ */
+const page = (title: string, body: string) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title} · Lockheart</title>
+<style>
+  body{font:16px/1.6 system-ui,sans-serif;max-width:680px;margin:0 auto;padding:32px 20px;color:#3A1F2A;background:#FFF7F8}
+  h1{color:#E8456B;font-size:28px;margin-bottom:4px} h2{font-size:18px;margin-top:28px} li{margin:4px 0}
+  .muted{color:#8C6B77;font-size:14px}
+</style></head><body>${body}</body></html>`;
+
+const PRIVACY = page(
+  'Privacy policy',
+  `<h1>Lockheart privacy policy</h1>
+<p class="muted">Last updated: December 2026</p>
+<p>Lockheart is a private app for two people: you draw something, and it becomes your partner's lock screen.
+This page explains what the app stores and why.</p>
+<h2>What we store</h2>
+<ul>
+  <li><b>Account</b>: your username, an optional display name, and your password (stored only as a one-way hash).</li>
+  <li><b>Drawings</b>: the drawings and photos you send to your partner, as image files.</li>
+  <li><b>Approximate location</b>: your phone's last known position, updated when you open the app. It is used only to show the distance between you and your partner, and only your partner sees that distance (never your exact location).</li>
+  <li><b>Taps and dates</b>: when you send a "thinking of you" tap, and the dates you set (together since, countdown).</li>
+  <li><b>Push token</b>: an identifier so your phone can receive your partner's drawings and taps.</li>
+</ul>
+<h2>Who can see it</h2>
+<p>Only you and the one person you paired with. Images are never public: they're only served to the two of you after sign-in.
+Nothing is sold, used for ads, or shared with anyone else. Push notifications are delivered through Expo and Google Firebase Cloud Messaging, which see only the push token and the notification itself.</p>
+<h2>Where it's stored</h2>
+<p>On Lockheart's own server, over encrypted (HTTPS) connections.</p>
+<h2>Deleting your data</h2>
+<p>You can delete your account at any time in the app: <b>Settings → Delete account</b>. This permanently removes your account and everything you sent.
+See <a href="/delete-account">how to delete your account</a>.</p>
+<h2>Contact</h2>
+<p>Open an issue at <a href="https://github.com/urboifox/lockheart">github.com/urboifox/lockheart</a>.</p>`,
+);
+
+const DELETE_ACCOUNT = page(
+  'Delete your account',
+  `<h1>Delete your Lockheart account</h1>
+<p>In the app, open <b>Settings → Delete account</b>, type your password, and confirm.</p>
+<h2>What gets deleted</h2>
+<ul>
+  <li>Your account (username, display name, password hash) and all your sign-ins.</li>
+  <li>Every drawing and photo you sent, including the image files.</li>
+  <li>Your "thinking of you" taps and your last known location.</li>
+</ul>
+<p>Drawings your partner sent stay in your partner's account. Deletion is immediate and permanent; nothing is kept.</p>
+<p>Can't open the app anymore? Open an issue at <a href="https://github.com/urboifox/lockheart">github.com/urboifox/lockheart</a> with your username and we'll delete it for you.</p>`,
+);
+
+export function pageRoutes() {
+  const app = new Hono();
+  app.get('/privacy', (c) => c.html(PRIVACY));
+  app.get('/delete-account', (c) => c.html(DELETE_ACCOUNT));
+  return app;
+}

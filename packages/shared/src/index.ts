@@ -37,6 +37,10 @@ export const loginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
+/** Deleting your account asks for your password again. */
+export const deleteAccountSchema = z.object({ password: z.string().min(1).max(200) });
+export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
+
 // ---------- Me ----------
 
 export const meSchema = z.object({
