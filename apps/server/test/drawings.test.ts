@@ -139,8 +139,8 @@ describe('taps', () => {
     expect(sent.status).toBe(201);
     const p = t.pusher.sent.find((m) => m.to === 'ExponentPushToken[tap-b]')!;
     expect(p.channelId).toBe('tap_heartbeat_v2');
-    expect(p.title).toBe(`${a.username} is thinking of you`);
-    expect(p.body).toBe('A little heartbeat, just for you ♡');
+    expect(p.title).toBe(`${a.username} is thinking of you ♡`);
+    expect(p.body).toBeUndefined();
     expect(p.data).toEqual({ type: 'tap', pattern: 'heartbeat', tapId: sent.data.id });
     expect((await t.req('POST', '/taps', { token: a.token, json: { pattern: 'nope' } })).status).toBe(400);
 
