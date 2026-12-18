@@ -12,7 +12,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radius, space } from '../lib/theme';
+import { colors, radius, shadow, space } from '../lib/theme';
+import { Icon, type IconName } from './Icon';
 
 export function Screen({ children, scroll = true }: { children: ReactNode; scroll?: boolean }) {
   const content = scroll ? (
@@ -44,16 +45,17 @@ type ButtonProps = {
   title: string;
   onPress: () => void;
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  icon?: IconName;
   loading?: boolean;
   disabled?: boolean;
   style?: ViewStyle;
   big?: boolean;
 };
 
-export function Button({ title, onPress, variant = 'primary', loading, disabled, style, big }: ButtonProps) {
+export function Button({ title, onPress, variant = 'primary', icon, loading, disabled, style, big }: ButtonProps) {
   const isDisabled = disabled || loading;
   const bg =
-    variant === 'primary' ? colors.rose : variant === 'secondary' ? colors.blush : variant === 'danger' ? '#FDECEC' : 'transparent';
+    variant === 'primary' ? colors.rose : variant === 'secondary' ? colors.blush : variant === 'danger' ? colors.dangerSoft : 'transparent';
   const fg = variant === 'primary' ? colors.white : variant === 'danger' ? colors.danger : colors.roseDark;
   return (
     <Pressable
@@ -63,13 +65,59 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
       style={({ pressed }) => [
         styles.button,
         big && styles.buttonBig,
-        { backgroundColor: bg, opacity: isDisabled ? 0.5 : pressed ? 0.8 : 1 },
+        variant === 'primary' && shadow.float,
+        { backgroundColor: bg, opacity: isDisabled ? 0.5 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] },
         style,
       ]}
     >
-      {loading ? <ActivityIndicator color={fg} /> : <Text style={[styles.buttonText, big && { fontSize: 19 }, { color: fg }]}>{title}</Text>}
+      {loading ? (
+        <ActivityIndicator color={fg} />
+      ) : (
+        <View style={styles.buttonRow}>
+          {icon ? <Icon name={icon} size={big ? 24 : 20} color={fg} /> : null}
+          <Text style={[styles.buttonText, big && { fontSize: 18 }, { color: fg }]}>{title}</Text>
+        </View>
+      )}
     </Pressable>
   );
+}
+
+/** Round icon-only button (header actions, toolbars). */
+export function IconButton({
+  icon,
+  onPress,
+  label,
+  disabled,
+  tone = 'light',
+  size = 46,
+}: {
+  icon: IconName;
+  onPress: () => void;
+  label: string;
+  disabled?: boolean;
+  tone?: 'light' | 'blush' | 'glass';
+  size?: number;
+}) {
+  const bg = tone === 'blush' ? colors.blush : tone === 'glass' ? 'rgba(255,255,255,0.92)' : colors.white;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityLabel={label}
+      hitSlop={6}
+      style={({ pressed }) => [
+        { width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' },
+        tone !== 'blush' && shadow.card,
+        { opacity: disabled ? 0.35 : 1, transform: [{ scale: pressed ? 0.92 : 1 }] },
+      ]}
+    >
+      <Icon name={icon} size={Math.round(size * 0.48)} color={colors.ink} />
+    </Pressable>
+  );
+}
+
+export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  return <View style={[styles.card, style]}>{children}</View>;
 }
 
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
@@ -114,7 +162,9 @@ export const styles = StyleSheet.create({
     marginVertical: space(1.5),
   },
   buttonBig: { minHeight: 64 },
+  buttonRow: { flexDirection: 'row', alignItems: 'center', gap: space(2.5) },
   buttonText: { fontSize: 17, fontWeight: '700' },
+  card: { backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },
   label: { fontSize: 14, fontWeight: '600', color: colors.ink, marginBottom: space(1.5) },
   input: {
     backgroundColor: colors.white,

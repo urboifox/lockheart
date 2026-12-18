@@ -5,7 +5,7 @@
  */
 export type LockheartPush =
   | { type: 'drawing'; drawingId: string }
-  | { type: 'tap'; pattern: string }
+  | { type: 'tap'; pattern: string; tapId?: string }
   | { type: 'paired' }
   | { type: 'couple_updated' };
 

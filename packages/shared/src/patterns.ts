@@ -1,67 +1,30 @@
 /**
- * "Thinking of you" vibration patterns.
+ * The "thinking of you" vibration: a heartbeat.
  *
  * Android vibration patterns are [wait, buzz, wait, buzz, ...] in milliseconds.
- * An Android notification channel's vibration pattern can never change after creation,
- * so each pattern gets its own channel, and the channel id carries a version suffix.
- * If you ever change a pattern's timings, bump its `version` so a new channel is created.
+ * A notification channel's vibration can never change after it's created, so the channel id
+ * carries a version. If you change the timings, bump `version` so a new channel is made.
  */
-export const TAP_PATTERNS = [
-  {
-    id: 'heartbeat',
-    label: 'Heartbeat',
-    emoji: '💓',
-    version: 1,
-    vibration: [0, 120, 120, 220, 600, 120, 120, 220],
-  },
-  {
-    id: 'three_taps',
-    label: 'Three quick taps',
-    emoji: '👆',
-    version: 1,
-    vibration: [0, 80, 120, 80, 120, 80],
-  },
-  {
-    id: 'long_hug',
-    label: 'Long hug',
-    emoji: '🤗',
-    version: 1,
-    vibration: [0, 1400],
-  },
-  {
-    id: 'butterflies',
-    label: 'Butterflies',
-    emoji: '🦋',
-    version: 1,
-    vibration: [0, 40, 60, 40, 60, 40, 60, 40, 60, 40, 60, 40, 60, 40],
-  },
-  {
-    id: 'i_love_you',
-    label: 'I · love · you',
-    emoji: '❤️',
-    version: 1,
-    vibration: [0, 200, 400, 200, 150, 200, 150, 200, 400, 200, 150, 200, 150, 200],
-  },
-] as const;
+export const HEARTBEAT = {
+  id: 'heartbeat',
+  label: 'Heartbeat',
+  version: 2,
+  // lub-dub ... lub-dub
+  vibration: [0, 90, 110, 170, 560, 90, 110, 170],
+} as const;
 
-export type TapPattern = (typeof TAP_PATTERNS)[number];
-export type TapPatternId = TapPattern['id'];
-
-export const TAP_PATTERN_IDS = TAP_PATTERNS.map((p) => p.id) as unknown as readonly [
-  TapPatternId,
-  ...TapPatternId[],
-];
-
+export const TAP_PATTERNS = [HEARTBEAT] as const;
+export type TapPatternId = (typeof TAP_PATTERNS)[number]['id'];
+export const TAP_PATTERN_IDS = ['heartbeat'] as const;
 export const DEFAULT_TAP_PATTERN: TapPatternId = 'heartbeat';
 
-export function getTapPattern(id: string): TapPattern {
-  return TAP_PATTERNS.find((p) => p.id === id) ?? TAP_PATTERNS[0];
+export function getTapPattern(_id?: string) {
+  return HEARTBEAT;
 }
 
-/** Android notification channel id for a tap pattern (shared by server and app). */
-export function tapChannelId(id: string): string {
-  const p = getTapPattern(id);
-  return `tap_${p.id}_v${p.version}`;
+/** Android notification channel id for taps (shared by server and app). */
+export function tapChannelId(_id?: string): string {
+  return `tap_${HEARTBEAT.id}_v${HEARTBEAT.version}`;
 }
 
 /** Channel for the (rare) visible "new drawing" fallback notification. */

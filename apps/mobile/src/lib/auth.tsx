@@ -4,7 +4,7 @@ import { api, ApiRequestError, setUnauthorizedHandler } from './api';
 import { getJson, setJson } from './kv';
 import { setLastAppliedDrawingId } from './prefs';
 import { getToken, setToken } from './session';
-import { refreshWidget } from './widget';
+import { resetWidgets } from './widget';
 
 type AuthState =
   | { status: 'loading'; me: null }
@@ -34,7 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await setJson(ME_KEY, null);
     await setLastAppliedDrawingId(null);
     setState({ status: 'signedOut', me: null });
-    void refreshWidget();
+    void resetWidgets();
   }, []);
 
   const refreshMe = useCallback(async () => {

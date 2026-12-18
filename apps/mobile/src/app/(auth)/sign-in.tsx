@@ -4,7 +4,10 @@ import { Text, View } from 'react-native';
 import { Button, ErrorText, Field, Screen, Title } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { colors } from '../../lib/theme';
+import { colors, shadow } from '../../lib/theme';
+import Animated, { ZoomIn } from 'react-native-reanimated';
+import { Icon } from '../../components/Icon';
+import { StyleSheet } from 'react-native';
 
 export default function SignIn() {
   const { signIn } = useAuth();
@@ -28,7 +31,9 @@ export default function SignIn() {
   return (
     <Screen>
       <View style={{ flex: 1, justifyContent: 'center' }}>
-        <Text style={{ fontSize: 56, textAlign: 'center' }}>♡</Text>
+        <Animated.View entering={ZoomIn.springify().damping(12)} style={s.logo}>
+          <Icon name="heart" size={44} color={colors.white} />
+        </Animated.View>
         <Title sub="Little drawings, straight to each other's lock screen.">Lockheart</Title>
         <Field label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} autoComplete="username" textContentType="username" />
         <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" onSubmitEditing={submit} />
@@ -41,3 +46,17 @@ export default function SignIn() {
     </Screen>
   );
 }
+
+const s = StyleSheet.create({
+  logo: {
+    alignSelf: 'center',
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: colors.rose,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    ...shadow.float,
+  },
+});

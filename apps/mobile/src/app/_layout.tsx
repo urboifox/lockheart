@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { DialogProvider } from '../components/Dialog';
 import { AuthProvider, useAuth } from '../lib/auth';
 import { colors } from '../lib/theme';
 import { useAppSync } from '../lib/use-app-sync';
@@ -27,7 +28,8 @@ function RootNavigator() {
         headerShadowVisible: false,
         headerStyle: { backgroundColor: colors.cream },
         headerTintColor: colors.ink,
-        headerTitleStyle: { fontWeight: '700' },
+        headerTitleStyle: { fontWeight: '800' },
+        animation: 'slide_from_right',
         contentStyle: { backgroundColor: colors.cream },
       }}
     >
@@ -58,8 +60,10 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AuthProvider>
-        <StatusBar style="dark" />
-        <RootNavigator />
+        <DialogProvider>
+          <StatusBar style="dark" />
+          <RootNavigator />
+        </DialogProvider>
       </AuthProvider>
     </GestureHandlerRootView>
   );

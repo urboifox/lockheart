@@ -1,6 +1,7 @@
 import { PAIR_CODE_LENGTH } from '@lockheart/shared';
 import { useEffect, useState } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { Button, ErrorText, Field, Muted, Screen, Title } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -53,29 +54,31 @@ export default function Pair() {
       </Title>
 
       {mode === 'choose' && (
-        <>
-          <Button title="Show my code" onPress={create} loading={busy} big />
-          <Button title="Enter my partner's code" variant="secondary" onPress={() => setMode('enter')} big />
-        </>
+        <Animated.View entering={FadeInDown.duration(350)}>
+          <Button title="Show my code" icon="qr-code-outline" onPress={create} loading={busy} big />
+          <Button title="Enter my partner’s code" icon="keypad-outline" variant="secondary" onPress={() => setMode('enter')} big />
+        </Animated.View>
       )}
 
       {mode === 'show' && code && (
-        <View style={{ alignItems: 'center' }}>
-          <Text style={s.code} selectable>
-            {code}
-          </Text>
+        <Animated.View entering={FadeInDown.duration(350)} style={{ alignItems: 'center' }}>
+          <Animated.View entering={ZoomIn.springify().damping(14)}>
+            <Text style={s.code} selectable>
+              {code}
+            </Text>
+          </Animated.View>
           <Muted style={{ textAlign: 'center', marginBottom: 16 }}>
             Ask your partner to open Lockheart and tap “Enter my partner’s code”. This screen moves on by itself once they do.
           </Muted>
-          <Button title="Share code" variant="secondary" onPress={() => Share.share({ message: `Our Lockheart code: ${code}` })} />
+          <Button title="Share code" icon="share-outline" variant="secondary" onPress={() => Share.share({ message: `Our Lockheart code: ${code}` })} />
           <Button title="Back" variant="ghost" onPress={() => setMode('choose')} />
-        </View>
+        </Animated.View>
       )}
 
       {mode === 'enter' && (
-        <>
+        <Animated.View entering={FadeInDown.duration(350)}>
           <Field
-            label="Partner's code"
+            label="Partner’s code"
             value={input}
             onChangeText={(t) => setInput(t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, PAIR_CODE_LENGTH))}
             autoCapitalize="characters"
@@ -84,9 +87,9 @@ export default function Pair() {
             style={[s.input]}
             onSubmitEditing={join}
           />
-          <Button title="Pair" onPress={join} loading={busy} disabled={input.length !== PAIR_CODE_LENGTH} />
+          <Button title="Pair" icon="heart" onPress={join} loading={busy} disabled={input.length !== PAIR_CODE_LENGTH} />
           <Button title="Back" variant="ghost" onPress={() => setMode('choose')} />
-        </>
+        </Animated.View>
       )}
 
       <ErrorText>{error}</ErrorText>

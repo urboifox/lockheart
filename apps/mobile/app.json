@@ -7,7 +7,9 @@
     "icon": "./assets/images/icon.png",
     "scheme": "lockheart",
     "userInterfaceStyle": "light",
-    "platforms": ["android"],
+    "platforms": [
+      "android"
+    ],
     "android": {
       "package": "app.lockheart",
       "adaptiveIcon": {
@@ -21,7 +23,9 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
       ],
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
@@ -62,7 +66,9 @@
         "expo-media-library",
         {
           "savePhotosPermission": "Lockheart saves drawings to your gallery.",
-          "granularPermissions": ["photo"]
+          "granularPermissions": [
+            "photo"
+          ]
         }
       ],
       [
@@ -76,15 +82,51 @@
         {
           "widgets": [
             {
-              "name": "Together",
-              "label": "Lockheart",
-              "description": "Distance between you and days until your date",
-              "minWidth": "180dp",
+              "name": "Distance",
+              "label": "Lockheart \u00b7 Distance",
+              "description": "How far apart you are. Small and see-through.",
+              "minWidth": "110dp",
+              "minHeight": "50dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 1,
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/images/widget-distance.png",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "Countdown",
+              "label": "Lockheart \u00b7 Countdown",
+              "description": "Days until your next date or the wedding",
+              "minWidth": "110dp",
               "minHeight": "110dp",
-              "targetCellWidth": 3,
+              "targetCellWidth": 2,
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
-              "previewImage": "./assets/images/widget-preview.png",
+              "previewImage": "./assets/images/widget-countdown.png",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "Together",
+              "label": "Lockheart \u00b7 Together",
+              "description": "Days since you got together",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/images/widget-together.png",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "Drawing",
+              "label": "Lockheart \u00b7 Latest drawing",
+              "description": "Your partner's newest drawing on your home screen",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/images/widget-drawing.png",
               "updatePeriodMillis": 1800000
             }
           ]

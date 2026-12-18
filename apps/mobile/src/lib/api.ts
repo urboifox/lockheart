@@ -4,9 +4,10 @@ import type {
   CoupleInfo,
   Drawing,
   DrawingsPage,
+  LatestTap,
   Me,
   PairCreateResponse,
-  TapPatternId,
+  TogetherInput,
 } from '@lockheart/shared';
 import { File, UploadType } from 'expo-file-system';
 import { API_URL } from './config';
@@ -114,13 +115,16 @@ export const api = {
 
   couple: () => request<CoupleInfo>('/couple'),
   setCountdown: (input: CountdownInput) => request('/couple/countdown', { method: 'PUT', json: input }),
+  setTogether: (input: TogetherInput) => request('/couple/together', { method: 'PUT', json: input }),
 
   drawings: (before?: string) =>
     request<DrawingsPage>(`/drawings?limit=30${before ? `&before=${encodeURIComponent(before)}` : ''}`),
   drawing: (id: string) => request<Drawing>(`/drawings/${id}`),
   latestDrawing: () => request<{ drawing: Drawing | null }>('/drawings/latest'),
   deleteDrawing: (id: string) => request(`/drawings/${id}`, { method: 'DELETE' }),
-  tap: (pattern: TapPatternId) => request('/taps', { method: 'POST', json: { pattern } }),
+  /** "Thinking of you": always the heartbeat. */
+  tap: () => request<{ ok: true; id: string }>('/taps', { method: 'POST', json: { pattern: 'heartbeat' } }),
+  latestTap: () => request<LatestTap>('/taps/latest'),
 
   /** Multipart upload of a PNG file already on disk. */
   async uploadDrawing(file: File, meta: { width: number; height: number; hasPhoto: boolean }): Promise<Drawing> {

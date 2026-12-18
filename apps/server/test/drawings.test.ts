@@ -38,7 +38,7 @@ describe('drawings', () => {
     const thumb = await t.req('GET', `/drawings/${r.data.id}/thumb`, { token: b.token });
     expect(thumb.status).toBe(200);
     const meta = await sharp(thumb.data).metadata();
-    expect(meta.width).toBe(360);
+    expect(meta.width).toBe(480);
 
     // Latest for b = a's drawing; latest for a = nothing (a hasn't received anything).
     expect((await t.req('GET', '/drawings/latest', { token: b.token })).data.drawing.id).toBe(r.data.id);
@@ -105,16 +105,24 @@ describe('drawings', () => {
 });
 
 describe('taps', () => {
-  it('sends a visible push on the channel for that pattern', async () => {
+  it('sends a visible heartbeat push and shows up as the latest tap for the partner only', async () => {
     const { a, b } = await t.couple();
     await t.req('PUT', '/me/push-token', { token: b.token, json: { token: 'ExponentPushToken[tap-b]' } });
     t.pusher.sent = [];
-    expect((await t.req('POST', '/taps', { token: a.token, json: { pattern: 'three_taps' } })).status).toBe(201);
+    expect((await t.req('GET', '/taps/latest', { token: b.token })).data).toEqual({ tap: null });
+
+    const sent = await t.req('POST', '/taps', { token: a.token, json: { pattern: 'heartbeat' } });
+    expect(sent.status).toBe(201);
     const p = t.pusher.sent.find((m) => m.to === 'ExponentPushToken[tap-b]')!;
-    expect(p.channelId).toBe('tap_three_taps_v1');
-    expect(p.title).toBeTruthy();
-    expect(p.data).toEqual({ type: 'tap', pattern: 'three_taps' });
+    expect(p.channelId).toBe('tap_heartbeat_v2');
+    expect(p.title).toBe('Thinking of you');
+    expect(p.data).toEqual({ type: 'tap', pattern: 'heartbeat', tapId: sent.data.id });
     expect((await t.req('POST', '/taps', { token: a.token, json: { pattern: 'nope' } })).status).toBe(400);
+
+    const latest = await t.req('GET', '/taps/latest', { token: b.token });
+    expect(latest.data.tap.id).toBe(sent.data.id);
+    // The sender doesn't see their own tap as incoming.
+    expect((await t.req('GET', '/taps/latest', { token: a.token })).data).toEqual({ tap: null });
   });
 });
 

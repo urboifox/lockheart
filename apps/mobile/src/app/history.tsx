@@ -3,6 +3,8 @@ import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import { Icon } from '../components/Icon';
 import { Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { API_URL } from '../lib/config';
@@ -11,7 +13,7 @@ import { colors, radius } from '../lib/theme';
 import { useAuthHeader } from '../lib/use-auth-header';
 
 const COLS = 3;
-const GAP = 6;
+const GAP = 8;
 
 export default function History() {
   const headers = useAuthHeader();
@@ -82,16 +84,19 @@ export default function History() {
         void loadFirst();
       }}
       ListEmptyComponent={
-        <View style={s.center}>
-          <Text style={{ fontSize: 48 }}>🖍️</Text>
-          <Muted style={{ textAlign: 'center', marginTop: 8 }}>{error ?? 'No drawings yet. Send the first one!'}</Muted>
-        </View>
+        <Animated.View entering={FadeIn.duration(300)} style={s.center}>
+          <View style={s.emptyIcon}>
+            <Icon name="brush" size={34} color={colors.rose} />
+          </View>
+          <Muted style={{ textAlign: 'center', marginTop: 12 }}>{error ?? 'No drawings yet. Send the first one!'}</Muted>
+        </Animated.View>
       }
       ListFooterComponent={cursor ? <ActivityIndicator color={colors.rose} style={{ margin: 16 }} /> : undefined}
-      renderItem={({ item }) => (
+      renderItem={({ item, index }) => (
+        <Animated.View entering={FadeInDown.delay(Math.min(index, 11) * 35).duration(300)}>
         <Pressable
           onPress={() => router.push({ pathname: '/drawing/[id]', params: { id: item.id } })}
-          style={[s.tile, { width: tile, height: tile * 1.6, margin: GAP / 2 }]}
+          style={({ pressed }) => [s.tile, { width: tile, height: tile * 1.6, margin: GAP / 2, transform: [{ scale: pressed ? 0.96 : 1 }] }]}
         >
           <Image
             source={{ uri: `${API_URL}/drawings/${item.id}/thumb`, headers, cacheKey: `thumb-${item.id}` }}
@@ -107,6 +112,7 @@ export default function History() {
             <Text style={s.when}>{formatWhen(item.createdAt)}</Text>
           </View>
         </Pressable>
+        </Animated.View>
       )}
     />
   );
@@ -114,7 +120,8 @@ export default function History() {
 
 const s = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: colors.cream },
-  tile: { borderRadius: radius.sm, overflow: 'hidden', backgroundColor: colors.white },
+  emptyIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
+  tile: { borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.white },
   caption: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 6, paddingVertical: 4, backgroundColor: 'rgba(58,31,42,0.55)' },
   who: { color: '#fff', fontSize: 12, fontWeight: '700' },
   when: { color: '#fff', fontSize: 11, opacity: 0.9 },

@@ -1,18 +1,29 @@
+import { HEARTBEAT } from '@lockheart/shared';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Vibration } from 'react-native';
 import { handlePush } from '../background/handle-push';
 import { parsePushData } from '../background/push-data';
+import { api } from './api';
 import { useAuth } from './auth';
 import { syncLatestDrawing } from './lockscreen';
 import { reportLocation } from './location';
 import { ensureNotificationChannels, registerForPush } from './notifications';
-import { refreshWidget } from './widget';
+import { getLastSeenTap, markTapSeen } from './prefs';
+import { toast } from './toast';
+import { refreshDrawingWidget, refreshWidget } from './widget';
+import { loadWidgetDrawing } from './widget-data';
+
+/** How often the open app checks for taps and drawings (works without push / Firebase). */
+const POLL_MS = 4000;
+/** Taps older than this when first seen are not buzzed (e.g. sent hours ago while the app was closed). */
+const TAP_FRESH_MS = 2 * 60_000;
 
 /**
  * Everything that should happen when the app is opened (or comes back to the foreground):
  * register for push, report location, catch up on a drawing whose push was missed (Doze),
- * and refresh the widget. Also listens for pushes while the app is open.
+ * and refresh the widgets. While the app is open it also checks every few seconds for
+ * "thinking of you" taps and new drawings, so they arrive even without push.
  */
 export function useAppSync() {
   const { status, me, refreshMe } = useAuth();
@@ -38,6 +49,7 @@ export function useAppSync() {
       if (!paired || cancelled) return;
       await reportLocation({ prompt: true });
       await syncLatestDrawing().catch((e) => console.warn('[sync] lock screen', e));
+      await refreshDrawingWidget().catch((e) => console.warn('[sync] drawing widget', e));
       await refreshWidget();
     };
     void run();
@@ -49,6 +61,53 @@ export function useAppSync() {
       sub.remove();
     };
   }, [signedIn, paired]);
+
+  // Live check while the app is in the foreground.
+  useEffect(() => {
+    if (!paired) return;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let busy = false;
+    const check = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const { tap } = await api.latestTap();
+        if (tap && tap.id !== (await getLastSeenTap())) {
+          await markTapSeen(tap.id);
+          if (Date.now() - new Date(tap.createdAt).getTime() < TAP_FRESH_MS) {
+            Vibration.vibrate([...HEARTBEAT.vibration]);
+            toast(`${tap.senderName ?? 'Your love'} is thinking of you`);
+          }
+        }
+        const prev = await loadWidgetDrawing();
+        await syncLatestDrawing().catch(() => null);
+        const next = await refreshDrawingWidget().catch(() => null);
+        if (prev && next && next !== prev.id) {
+          const d = await loadWidgetDrawing();
+          toast(`New drawing from ${d?.senderName ?? 'your love'}`);
+        }
+      } catch {
+        // Offline for a moment: try again next tick.
+      } finally {
+        busy = false;
+      }
+    };
+    const start = () => {
+      if (timer) return;
+      void check();
+      timer = setInterval(check, POLL_MS);
+    };
+    const stop = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+    };
+    if (AppState.currentState === 'active') start();
+    const sub = AppState.addEventListener('change', (s) => (s === 'active' ? start() : stop()));
+    return () => {
+      stop();
+      sub.remove();
+    };
+  }, [paired]);
 
   useEffect(() => {
     if (!signedIn) return;

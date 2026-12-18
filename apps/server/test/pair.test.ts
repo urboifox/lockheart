@@ -66,6 +66,14 @@ describe('pairing', () => {
     expect((await t.req('POST', '/pair/join', { token: b.token, json: { code } })).status).toBe(200);
   });
 
+  it('stores the together-since date', async () => {
+    const { a, b } = await t.couple();
+    expect((await t.req('GET', '/couple', { token: a.token })).data.togetherSince).toBeNull();
+    expect((await t.req('PUT', '/couple/together', { token: a.token, json: { date: '2021-03-14' } })).status).toBe(200);
+    expect((await t.req('GET', '/couple', { token: b.token })).data.togetherSince).toBe('2021-03-14');
+    expect((await t.req('PUT', '/couple/together', { token: a.token, json: { date: 'soon' } })).status).toBe(400);
+  });
+
   it('computes distance (km, 1 decimal) and the countdown', async () => {
     const { a, b } = await t.couple();
     await t.req('PUT', '/me/location', { token: a.token, json: { lat: 52.52, lng: 13.405 } }); // Berlin

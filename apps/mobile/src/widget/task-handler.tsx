@@ -1,25 +1,23 @@
 'use no memo';
 import type { WidgetTaskHandlerProps } from 'react-native-android-widget';
-import { api } from '../lib/api';
+import { loadWidgetCache, refreshDrawingWidget, refreshWidget, widgetFor } from '../lib/widget';
 import { getToken } from '../lib/session';
-import { loadWidgetData, saveWidgetData, widgetDataFromCouple } from '../lib/widget-data';
-import { TogetherWidget } from './TogetherWidget';
+import { WIDGETS } from './widgets';
 
-/** Runs headless when Android asks the widget to (re)draw: added, periodic update, resized. */
+/** Runs headless when Android asks a widget to (re)draw: added, periodic update, resized. */
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
-  const { widgetAction, renderWidget } = props;
+  const { widgetAction, widgetInfo, renderWidget } = props;
   if (widgetAction === 'WIDGET_DELETED' || widgetAction === 'WIDGET_CLICK') return;
 
   // Draw immediately from cache, then try to refresh from the server.
-  const cached = await loadWidgetData();
-  renderWidget(<TogetherWidget data={cached} />);
+  renderWidget(widgetFor(widgetInfo.widgetName, widgetInfo, await loadWidgetCache()));
 
   if (widgetAction === 'WIDGET_UPDATE' || widgetAction === 'WIDGET_ADDED') {
     try {
       if (!(await getToken())) return;
-      const fresh = widgetDataFromCouple(await api.couple());
-      await saveWidgetData(fresh);
-      renderWidget(<TogetherWidget data={fresh} />);
+      if (widgetInfo.widgetName === WIDGETS.drawing) await refreshDrawingWidget();
+      else await refreshWidget();
+      renderWidget(widgetFor(widgetInfo.widgetName, widgetInfo, await loadWidgetCache()));
     } catch {
       // Offline or signed out: the cached render stays.
     }

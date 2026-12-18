@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { countdownSchema, locationSchema, pairJoinSchema, pushTokenSchema, updateMeSchema } from '@lockheart/shared';
+import { countdownSchema, togetherSchema, locationSchema, pairJoinSchema, pushTokenSchema, updateMeSchema } from '@lockheart/shared';
 import type { CoupleInfo } from '@lockheart/shared';
 import type { Deps, HonoEnv, UserRow } from '../context';
 import { daysUntil, haversineKm } from '../geo';
@@ -149,8 +149,8 @@ export function meRoutes(deps: Deps) {
     const user = c.get('user');
     if (!user.couple_id) throw new ApiError(404, 'not_paired');
     const [couple] = await sql<
-      { id: string; pair_code: string | null; countdown_date: string | null; countdown_label: string | null }[]
-    >`SELECT id, pair_code, countdown_date, countdown_label FROM couples WHERE id = ${user.couple_id}`;
+      { id: string; pair_code: string | null; countdown_date: string | null; countdown_label: string | null; together_since: string | null }[]
+    >`SELECT id, pair_code, countdown_date, countdown_label, together_since FROM couples WHERE id = ${user.couple_id}`;
     if (!couple) throw new ApiError(404, 'not_paired');
     const members = await coupleMembers(deps, couple.id);
     const me = members.find((m) => m.id === user.id)!;
@@ -177,6 +177,7 @@ export function meRoutes(deps: Deps) {
         label: couple.countdown_label,
         daysLeft: couple.countdown_date ? daysUntil(couple.countdown_date) : null,
       },
+      togetherSince: couple.together_since,
     };
     return c.json(info);
   });
@@ -188,15 +189,28 @@ export function meRoutes(deps: Deps) {
     await sql`
       UPDATE couples SET countdown_date = ${input.date}, countdown_label = ${input.label || null}
       WHERE id = ${user.couple_id}`;
-    // Let the partner's widget refresh.
+    await notifyCoupleUpdated(user.couple_id, user.id);
+    return c.json({ ok: true });
+  });
+
+  app.put('/couple/together', async (c) => {
+    const user = c.get('user');
+    if (!user.couple_id) throw new ApiError(404, 'not_paired');
+    const input = await body(c, togetherSchema);
+    await sql`UPDATE couples SET together_since = ${input.date} WHERE id = ${user.couple_id}`;
+    await notifyCoupleUpdated(user.couple_id, user.id);
+    return c.json({ ok: true });
+  });
+
+  /** Lets the partner's app and widgets refresh. */
+  async function notifyCoupleUpdated(coupleId: string, userId: string) {
     const tokens = await sql<{ expo_push_token: string }[]>`
       SELECT s.expo_push_token FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE u.couple_id = ${user.couple_id} AND u.id <> ${user.id} AND s.expo_push_token IS NOT NULL`;
+      WHERE u.couple_id = ${coupleId} AND u.id <> ${userId} AND s.expo_push_token IS NOT NULL`;
     await deps.pusher.send(
       tokens.map((t) => ({ to: t.expo_push_token, data: { type: 'couple_updated' }, priority: 'normal' as const })),
     );
-    return c.json({ ok: true });
-  });
+  }
 
   return app;
 }

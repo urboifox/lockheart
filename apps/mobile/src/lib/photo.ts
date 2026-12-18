@@ -1,12 +1,12 @@
 import * as ImagePicker from 'expo-image-picker';
-import { Alert } from 'react-native';
+import { toast } from './toast';
 
 /** Picks a photo from the gallery or camera. Returns a local file uri, or null if cancelled. */
 export async function pickPhoto(source: 'library' | 'camera'): Promise<string | null> {
   if (source === 'camera') {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Camera permission needed', 'Allow camera access in Settings to take a photo to draw on.');
+      toast('Allow camera access in Settings to take a photo', true);
       return null;
     }
   }

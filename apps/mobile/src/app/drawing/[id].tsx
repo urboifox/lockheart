@@ -2,77 +2,88 @@ import type { Drawing } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDialog } from '../../components/Dialog';
+import { Icon, type IconName } from '../../components/Icon';
+import { IconButton } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { API_URL } from '../../lib/config';
 import { formatWhen } from '../../lib/format';
 import { saveDrawingToGallery } from '../../lib/gallery';
 import { applyDrawingToLockScreen } from '../../lib/lockscreen';
 import { colors, radius } from '../../lib/theme';
+import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
+import { refreshDrawingWidget } from '../../lib/widget';
 
 export default function Viewer() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const headers = useAuthHeader();
+  const dialog = useDialog();
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [busy, setBusy] = useState<null | 'lock' | 'save' | 'delete'>(null);
 
   useEffect(() => {
-    api.drawing(id).then(setDrawing).catch((err) => {
-      Alert.alert(errorMessage(err));
-      router.back();
-    });
+    api
+      .drawing(id)
+      .then(setDrawing)
+      .catch((err) => {
+        toast(errorMessage(err));
+        router.back();
+      });
   }, [id]);
 
   const run = async (kind: 'lock' | 'save', fn: () => Promise<void>, done: string) => {
     setBusy(kind);
     try {
       await fn();
-      Alert.alert(done);
+      toast(done);
     } catch (err) {
-      Alert.alert('Something went wrong', errorMessage(err));
+      toast(errorMessage(err), true);
     } finally {
       setBusy(null);
     }
   };
 
-  const remove = () =>
-    Alert.alert('Delete this drawing?', 'It will be gone for both of you.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          setBusy('delete');
-          try {
-            await api.deleteDrawing(id);
-            router.back();
-          } catch (err) {
-            Alert.alert("Couldn't delete", errorMessage(err));
-            setBusy(null);
-          }
-        },
-      },
-    ]);
+  const remove = async () => {
+    const ok = await dialog.confirm({
+      title: 'Delete this drawing?',
+      message: 'It will be gone for both of you.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    setBusy('delete');
+    try {
+      await api.deleteDrawing(id);
+      void refreshDrawingWidget().catch(() => {});
+      toast('Deleted');
+      router.back();
+    } catch (err) {
+      toast(`Couldn’t delete. ${errorMessage(err)}`, true);
+      setBusy(null);
+    }
+  };
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#111' }}>
+    <View style={{ flex: 1, backgroundColor: '#1A1014' }}>
       {headers ? (
-        <Image
-          source={{ uri: `${API_URL}/drawings/${id}/image`, headers, cacheKey: `image-${id}` }}
-          placeholder={{ uri: `${API_URL}/drawings/${id}/thumb`, headers, cacheKey: `thumb-${id}` }}
-          style={StyleSheet.absoluteFill}
-          contentFit="contain"
-          transition={150}
-        />
+        <Animated.View entering={FadeIn.duration(300)} style={StyleSheet.absoluteFill}>
+          <Image
+            source={{ uri: `${API_URL}/drawings/${id}/image`, headers, cacheKey: `image-${id}` }}
+            placeholder={{ uri: `${API_URL}/drawings/${id}/thumb`, headers, cacheKey: `thumb-${id}` }}
+            style={StyleSheet.absoluteFill}
+            contentFit="contain"
+            transition={200}
+          />
+        </Animated.View>
       ) : null}
 
-      <View style={[s.top, { top: insets.top + 8 }]}>
-        <Pressable onPress={() => router.back()} style={s.round} accessibilityLabel="Back">
-          <Text style={{ fontSize: 20 }}>✕</Text>
-        </Pressable>
+      <Animated.View entering={FadeInDown.duration(350)} style={[s.top, { top: insets.top + 8 }]}>
+        <IconButton icon="close" label="Back" onPress={() => router.back()} tone="glass" />
         {drawing ? (
           <View style={s.meta}>
             <Text style={s.metaText}>
@@ -80,21 +91,24 @@ export default function Viewer() {
             </Text>
           </View>
         ) : null}
-      </View>
+      </Animated.View>
 
-      <View style={[s.actions, { paddingBottom: insets.bottom + 16 }]}>
-        <Action label="Set as lock screen" icon="🔒" loading={busy === 'lock'} onPress={() => run('lock', () => applyDrawingToLockScreen(id), 'Done! Check your lock screen ♡')} />
-        <Action label="Save to gallery" icon="⬇️" loading={busy === 'save'} onPress={() => run('save', () => saveDrawingToGallery(id), 'Saved to your gallery')} />
-        <Action label="Delete" icon="🗑" loading={busy === 'delete'} onPress={remove} />
-      </View>
+      <Animated.View entering={FadeInUp.duration(400)} style={[s.actions, { paddingBottom: insets.bottom + 16 }]}>
+        <Action label="Lock screen" icon="phone-portrait-outline" loading={busy === 'lock'} onPress={() => run('lock', () => applyDrawingToLockScreen(id), 'Set as your lock screen')} />
+        <Action label="Save" icon="download-outline" loading={busy === 'save'} onPress={() => run('save', () => saveDrawingToGallery(id), 'Saved to your gallery')} />
+        <Action label="Delete" icon="trash-outline" loading={busy === 'delete'} onPress={remove} danger />
+      </Animated.View>
     </View>
   );
 }
 
-function Action({ label, icon, onPress, loading }: { label: string; icon: string; onPress: () => void; loading: boolean }) {
+function Action({ label, icon, onPress, loading, danger }: { label: string; icon: IconName; onPress: () => void; loading: boolean; danger?: boolean }) {
+  const fg = danger ? colors.danger : colors.roseDark;
   return (
-    <Pressable onPress={onPress} disabled={loading} style={({ pressed }) => [s.action, { opacity: pressed ? 0.7 : 1 }]}>
-      {loading ? <ActivityIndicator color={colors.rose} /> : <Text style={{ fontSize: 22 }}>{icon}</Text>}
+    <Pressable onPress={onPress} disabled={loading} style={({ pressed }) => [s.action, { transform: [{ scale: pressed ? 0.94 : 1 }] }]}>
+      <View style={[s.actionIcon, danger && { backgroundColor: colors.dangerSoft }]}>
+        {loading ? <ActivityIndicator color={fg} /> : <Icon name={icon} size={22} color={fg} />}
+      </View>
       <Text style={s.actionText}>{label}</Text>
     </Pressable>
   );
@@ -102,8 +116,7 @@ function Action({ label, icon, onPress, loading }: { label: string; icon: string
 
 const s = StyleSheet.create({
   top: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  round: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.9)', alignItems: 'center', justifyContent: 'center' },
-  meta: { backgroundColor: 'rgba(255,255,255,0.9)', borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 8 },
+  meta: { backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 9 },
   metaText: { color: colors.ink, fontWeight: '600' },
   actions: {
     position: 'absolute',
@@ -112,11 +125,12 @@ const s = StyleSheet.create({
     bottom: 0,
     flexDirection: 'row',
     justifyContent: 'space-around',
-    paddingTop: 14,
-    backgroundColor: 'rgba(255,255,255,0.94)',
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    paddingTop: 16,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
   },
-  action: { alignItems: 'center', minWidth: 96, gap: 4 },
-  actionText: { fontSize: 12, fontWeight: '600', color: colors.ink },
+  action: { alignItems: 'center', minWidth: 96, gap: 6 },
+  actionIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
+  actionText: { fontSize: 13, fontWeight: '600', color: colors.ink },
 });

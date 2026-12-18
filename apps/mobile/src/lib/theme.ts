@@ -1,6 +1,7 @@
 export const colors = {
   rose: '#E8456B',
   roseDark: '#C7304F',
+  roseSoft: '#F7A9BA',
   blush: '#FFE4EA',
   cream: '#FFF7F8',
   ink: '#3A1F2A',
@@ -8,7 +9,14 @@ export const colors = {
   line: '#F2CDD6',
   white: '#FFFFFF',
   danger: '#C62828',
+  dangerSoft: '#FDECEC',
 };
 
-export const radius = { sm: 10, md: 16, lg: 24, pill: 999 };
+export const radius = { sm: 10, md: 16, lg: 24, xl: 32, pill: 999 };
 export const space = (n: number) => n * 4;
+
+/** Soft, warm shadow for cards and floating buttons. */
+export const shadow = {
+  card: { elevation: 2, shadowColor: '#C7304F', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
+  float: { elevation: 6, shadowColor: '#C7304F', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
+} as const;

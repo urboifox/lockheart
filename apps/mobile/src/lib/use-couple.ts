@@ -3,7 +3,6 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { api } from './api';
 import { refreshWidget } from './widget';
-import { widgetDataFromCouple } from './widget-data';
 
 /** Couple info (partner, distance, countdown), refetched whenever the screen gains focus. */
 export function useCouple() {
@@ -15,7 +14,7 @@ export function useCouple() {
       const c = await api.couple();
       setCouple(c);
       setError(null);
-      void refreshWidget(widgetDataFromCouple(c));
+      void refreshWidget(c);
       return c;
     } catch (err) {
       setError(err);

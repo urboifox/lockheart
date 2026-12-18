@@ -1,50 +1,75 @@
 import type { SkImage } from '@shopify/react-native-skia';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown, FadeInUp, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDialog } from '../components/Dialog';
 import { DrawingCanvas } from '../components/DrawingCanvas';
+import { Icon } from '../components/Icon';
+import { IconButton } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { exportDrawingFile, loadSkImage, PALETTE, SIZES, type Stroke } from '../lib/drawing';
-import { colors, radius } from '../lib/theme';
+import { pickPhoto } from '../lib/photo';
+import { colors, radius, shadow } from '../lib/theme';
+import { toast } from '../lib/toast';
+import { useCouple } from '../lib/use-couple';
 
 export default function Draw() {
-  const { photo: photoUri } = useLocalSearchParams<{ photo?: string }>();
+  const params = useLocalSearchParams<{ photo?: string }>();
   const insets = useSafeAreaInsets();
+  const dialog = useDialog();
+  const { couple } = useCouple();
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [color, setColor] = useState(PALETTE[0]!);
   const [size, setSize] = useState(SIZES[1]!);
   const [erase, setErase] = useState(false);
+  const [photoUri, setPhotoUri] = useState<string | null>(params.photo ?? null);
   const [photo, setPhoto] = useState<SkImage | null>(null);
-  const [photoLoading, setPhotoLoading] = useState(!!photoUri);
+  const [photoLoading, setPhotoLoading] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    if (!photoUri) return;
+    if (!photoUri) {
+      setPhoto(null);
+      return;
+    }
+    let cancelled = false;
+    setPhotoLoading(true);
     loadSkImage(photoUri)
       .then((img) => {
-        if (!img) Alert.alert("Couldn't open that photo");
+        if (cancelled) return;
+        if (!img) toast('Couldn’t open that photo');
         setPhoto(img);
       })
-      .catch(() => Alert.alert("Couldn't open that photo"))
-      .finally(() => setPhotoLoading(false));
+      .catch(() => toast('Couldn’t open that photo'))
+      .finally(() => !cancelled && setPhotoLoading(false));
+    return () => {
+      cancelled = true;
+    };
   }, [photoUri]);
 
-  const clear = () => {
-    if (!strokes.length) return;
-    Alert.alert('Clear the drawing?', undefined, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Clear', style: 'destructive', onPress: () => setStrokes([]) },
+  const choosePhoto = async () => {
+    const choice = await dialog.choose<'camera' | 'library' | 'remove'>(photo ? 'Background photo' : 'Draw on a photo', [
+      { label: 'Choose from gallery', value: 'library', icon: 'images-outline' },
+      { label: 'Take a photo', value: 'camera', icon: 'camera-outline' },
+      ...(photo ? [{ label: 'Remove photo', value: 'remove' as const, icon: 'close-circle-outline' as const, destructive: true }] : []),
     ]);
+    if (!choice) return;
+    if (choice === 'remove') return setPhotoUri(null);
+    const uri = await pickPhoto(choice);
+    if (uri) setPhotoUri(uri);
   };
 
-  const close = () => {
-    if (!strokes.length) return router.back();
-    Alert.alert('Discard this drawing?', undefined, [
-      { text: 'Keep drawing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => router.back() },
-    ]);
+  const clear = async () => {
+    if (!strokes.length) return;
+    if (await dialog.confirm({ title: 'Clear the drawing?', confirmLabel: 'Clear', destructive: true })) setStrokes([]);
+  };
+
+  const close = async () => {
+    if (!strokes.length && !photo) return router.back();
+    if (await dialog.confirm({ title: 'Discard this drawing?', confirmLabel: 'Discard', destructive: true })) router.back();
   };
 
   const send = async () => {
@@ -64,10 +89,11 @@ export default function Draw() {
           file.delete();
         } catch {}
       }
+      const name = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : null;
+      toast(name ? `Sent to ${name}` : 'Sent');
       router.back();
-      setTimeout(() => Alert.alert('Sent ♡', "It'll be on their lock screen in a moment."), 300);
     } catch (err) {
-      Alert.alert("Couldn't send", errorMessage(err));
+      toast(`Couldn’t send. ${errorMessage(err)}`, true);
     } finally {
       setSending(false);
     }
@@ -88,34 +114,41 @@ export default function Draw() {
       />
 
       {photoLoading && (
-        <View style={[StyleSheet.absoluteFill, s.center]} pointerEvents="none">
+        <Animated.View entering={FadeIn} style={[StyleSheet.absoluteFill, s.center]} pointerEvents="none">
           <ActivityIndicator color={colors.rose} size="large" />
-        </View>
+        </Animated.View>
       )}
 
       {/* Top bar */}
-      <View style={[s.topBar, { top: insets.top + 8 }]} pointerEvents="box-none">
-        <ToolButton label="✕" onPress={close} accessibilityLabel="Close" />
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <ToolButton label="↶" onPress={() => setStrokes((p) => p.slice(0, -1))} disabled={!strokes.length} accessibilityLabel="Undo" />
-          <ToolButton label="🗑" onPress={clear} disabled={!strokes.length} accessibilityLabel="Clear" />
+      <Animated.View entering={FadeInDown.duration(350)} style={[s.topBar, { top: insets.top + 8 }]} pointerEvents="box-none">
+        <IconButton icon="close" label="Close" onPress={close} tone="glass" />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <IconButton icon={photo ? 'image' : 'image-outline'} label="Photo" onPress={choosePhoto} tone="glass" />
+          <IconButton icon="arrow-undo" label="Undo" onPress={() => setStrokes((p) => p.slice(0, -1))} disabled={!strokes.length} tone="glass" />
+          <IconButton icon="trash-outline" label="Clear" onPress={clear} disabled={!strokes.length} tone="glass" />
         </View>
-      </View>
+      </Animated.View>
 
       {/* Bottom toolbar */}
-      <View style={[s.bottom, { paddingBottom: insets.bottom + 12 }]}>
+      <Animated.View entering={FadeInUp.duration(400)} style={[s.bottom, { paddingBottom: insets.bottom + 12 }]}>
         <View style={s.palette}>
-          {PALETTE.map((c) => (
-            <Pressable
-              key={c}
-              accessibilityLabel={`Color ${c}`}
-              onPress={() => {
-                setColor(c);
-                setErase(false);
-              }}
-              style={[s.swatch, { backgroundColor: c }, !erase && color === c && s.swatchActive]}
-            />
-          ))}
+          {PALETTE.map((c) => {
+            const active = !erase && color === c;
+            return (
+              <Pressable
+                key={c}
+                accessibilityLabel={`Color ${c}`}
+                onPress={() => {
+                  setColor(c);
+                  setErase(false);
+                }}
+                hitSlop={4}
+                style={[s.swatchRing, active && { borderColor: c === '#FFFFFF' ? colors.line : c }]}
+              >
+                <View style={[s.swatch, { backgroundColor: c }]} />
+              </Pressable>
+            );
+          })}
         </View>
         <View style={s.row}>
           <View style={s.sizes}>
@@ -125,62 +158,52 @@ export default function Draw() {
               </Pressable>
             ))}
             <Pressable onPress={() => setErase((e) => !e)} style={[s.sizeBtn, erase && s.sizeActive]} accessibilityLabel="Eraser">
-              <Text style={{ fontSize: 20 }}>🧽</Text>
+              <Icon name="eraser" size={22} color={erase ? colors.roseDark : colors.ink} />
             </Pressable>
           </View>
-          <Pressable onPress={send} disabled={!hasContent || sending} style={[s.send, (!hasContent || sending) && { opacity: 0.5 }]}>
-            {sending ? <ActivityIndicator color="#fff" /> : <Text style={s.sendText}>Send ♡</Text>}
+          <Pressable
+            onPress={send}
+            disabled={!hasContent || sending}
+            style={({ pressed }) => [s.send, shadow.float, (!hasContent || sending) && { opacity: 0.5 }, { transform: [{ scale: pressed ? 0.95 : 1 }] }]}
+          >
+            {sending ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Animated.View entering={ZoomIn} style={s.sendRow}>
+                <Text style={s.sendText}>Send</Text>
+                <Icon name="paper-plane" size={18} color={colors.white} />
+              </Animated.View>
+            )}
           </Pressable>
         </View>
-      </View>
+      </Animated.View>
     </View>
-  );
-}
-
-function ToolButton(props: { label: string; onPress: () => void; disabled?: boolean; accessibilityLabel: string }) {
-  return (
-    <Pressable
-      onPress={props.onPress}
-      disabled={props.disabled}
-      accessibilityLabel={props.accessibilityLabel}
-      style={({ pressed }) => [s.tool, { opacity: props.disabled ? 0.4 : pressed ? 0.7 : 1 }]}
-    >
-      <Text style={{ fontSize: 20, color: colors.ink }}>{props.label}</Text>
-    </Pressable>
   );
 }
 
 const s = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center' },
   topBar: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
-  tool: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 3,
-  },
   bottom: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    elevation: 8,
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    ...shadow.float,
   },
-  palette: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 },
-  swatch: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: '#0002' },
-  swatchActive: { borderWidth: 3, borderColor: colors.ink, transform: [{ scale: 1.15 }] },
+  palette: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
+  swatchRing: { width: 38, height: 38, borderRadius: 19, borderWidth: 2.5, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  swatch: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: '#0001' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sizes: { flexDirection: 'row', gap: 6 },
+  sizes: { flexDirection: 'row', gap: 4 },
   sizeBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   sizeActive: { backgroundColor: colors.blush },
-  send: { backgroundColor: colors.rose, borderRadius: radius.pill, paddingHorizontal: 24, height: 48, justifyContent: 'center', minWidth: 110, alignItems: 'center' },
+  send: { backgroundColor: colors.rose, borderRadius: radius.pill, paddingHorizontal: 22, height: 50, justifyContent: 'center', minWidth: 112, alignItems: 'center' },
+  sendRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sendText: { color: '#fff', fontWeight: '800', fontSize: 17 },
 });

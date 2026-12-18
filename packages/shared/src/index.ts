@@ -92,6 +92,9 @@ export const countdownSchema = z.object({
 });
 export type CountdownInput = z.infer<typeof countdownSchema>;
 
+export const togetherSchema = z.object({ date: isoDateSchema.nullable() });
+export type TogetherInput = z.infer<typeof togetherSchema>;
+
 export type Partner = {
   id: string;
   displayName: string | null;
@@ -107,6 +110,8 @@ export type CoupleInfo = {
   /** Kilometres, rounded to 1 decimal; null if either location is unknown. */
   distanceKm: number | null;
   countdown: { date: string | null; label: string | null; daysLeft: number | null };
+  /** YYYY-MM-DD the two of you got together, or null. */
+  togetherSince: string | null;
 };
 
 // ---------- Drawings ----------
@@ -150,7 +155,9 @@ export type TapInput = z.infer<typeof tapSchema>;
 // ---------- Push payloads ----------
 
 export type DrawingPushData = { type: 'drawing'; drawingId: string };
-export type TapPushData = { type: 'tap'; pattern: string };
+export type TapPushData = { type: 'tap'; pattern: string; tapId: string };
+
+export type LatestTap = { tap: { id: string; createdAt: string; senderName: string | null } | null };
 
 // ---------- Errors ----------
 

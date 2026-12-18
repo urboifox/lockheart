@@ -247,22 +247,22 @@ Use phone **A** (you) and phone **B** (your fiancée), both with the dev build a
 5. **Doze fallback**
    - Turn on airplane mode on B, send from A, then turn airplane mode off and open Lockheart on B. The lock screen updates on open.
 6. **Draw on a photo**
-   - Use the gallery and the camera. Erase some ink and check that the photo stays.
+   - On the draw screen, tap the photo button (top right) and use the gallery and the camera. Erase some ink and check that the photo stays.
    - Send, and check the photo is on the partner's lock screen.
 7. **History**
    - Our drawings: newest first, with "You" or their name and the time.
    - Open one: Set as lock screen, Save to gallery (check the Photos app), and Delete. Once deleted, it's gone on both phones.
 8. **Thinking of you**
-   - On A, pick a pattern chip (it previews the buzz), then tap the big heart.
-   - B buzzes in that pattern and shows a heart notification.
-   - Try every pattern, and try with B's screen off.
-9. **Countdown and distance**
-    - In Settings, set a date and a label (e.g. "our wedding").
-    - The home screen shows the days. Distance shows once both phones have allowed location.
-10. **Widget**
-    - Long-press the home screen → Widgets → Lockheart → add it.
-    - It shows days and distance.
-    - Change the countdown on the other phone; the widget updates after the push, or the next time you open the app.
+   - On A, tap the big heart.
+   - With Lockheart open on B: B buzzes like a heartbeat within about 4 seconds and shows a hint at the bottom. This works without Firebase.
+   - With B closed or its screen off: needs Firebase push (step 3). B buzzes and shows a "Thinking of you" notification.
+9. **Dates and distance**
+    - In Settings, set "Together since" and a countdown date with a label (e.g. "our wedding").
+    - The home screen shows days together, days left, and distance (once both phones have allowed location).
+10. **Widgets** (long-press the home screen → Widgets → Lockheart)
+    - **Distance**: small and see-through. Your initials on the sides, a pin in the middle, the distance below.
+    - **Countdown**, **Together** (days together) and **Latest drawing** (your partner's newest drawing; tap it to open it).
+    - Change a date on the other phone; the widgets update after the push, or the next time you open the app.
 11. **Sign out**
     - In Settings → Sign out, the phone stops getting drawings or taps for that account.
 
@@ -284,7 +284,7 @@ Troubleshooting:
   - rate limiting
   - pairing, distance and countdown
   - uploads, thumbnails, cross-couple access (404), pagination, delete
-  - taps (channel per pattern)
+  - taps (heartbeat channel, latest tap), together-since date
   - the ImageKit driver against a fake API, and storage routing
 - **The Docker stack runs**: `docker compose up --build`. Against the real container, a signup, pair, upload, and image + thumbnail read all worked.
 - **Typecheck passes**: `npx tsc --noEmit` in `apps/server`, `apps/mobile` and `packages/shared`.

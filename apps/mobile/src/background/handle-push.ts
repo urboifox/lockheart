@@ -1,7 +1,8 @@
 import { syncLatestDrawing } from '../lib/lockscreen';
 import { reportLocation } from '../lib/location';
+import { markTapSeen } from '../lib/prefs';
 import { getToken } from '../lib/session';
-import { refreshWidget } from '../lib/widget';
+import { refreshDrawingWidget, refreshWidget } from '../lib/widget';
 import type { LockheartPush } from './push-data';
 
 /** Shared by the headless background task and the foreground listener. */
@@ -14,6 +15,7 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
       } catch (err) {
         console.warn('[push] could not set lock screen', err);
       }
+      await refreshDrawingWidget().catch((err) => console.warn('[push] drawing widget', err));
       // A drawing arriving is a good moment to refresh distance too.
       await reportLocation({ prompt: false });
       await refreshWidget();
@@ -23,7 +25,8 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
       await refreshWidget();
       break;
     case 'tap':
-      // Visible notification; the vibration comes from its channel. Nothing else to do.
+      // The notification channel already buzzed; remember it so the in-app check doesn't buzz again.
+      if (msg.tapId) await markTapSeen(msg.tapId);
       break;
   }
 }

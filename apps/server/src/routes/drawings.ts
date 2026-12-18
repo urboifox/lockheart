@@ -7,12 +7,12 @@ import {
   MAX_DRAWING_BYTES,
   drawingUploadFieldsSchema,
   drawingsQuerySchema,
-  getTapPattern,
   tapChannelId,
   tapSchema,
   type Drawing,
   type DrawingPushData,
   type DrawingsPage,
+  type LatestTap,
   type TapPushData,
 } from '@lockheart/shared';
 import type { Deps, HonoEnv, UserRow } from '../context';
@@ -20,7 +20,8 @@ import { ApiError, body, rateLimit } from '../http';
 import { coupleMembers } from './me';
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const THUMB_WIDTH = 360;
+// Used by the history grid and the home screen drawing widget.
+const THUMB_WIDTH = 480;
 
 type DrawingRow = {
   id: string;
@@ -203,23 +204,37 @@ export function drawingRoutes(deps: Deps) {
     rateLimit(deps, c, `taps:${user.id}`, 30, 60_000);
     const { pattern } = await body(c, tapSchema);
     const { coupleId, partner } = await requirePaired(deps, user);
-    await sql`INSERT INTO taps (couple_id, sender_user_id, pattern) VALUES (${coupleId}, ${user.id}, ${pattern})`;
+    const [tap] = await sql<{ id: string }[]>`
+      INSERT INTO taps (couple_id, sender_user_id, pattern) VALUES (${coupleId}, ${user.id}, ${pattern}) RETURNING id`;
 
-    const p = getTapPattern(pattern);
-    const data: TapPushData = { type: 'tap', pattern };
+    const data: TapPushData = { type: 'tap', pattern, tapId: tap!.id };
     const tokens = await partnerPushTokens(deps, partner.id);
     await deps.pusher.send(
       tokens.map((to) => ({
         to,
         data,
-        title: p.emoji,
-        body: user.display_name ? `${user.display_name} ${p.emoji}` : p.emoji,
+        title: 'Thinking of you',
+        body: `${user.display_name ?? 'Your love'} is thinking of you`,
         channelId: tapChannelId(pattern),
         priority: 'high' as const,
         ttl: 60 * 30,
       })),
     );
-    return c.json({ ok: true }, 201);
+    return c.json({ ok: true, id: tap!.id }, 201);
+  });
+
+  /** Newest tap from the partner. The app polls this while it's open, so taps arrive even without push. */
+  app.get('/taps/latest', async (c) => {
+    const user = c.get('user');
+    const { coupleId } = await requirePaired(deps, user);
+    const [row] = await sql<{ id: string; created_at: Date; display_name: string | null }[]>`
+      SELECT t.id, t.created_at, u.display_name FROM taps t JOIN users u ON u.id = t.sender_user_id
+      WHERE t.couple_id = ${coupleId} AND t.sender_user_id <> ${user.id}
+      ORDER BY t.created_at DESC LIMIT 1`;
+    const res: LatestTap = {
+      tap: row ? { id: row.id, createdAt: row.created_at.toISOString(), senderName: row.display_name } : null,
+    };
+    return c.json(res);
   });
 
   return app;
