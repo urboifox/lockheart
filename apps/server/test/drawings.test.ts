@@ -104,6 +104,30 @@ describe('drawings', () => {
   });
 });
 
+describe('send again', () => {
+  it('puts an old drawing back on the partner lock screen without a new history entry', async () => {
+    const { a, b } = await t.couple();
+    await t.req('PUT', '/me/push-token', { token: b.token, json: { token: 'ExponentPushToken[resend-b]' } });
+    const first = (await t.upload(a.token)).data.id as string;
+    const second = (await t.upload(a.token)).data.id as string;
+    expect((await t.req('GET', '/drawings/latest', { token: b.token })).data.drawing.id).toBe(second);
+
+    t.pusher.sent = [];
+    expect((await t.req('POST', `/drawings/${first}/resend`, { token: a.token })).status).toBe(200);
+    expect(t.pusher.sent.find((m) => m.to === 'ExponentPushToken[resend-b]')?.data).toEqual({ type: 'drawing', drawingId: first });
+    expect((await t.req('GET', '/drawings/latest', { token: b.token })).data.drawing.id).toBe(first);
+    const list = (await t.req('GET', '/drawings', { token: b.token })).data.items.map((d: { id: string }) => d.id);
+    expect(list).toEqual([second, first]);
+
+    // B can send A's drawing back to A.
+    expect((await t.req('POST', `/drawings/${second}/resend`, { token: b.token })).status).toBe(200);
+    expect((await t.req('GET', '/drawings/latest', { token: a.token })).data.drawing.id).toBe(second);
+    // Another couple can't.
+    const other = await t.couple();
+    expect((await t.req('POST', `/drawings/${first}/resend`, { token: other.a.token })).status).toBe(404);
+  });
+});
+
 describe('taps', () => {
   it('sends a visible heartbeat push and shows up as the latest tap for the partner only', async () => {
     const { a, b } = await t.couple();

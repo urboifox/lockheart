@@ -13,7 +13,7 @@ import { API_URL } from '../lib/config';
 import { colors, radius, shadow, space } from '../lib/theme';
 import { useAuthHeader } from '../lib/use-auth-header';
 import { useCouple } from '../lib/use-couple';
-import { daysTogether, daysUntilLocal, formatDistance } from '../lib/widget-data';
+import { daysTogether, daysUntilLocal, formatDistance, isTogether } from '../lib/widget-data';
 
 export default function Home() {
   const { me } = useAuth();
@@ -52,23 +52,22 @@ export default function Home() {
           i={0}
           icon="heart"
           big={together == null ? '—' : together.toLocaleString()}
-          small={together == null ? 'Add your date' : together === 1 ? 'day together' : 'days together'}
+          small={together == null ? 'add date' : 'together'}
           onPress={goSettings}
         />
         <Stat
           i={1}
           icon="calendar"
           big={days == null ? '—' : days === 0 ? 'Today' : String(Math.abs(days))}
-          small={
-            days == null
-              ? 'Set a countdown'
-              : days >= 0
-                ? `${days === 1 ? 'day' : 'days'} to ${couple?.countdown.label || 'our date'}`
-                : `days since ${couple?.countdown.label || 'our date'}`
-          }
+          small={days == null ? 'countdown' : couple?.countdown.label || (days >= 0 ? 'days left' : 'days since')}
           onPress={goSettings}
         />
-        <Stat i={2} icon="location" big={formatDistance(couple?.distanceKm ?? null)} small={couple?.distanceKm == null ? 'distance soon' : 'apart'} />
+        <Stat
+          i={2}
+          icon={isTogether(couple?.distanceKm ?? null) ? 'heart-circle' : 'location'}
+          big={isTogether(couple?.distanceKm ?? null) ? 'Together' : formatDistance(couple?.distanceKm ?? null)}
+          small="distance"
+        />
       </View>
 
       <Animated.View entering={FadeInDown.delay(180).duration(450)}>
@@ -128,7 +127,7 @@ function Stat({ i, icon, big, small, onPress }: { i: number; icon: IconName; big
         <Text style={s.statBig} numberOfLines={1} adjustsFontSizeToFit>
           {big}
         </Text>
-        <Text style={s.statSmall} numberOfLines={2}>
+        <Text style={s.statSmall} numberOfLines={1}>
           {small}
         </Text>
       </Pressable>
@@ -141,7 +140,7 @@ const s = StyleSheet.create({
   hello: { fontSize: 15, color: colors.muted, fontWeight: '600' },
   title: { fontSize: 26, fontWeight: '800', color: colors.ink },
   stats: { flexDirection: 'row', gap: space(2.5) },
-  stat: { backgroundColor: colors.white, borderRadius: radius.lg, paddingVertical: space(3.5), paddingHorizontal: space(2.5), alignItems: 'center', minHeight: 112, ...shadow.card },
+  stat: { backgroundColor: colors.white, borderRadius: radius.lg, paddingVertical: space(3.5), paddingHorizontal: space(2.5), alignItems: 'center', height: 104, ...shadow.card },
   statBig: { fontSize: 22, fontWeight: '800', color: colors.ink, marginTop: space(1.5) },
   statSmall: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 2, lineHeight: 16 },
   drawings: { marginTop: space(3), backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },

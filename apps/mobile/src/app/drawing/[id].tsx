@@ -16,6 +16,7 @@ import { applyDrawingToLockScreen } from '../../lib/lockscreen';
 import { colors, radius } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
+import { useCouple } from '../../lib/use-couple';
 import { refreshDrawingWidget } from '../../lib/widget';
 
 export default function Viewer() {
@@ -24,7 +25,9 @@ export default function Viewer() {
   const headers = useAuthHeader();
   const dialog = useDialog();
   const [drawing, setDrawing] = useState<Drawing | null>(null);
-  const [busy, setBusy] = useState<null | 'lock' | 'save' | 'delete'>(null);
+  const [busy, setBusy] = useState<null | 'lock' | 'save' | 'resend' | 'delete'>(null);
+  const { couple } = useCouple();
+  const partnerName = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : null;
 
   useEffect(() => {
     api
@@ -36,7 +39,7 @@ export default function Viewer() {
       });
   }, [id]);
 
-  const run = async (kind: 'lock' | 'save', fn: () => Promise<void>, done: string) => {
+  const run = async (kind: 'lock' | 'save' | 'resend', fn: () => Promise<void>, done: string) => {
     setBusy(kind);
     try {
       await fn();
@@ -94,6 +97,12 @@ export default function Viewer() {
       </Animated.View>
 
       <Animated.View entering={FadeInUp.duration(400)} style={[s.actions, { paddingBottom: insets.bottom + 16 }]}>
+        <Action
+          label="Send again"
+          icon="paper-plane-outline"
+          loading={busy === 'resend'}
+          onPress={() => run('resend', () => api.resendDrawing(id).then(() => {}), partnerName ? `Sent to ${partnerName} again` : 'Sent again')}
+        />
         <Action label="Lock screen" icon="phone-portrait-outline" loading={busy === 'lock'} onPress={() => run('lock', () => applyDrawingToLockScreen(id), 'Set as your lock screen')} />
         <Action label="Save" icon="download-outline" loading={busy === 'save'} onPress={() => run('save', () => saveDrawingToGallery(id), 'Saved to your gallery')} />
         <Action label="Delete" icon="trash-outline" loading={busy === 'delete'} onPress={remove} danger />
@@ -130,7 +139,7 @@ const s = StyleSheet.create({
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
   },
-  action: { alignItems: 'center', minWidth: 96, gap: 6 },
+  action: { alignItems: 'center', minWidth: 76, gap: 6 },
   actionIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   actionText: { fontSize: 13, fontWeight: '600', color: colors.ink },
 });

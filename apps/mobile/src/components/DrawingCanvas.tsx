@@ -1,7 +1,7 @@
 import { Canvas, Group, Image, Path, Rect, type SkImage } from '@shopify/react-native-skia';
 import { useRef, useState } from 'react';
 import { StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
-import { CANVAS_BG, pointsToPath, type Point, type Stroke } from '../lib/drawing';
+import { pointsToPath, type Point, type Stroke } from '../lib/drawing';
 
 type Props = {
   strokes: Stroke[];
@@ -10,11 +10,12 @@ type Props = {
   width: number;
   erase: boolean;
   photo: SkImage | null;
+  background: string;
   onSize: (size: { width: number; height: number }) => void;
 };
 
 /** Full-size Skia canvas: photo (optional) underneath, ink on its own layer so the eraser only removes ink. */
-export function DrawingCanvas({ strokes, onStrokeEnd, color, width, erase, photo, onSize }: Props) {
+export function DrawingCanvas({ strokes, onStrokeEnd, color, width, erase, photo, background, onSize }: Props) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [current, setCurrent] = useState<string | null>(null);
   const points = useRef<Point[]>([]);
@@ -56,7 +57,7 @@ export function DrawingCanvas({ strokes, onStrokeEnd, color, width, erase, photo
       onResponderTerminate={end}
     >
       <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Rect x={0} y={0} width={size.width} height={size.height} color={CANVAS_BG} />
+        <Rect x={0} y={0} width={size.width} height={size.height} color={background} />
         {photo ? <Image image={photo} x={0} y={0} width={size.width} height={size.height} fit="cover" /> : null}
         <Group layer>
           {strokes.map((s, i) => (

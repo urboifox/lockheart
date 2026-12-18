@@ -136,8 +136,8 @@ export function drawingRoutes(deps: Deps) {
       const thumbKey = await storage.put(`couples/${coupleId}/${id}_thumb.webp`, thumb, 'image/webp');
 
       const [row] = await sql<DrawingRow[]>`
-        INSERT INTO drawings (id, couple_id, sender_user_id, storage_key, thumb_key, width, height, has_photo)
-        VALUES (${id}, ${coupleId}, ${user.id}, ${storageKey}, ${thumbKey},
+        INSERT INTO drawings (id, couple_id, sender_user_id, last_sent_by, storage_key, thumb_key, width, height, has_photo)
+        VALUES (${id}, ${coupleId}, ${user.id}, ${user.id}, ${storageKey}, ${thumbKey},
                 ${meta.width ?? fields.data.width}, ${meta.height ?? fields.data.height}, ${fields.data.hasPhoto})
         RETURNING *, ${user.display_name}::text AS sender_name`;
 
@@ -172,7 +172,7 @@ export function drawingRoutes(deps: Deps) {
     return c.json(page);
   });
 
-  /** The newest drawing my partner sent me (the one that should be on my lock screen). */
+  /** The newest drawing my partner sent me, including ones sent again (the one that should be on my lock screen). */
   app.get('/drawings/latest', async (c) => {
     const user = c.get('user');
     if (!user.couple_id) throw new ApiError(403, 'not_paired');
@@ -180,14 +180,27 @@ export function drawingRoutes(deps: Deps) {
       SELECT d.*, u.display_name AS sender_name
       FROM drawings d LEFT JOIN users u ON u.id = d.sender_user_id
       WHERE d.couple_id = ${user.couple_id} AND d.deleted_at IS NULL
-        AND d.sender_user_id IS DISTINCT FROM ${user.id}
-      ORDER BY d.created_at DESC, d.id DESC LIMIT 1`;
+        AND d.last_sent_by IS DISTINCT FROM ${user.id}
+      ORDER BY d.sent_at DESC, d.id DESC LIMIT 1`;
     return c.json({ drawing: row ? toDrawing(row, user.id) : null });
   });
 
   app.get('/drawings/:id', async (c) => c.json(toDrawing(await findOwnDrawing(c), c.get('user').id)));
   app.get('/drawings/:id/image', async (c) => streamObject(c, (await findOwnDrawing(c)).storage_key));
   app.get('/drawings/:id/thumb', async (c) => streamObject(c, (await findOwnDrawing(c)).thumb_key));
+
+  /** Sends an existing drawing to the partner's lock screen again. No new drawing or history entry is created. */
+  app.post('/drawings/:id/resend', async (c) => {
+    const user = c.get('user');
+    rateLimit(deps, c, `resend:${user.id}`, 60, 60 * 60_000);
+    const { partner } = await requirePaired(deps, user);
+    const row = await findOwnDrawing(c);
+    await sql`UPDATE drawings SET sent_at = now(), last_sent_by = ${user.id} WHERE id = ${row.id}`;
+    const data: DrawingPushData = { type: 'drawing', drawingId: row.id };
+    const tokens = await partnerPushTokens(deps, partner.id);
+    await deps.pusher.send(tokens.map((to) => ({ to, data, priority: 'high' as const, ttl: 60 * 60 * 24 })));
+    return c.json({ ok: true });
+  });
 
   app.delete('/drawings/:id', async (c) => {
     const row = await findOwnDrawing(c);

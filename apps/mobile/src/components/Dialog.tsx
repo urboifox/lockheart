@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, space } from '../lib/theme';
 import { Icon, type IconName } from './Icon';
@@ -76,7 +76,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             <Pressable style={StyleSheet.absoluteFill} onPress={() => close(null)} accessibilityLabel="Close" />
           </Animated.View>
           <Animated.View
-            entering={SlideInDown.springify().damping(18).stiffness(180)}
+            entering={SlideInDown.duration(240).easing(Easing.out(Easing.cubic))}
             exiting={SlideOutDown.duration(160)}
             style={[s.sheet, { paddingBottom: insets.bottom + space(4) }]}
           >

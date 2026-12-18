@@ -5,7 +5,7 @@ import { Button, ErrorText, Field, Screen, Title } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { colors, shadow } from '../../lib/theme';
-import Animated, { ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { Icon } from '../../components/Icon';
 import { StyleSheet } from 'react-native';
 
@@ -31,7 +31,7 @@ export default function SignIn() {
   return (
     <Screen>
       <View style={{ flex: 1, justifyContent: 'center' }}>
-        <Animated.View entering={ZoomIn.springify().damping(12)} style={s.logo}>
+        <Animated.View entering={FadeIn.duration(400)} style={s.logo}>
           <Icon name="heart" size={44} color={colors.white} />
         </Animated.View>
         <Title sub="Little drawings, straight to each other's lock screen.">Lockheart</Title>

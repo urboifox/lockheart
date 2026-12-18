@@ -1,7 +1,7 @@
 import { PAIR_CODE_LENGTH } from '@lockheart/shared';
 import { useEffect, useState } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { Button, ErrorText, Field, Muted, Screen, Title } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -62,7 +62,7 @@ export default function Pair() {
 
       {mode === 'show' && code && (
         <Animated.View entering={FadeInDown.duration(350)} style={{ alignItems: 'center' }}>
-          <Animated.View entering={ZoomIn.springify().damping(14)}>
+          <Animated.View entering={FadeIn.duration(300)}>
             <Text style={s.code} selectable>
               {code}
             </Text>

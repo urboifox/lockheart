@@ -7,6 +7,7 @@ import {
   formatDate,
   formatDistance,
   initial,
+  isTogether,
   type WidgetData,
   type WidgetDrawing,
 } from '../lib/widget-data';
@@ -110,21 +111,30 @@ export function DistanceWidget({ data }: { data: WidgetData | null }) {
       <TextWidget text={initial(name)} style={{ fontSize: 13, color: WHITE, fontWeight: 'bold' }} />
     </FlexWidget>
   );
+  const together = !!data?.paired && isTogether(data.distanceKm);
   const Line = () => <FlexWidget style={{ flex: 1, height: 2, backgroundColor: WHITE, borderRadius: 1, marginHorizontal: 4 }} />;
   return (
     <FlexWidget
       clickAction="OPEN_APP"
       style={{ height: 'match_parent', width: 'match_parent', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 }}
     >
-      <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center' }}>
-        <Avatar name={data?.myName ?? null} />
-        <Line />
-        <SvgWidget svg={pinSvg} style={{ width: 24, height: 24 }} />
-        <Line />
-        <Avatar name={data?.partnerName ?? null} />
-      </FlexWidget>
+      {together ? (
+        <FlexWidget style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Avatar name={data?.myName ?? null} />
+          <SvgWidget svg={heartSvg(ROSE)} style={{ width: 26, height: 26, marginHorizontal: 6 }} />
+          <Avatar name={data?.partnerName ?? null} />
+        </FlexWidget>
+      ) : (
+        <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center' }}>
+          <Avatar name={data?.myName ?? null} />
+          <Line />
+          <SvgWidget svg={pinSvg} style={{ width: 24, height: 24 }} />
+          <Line />
+          <Avatar name={data?.partnerName ?? null} />
+        </FlexWidget>
+      )}
       <TextWidget
-        text={data?.paired ? formatDistance(data.distanceKm) : 'Not paired'}
+        text={!data?.paired ? 'Not paired' : together ? 'Together' : formatDistance(data.distanceKm)}
         maxLines={1}
         style={{ fontSize: 15, color: WHITE, fontWeight: 'bold', marginTop: 4, ...shadowText }}
       />

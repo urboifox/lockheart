@@ -83,6 +83,10 @@ export function formatDistance(km: number | null): string {
   return `${Math.round(km).toLocaleString()} km`;
 }
 
+/** Close enough to count as being together (location fixes are only accurate to ~100 m). */
+export const TOGETHER_KM = 0.3;
+export const isTogether = (km: number | null) => km != null && km < TOGETHER_KM;
+
 export function formatDate(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number) as [number, number, number];
   return new Date(y, m - 1, d).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });

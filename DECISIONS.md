@@ -113,3 +113,7 @@ Choices made while building Lockheart overnight, roughly in build order. Anythin
 48. **No native alert popups.** Confirmations (delete, discard, clear, unpair, sign out) and the camera/gallery choice use an in-app bottom sheet. Short results ("Sent", "Saved to your gallery") use Android's toast at the bottom of the screen.
 49. **One Draw button.** The photo is chosen on the draw screen (photo button, top right), and can be removed there.
 50. **Icons** come from `@expo/vector-icons` (Ionicons, plus the eraser from Material Community Icons); widgets use small inline SVGs. Animations use Reanimated: entrance fades, a beating heart with a ripple when tapped, and press feedback.
+51. **Drawing backgrounds**: the draw screen has an Ink / Background switch; the background color is baked into the PNG (under the photo, if there is one).
+52. **"Send again"** (viewer): `POST /drawings/:id/resend` marks the drawing as sent now by you (`drawings.sent_at`, `last_sent_by`, migration 004) and pushes it to your partner. `/drawings/latest` orders by `sent_at`, so the partner's lock screen and drawing widget pick it up; history keeps its original order and no copy is stored.
+53. **"Together" when close**: under 300 m apart (phone location is only accurate to about 100 m), the home card and the Distance widget show a heart and "Together" instead of a distance.
+54. **Calmer motion**: no springs. Sheets slide in over 240 ms with ease-out; the heart beats at 2–3 % and presses down to 94 %.

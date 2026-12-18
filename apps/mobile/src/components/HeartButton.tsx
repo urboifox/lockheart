@@ -9,7 +9,6 @@ import Animated, {
   withDelay,
   withRepeat,
   withSequence,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { colors, shadow } from '../lib/theme';
@@ -28,9 +27,9 @@ export function HeartButton({ onSend, partnerName }: { onSend: () => Promise<voi
     // lub-dub, rest
     beat.value = withRepeat(
       withSequence(
-        withTiming(1.05, { duration: 140, easing: Easing.out(Easing.quad) }),
+        withTiming(1.03, { duration: 140, easing: Easing.out(Easing.quad) }),
         withTiming(1, { duration: 140 }),
-        withTiming(1.035, { duration: 120 }),
+        withTiming(1.02, { duration: 120 }),
         withTiming(1, { duration: 260 }),
         withDelay(900, withTiming(1, { duration: 0 })),
       ),
@@ -47,7 +46,7 @@ export function HeartButton({ onSend, partnerName }: { onSend: () => Promise<voi
   const tap = async () => {
     if (state === 'sending') return;
     Vibration.vibrate(30);
-    press.value = withSequence(withTiming(0.9, { duration: 90 }), withSpring(1, { damping: 8, stiffness: 220 }));
+    press.value = withSequence(withTiming(0.94, { duration: 90 }), withTiming(1, { duration: 180, easing: Easing.out(Easing.quad) }));
     ring.value = 0;
     ring.value = withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) });
     setState('sending');

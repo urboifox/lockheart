@@ -24,6 +24,8 @@ export const PALETTE = ['#E8456B', '#3A1F2A', '#FF9F1C', '#FFD23F', '#2EC4B6', '
 export const SIZES = [4, 10, 22];
 export const OUTPUT_WIDTH = 1080;
 export const CANVAS_BG = '#FFFFFF';
+/** Background (paper) colors: soft tones that ink reads well on, plus a dark one. */
+export const BACKGROUNDS = ['#FFFFFF', '#FFE4EA', '#FFF3D6', '#E3F4EC', '#E1ECFB', '#EDE4FA', '#3A1F2A', '#111111'];
 
 /** Smooth SVG path through points using quadratic curves between midpoints. */
 export function pointsToPath(points: Point[]): string {
@@ -61,9 +63,10 @@ export function renderPng(opts: {
   canvasWidth: number;
   canvasHeight: number;
   photo: SkImage | null;
+  background: string;
   outWidth: number;
 }): { bytes: Uint8Array; width: number; height: number } {
-  const { strokes, canvasWidth, canvasHeight, photo, outWidth } = opts;
+  const { strokes, canvasWidth, canvasHeight, photo, background, outWidth } = opts;
   const scale = outWidth / canvasWidth;
   const W = Math.round(outWidth);
   const H = Math.round(canvasHeight * scale);
@@ -71,7 +74,7 @@ export function renderPng(opts: {
   if (!surface) throw new Error('Could not create drawing surface');
   const canvas = surface.getCanvas();
 
-  canvas.drawColor(Skia.Color(CANVAS_BG));
+  canvas.drawColor(Skia.Color(background));
   if (photo) {
     const paint = Skia.Paint();
     paint.setAntiAlias(true);
@@ -110,6 +113,7 @@ export async function exportDrawingFile(opts: {
   canvasWidth: number;
   canvasHeight: number;
   photo: SkImage | null;
+  background: string;
 }): Promise<{ file: File; width: number; height: number }> {
   const limit = MAX_DRAWING_BYTES - 64 * 1024;
   for (const outWidth of [OUTPUT_WIDTH, 960, 840, 720, 600]) {

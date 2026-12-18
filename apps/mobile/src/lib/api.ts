@@ -122,6 +122,8 @@ export const api = {
   drawing: (id: string) => request<Drawing>(`/drawings/${id}`),
   latestDrawing: () => request<{ drawing: Drawing | null }>('/drawings/latest'),
   deleteDrawing: (id: string) => request(`/drawings/${id}`, { method: 'DELETE' }),
+  /** Puts an old drawing on the partner's lock screen again (no new history entry). */
+  resendDrawing: (id: string) => request(`/drawings/${id}/resend`, { method: 'POST' }),
   /** "Thinking of you": always the heartbeat. */
   tap: () => request<{ ok: true; id: string }>('/taps', { method: 'POST', json: { pattern: 'heartbeat' } }),
   latestTap: () => request<LatestTap>('/taps/latest'),
