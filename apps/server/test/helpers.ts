@@ -5,7 +5,6 @@ import sharp from 'sharp';
 import { createApp } from '../src/app';
 import { createDb, type Sql } from '../src/db';
 import { loadEnv } from '../src/env';
-import type { Mail, Mailer } from '../src/mail';
 import { MemoryPusher } from '../src/push';
 import { RateLimiter } from '../src/rateLimit';
 import { LocalStorage } from '../src/storage/local';
@@ -13,27 +12,15 @@ import { LocalStorage } from '../src/storage/local';
 export const TEST_DB_URL =
   process.env.TEST_DATABASE_URL ?? 'postgres://lockheart:lockheart@localhost:5433/lockheart_test';
 
-export class CaptureMailer implements Mailer {
-  sent: Mail[] = [];
-  async send(mail: Mail) {
-    this.sent.push(mail);
-  }
-  lastCodeFor(email: string): string | null {
-    const m = [...this.sent].reverse().find((x) => x.to === email);
-    return m ? (/\b(\d{6})\b/.exec(m.text)?.[1] ?? null) : null;
-  }
-}
-
 export type TestCtx = Awaited<ReturnType<typeof makeTestApp>>;
 
 export async function makeTestApp(opts: { rateLimit?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'lockheart-test-'));
   const env = loadEnv({ ...process.env, NODE_ENV: 'test', DATABASE_URL: TEST_DB_URL, STORAGE_LOCAL_DIR: dir });
   const sql: Sql = createDb(TEST_DB_URL);
-  const mailer = new CaptureMailer();
   const pusher = new MemoryPusher();
   const storage = new LocalStorage(dir);
-  const app = createApp({ env, sql, storage, mailer, pusher, limiter: new RateLimiter(opts.rateLimit ?? false) });
+  const app = createApp({ env, sql, storage, pusher, limiter: new RateLimiter(opts.rateLimit ?? false) });
 
   async function req(method: string, path: string, init: { token?: string; json?: unknown; body?: BodyInit } = {}) {
     const headers: Record<string, string> = {};
@@ -50,12 +37,12 @@ export async function makeTestApp(opts: { rateLimit?: boolean } = {}) {
   }
 
   let n = 0;
-  const uniqueEmail = () => `user${Date.now()}_${n++}_${Math.random().toString(36).slice(2, 7)}@example.com`;
+  const uniqueUsername = () => `u${Date.now().toString(36)}_${n++}_${Math.random().toString(36).slice(2, 6)}`;
 
-  async function signup(email = uniqueEmail(), password = 'correct horse battery') {
-    const r = await req('POST', '/auth/signup', { json: { email, password } });
+  async function signup(username = uniqueUsername(), password = 'correct horse battery') {
+    const r = await req('POST', '/auth/signup', { json: { username, password } });
     if (r.status !== 201) throw new Error(`signup failed: ${r.status} ${JSON.stringify(r.data)}`);
-    return { email, password, token: r.data.token as string, user: r.data.user };
+    return { username, password, token: r.data.token as string, user: r.data.user };
   }
 
   /** Two signed-up users who are paired with each other. */
@@ -83,7 +70,7 @@ export async function makeTestApp(opts: { rateLimit?: boolean } = {}) {
     await rm(dir, { recursive: true, force: true });
   }
 
-  return { app, sql, env, mailer, pusher, storage, dir, req, signup, couple, upload, uniqueEmail, close };
+  return { app, sql, env, pusher, storage, dir, req, signup, couple, upload, uniqueUsername, close };
 }
 
 export function testPng(width = 1080, height = 1920, color = '#ff6688'): Promise<Buffer> {

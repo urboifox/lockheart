@@ -1,4 +1,4 @@
-# Lockheart: `docker compose up` runs Postgres, the API and Mailpit on your laptop.
+# Lockheart: `docker compose up` runs Postgres and the API on your laptop.
 # Ports bind to 0.0.0.0 for the API (phones on your Wi-Fi need it) and to localhost for everything else.
 name: lockheart
 
@@ -32,8 +32,6 @@ services:
     environment:
       DATABASE_URL: postgres://lockheart:${POSTGRES_PASSWORD:-lockheart}@db:5432/lockheart
       STORAGE_LOCAL_DIR: /data/images
-      SMTP_HOST: ${SMTP_HOST:-mailpit}
-      SMTP_PORT: ${SMTP_PORT:-1025}
       PORT: 3000
     volumes:
       - images:/data/images
@@ -47,13 +45,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-
-  mailpit:
-    image: axllent/mailpit:latest
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:8025:8025" # web inbox: http://localhost:8025
-      - "127.0.0.1:1025:1025" # SMTP
 
 volumes:
   pgdata:

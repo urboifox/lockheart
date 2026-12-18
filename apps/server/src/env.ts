@@ -22,16 +22,6 @@ const envSchema = z.object({
   IMAGEKIT_PRIVATE_KEY: z.string().optional(),
   IMAGEKIT_FOLDER: z.string().default('/lockheart'),
 
-  SMTP_HOST: z.string().default('localhost'),
-  SMTP_PORT: z.coerce.number().int().default(1025),
-  SMTP_USER: z.string().optional(),
-  SMTP_PASS: z.string().optional(),
-  /** "true" for implicit TLS (port 465). Otherwise STARTTLS is used when the server offers it. */
-  SMTP_SECURE: z
-    .string()
-    .default('false')
-    .transform((v) => v === 'true' || v === '1'),
-  MAIL_FROM: z.string().default('Lockheart <no-reply@lockheart.local>'),
 
   /** Optional Expo access token (only needed if you enable "enhanced push security" in your Expo project). */
   EXPO_ACCESS_TOKEN: z.string().optional(),

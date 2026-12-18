@@ -15,16 +15,16 @@ Choices made while building Lockheart overnight, roughly in build order. Anythin
 
 7. **Migration runner**: every pending `*.sql` file runs inside one transaction (a savepoint per file), under a Postgres advisory lock, and is recorded in a `migrations` table. A failed file rolls back everything from that run.
 8. **Schema additions beyond the spec**: `password_resets.attempts` (needed to enforce "max 5 tries") and `password_resets.created_at`. Indexes on the foreign keys and on `(couple_id, created_at DESC)`. `users.email` has a `CHECK (email = lower(email))`.
-9. **Passwords: argon2id.** It built fine from prebuilt binaries, so bcrypt wasn't needed. Logins for unknown emails still run a dummy argon2 verify, so response timing doesn't reveal which emails exist.
-10. **Session tokens**: 32 random bytes (base64url). Only the SHA-256 is stored. Sessions have no expiry. Sign-out deletes the session, and a password reset deletes all of them.
+9. **Passwords: argon2id.** It built fine from prebuilt binaries, so bcrypt wasn't needed. Logins for unknown usernames still run a dummy argon2 verify, so response timing doesn't reveal which emails exist.
+10. **Session tokens**: 32 random bytes (base64url). Only the SHA-256 is stored. Sessions have no expiry. Sign-out deletes the session.
 11. **"One session per phone"**: implemented through the push token. When a phone registers its Expo push token (`PUT /me/push-token`), any *other* session holding the same token (an older sign-in on the same phone) is deleted. Sign-out also clears the token first.
 12. **Reset codes**: 6 digits from `crypto.randomInt`. They are stored as SHA-256(userId + code), not argon2: a code lives 15 minutes, is single-use, and dies after 5 wrong tries, so a slow hash adds little. Requesting a new code invalidates older ones. The reset email is sent in the background so `/auth/forgot` takes the same time whether or not the email exists. The response body is identical either way.
 13. **Reset signs out every session**, including the phone doing the reset, and then returns a fresh session for that phone. This satisfies "signs out all other sessions" and also covers a leaked token.
 14. **Rate limits** (in-memory fixed windows, fine for a single server process; they reset on restart):
     - signup: 10 per hour per IP
-    - login: 30 per 15 minutes per IP, and 10 per 15 minutes per email
+    - login: 30 per 15 minutes per IP, and 10 per 15 minutes per username
     - forgot: 20 per hour per IP, and 5 per hour per email
-    - reset: 20 per 15 minutes per IP, and 10 per 15 minutes per email
+    - reset: 20 per 15 minutes per IP, and 10 per 15 minutes per username
     - uploads: 60 per hour per user; taps: 30 per minute per user
 
     Behind Caddy, `TRUST_PROXY=true` makes the limiter use `X-Forwarded-For`. The production compose override sets it.
@@ -100,5 +100,9 @@ Choices made while building Lockheart overnight, roughly in build order. Anythin
 ## Not done / out of scope
 
 - iPhone, as asked: iOS doesn't allow apps to change the lock screen.
-- No account deletion or email change screens. They weren't requested.
+- No account deletion screen. It wasn't requested.
 - Push receipts and retry queues: not polled or retried. The app-open sync covers missed drawing pushes.
+
+## Changed after the first build
+
+43. **Username instead of email, and no password reset** (your call, 18 Dec). Sign-up and sign-in take a username (3–30 characters: letters, numbers, `.` and `_`, stored lowercase) and a password. Migration `002_username.sql` renames `users.email` to `username` and drops `password_resets`. `/auth/forgot`, `/auth/reset`, the mailer, nodemailer, the SMTP settings and Mailpit are all removed. Decisions 8, 12 and 13 above no longer apply. If a password is forgotten, the account can only be fixed by hand in the database for now.

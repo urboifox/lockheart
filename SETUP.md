@@ -15,11 +15,10 @@ Conventions:
 ```bash
 pnpm install                      # once
 cp .env.example .env              # once (already done tonight); defaults work for local dev
-docker compose up -d --build      # Postgres + API (port 3000) + Mailpit
+docker compose up -d --build      # Postgres + API (port 3000)
 curl http://localhost:3000/health # → {"ok":true,"storage":"local"}
 ```
 
-- **Mailpit** (every reset email lands here; nothing really gets sent): open <http://localhost:8025>. In the app, try "Forgot password?" and the 6-digit code shows up in that inbox.
 - **API logs**: `docker compose logs -f server`
 - **Server tests** (they use the compose Postgres; `docker compose up -d db` is enough):
   ```bash
@@ -138,20 +137,7 @@ Set at least these values in `.env`. **Set `POSTGRES_PASSWORD` before the first 
 LOCKHEART_DOMAIN=lockheart.example.com
 POSTGRES_PASSWORD=<long random string, e.g. from: openssl rand -hex 24>
 TRUST_PROXY=true
-
-# Real SMTP for password reset emails (examples):
-SMTP_HOST=smtp.your-provider.com
-SMTP_PORT=587          # 587 = STARTTLS (SMTP_SECURE=false), 465 = TLS (SMTP_SECURE=true)
-SMTP_SECURE=false
-SMTP_USER=...
-SMTP_PASS=...
-MAIL_FROM=Lockheart <lockheart@yourdomain.com>
 ```
-
-SMTP notes:
-
-- Any provider works: Fastmail, Mailgun, Brevo, Postmark, Resend SMTP, or Gmail with an *App password* (`smtp.gmail.com`, port 465, `SMTP_SECURE=true`).
-- The `MAIL_FROM` domain should be one your provider is allowed to send for (SPF/DKIM), or the codes land in spam.
 
 Start it:
 
@@ -162,9 +148,6 @@ curl https://lockheart.example.com/health
 
 - Caddy gets and renews the HTTPS certificate on its own.
 - In production the API port isn't published; only Caddy (80/443) is.
-- Mailpit isn't needed in production. The command above leaves it out.
-
-Check emails: use "Forgot password?" in the app with your real address. If nothing arrives, run `docker compose logs server | grep mail`.
 
 **Switch the app to the server:**
 
@@ -246,45 +229,41 @@ deploy/restore.sh backups/<timestamp>   # restores (overwrites!) DB and images
 Use phone **A** (you) and phone **B** (your fiancée), both with the dev build and Metro running, or the preview build.
 
 1. **Accounts**
-   - Sign up on A with email and password, giving a display name.
+   - Sign up on A with a username and password, giving a display name.
    - Sign up on B without a display name.
    - Sign out on B and sign in again.
-2. **Password reset**
-   - On B: Sign in → "Forgot password?" → enter the email → read the code in Mailpit (<http://localhost:8025>) or your real inbox → set a new password.
-   - Expected: B is signed in. Any other session for B is signed out.
-   - Try a wrong code 5 times: the code stops working.
-3. **Pairing**
+2. **Pairing**
    - On A: "Show my code".
    - On B: "Enter my partner's code" → type it.
    - Both phones should land on the home screen. A moves on by itself within about 4 seconds.
-4. **Lock screen test, no server involved**
+3. **Lock screen test, no server involved**
    - On each phone: Settings → "Test with a sample image" → lock the phone.
    - You should see the pink "Lockheart test" image on the **lock screen only**; the home screen is unchanged.
-5. **Draw and send**
+4. **Draw and send**
    - On A: Draw. Try colors, sizes, eraser, undo and clear, then Send.
    - Within seconds, **B's lock screen** shows the drawing.
    - Repeat B → A.
    - Then swipe Lockheart away on B (fully closed), send another drawing from A, and check that B's lock screen still updates.
-6. **Doze fallback**
+5. **Doze fallback**
    - Turn on airplane mode on B, send from A, then turn airplane mode off and open Lockheart on B. The lock screen updates on open.
-7. **Draw on a photo**
+6. **Draw on a photo**
    - Use the gallery and the camera. Erase some ink and check that the photo stays.
    - Send, and check the photo is on the partner's lock screen.
-8. **History**
+7. **History**
    - Our drawings: newest first, with "You" or their name and the time.
    - Open one: Set as lock screen, Save to gallery (check the Photos app), and Delete. Once deleted, it's gone on both phones.
-9. **Thinking of you**
+8. **Thinking of you**
    - On A, pick a pattern chip (it previews the buzz), then tap the big heart.
    - B buzzes in that pattern and shows a heart notification.
    - Try every pattern, and try with B's screen off.
-10. **Countdown and distance**
+9. **Countdown and distance**
     - In Settings, set a date and a label (e.g. "our wedding").
     - The home screen shows the days. Distance shows once both phones have allowed location.
-11. **Widget**
+10. **Widget**
     - Long-press the home screen → Widgets → Lockheart → add it.
     - It shows days and distance.
     - Change the countdown on the other phone; the widget updates after the push, or the next time you open the app.
-12. **Sign out**
+11. **Sign out**
     - In Settings → Sign out, the phone stops getting drawings or taps for that account.
 
 Troubleshooting:
@@ -300,15 +279,14 @@ Troubleshooting:
 
 ## Build check (done tonight)
 
-- **Server tests pass**: `pnpm test:server`, 28 tests. They cover:
+- **Server tests pass**: `pnpm test:server`, 23 tests. They cover:
   - signup, login, sessions and one-session-per-phone
-  - password reset (code, 5 tries, expiry, newest code only)
   - rate limiting
   - pairing, distance and countdown
   - uploads, thumbnails, cross-couple access (404), pagination, delete
   - taps (channel per pattern)
   - the ImageKit driver against a fake API, and storage routing
-- **The Docker stack runs**: `docker compose up --build`. Against the real container, a signup, forgot, code from Mailpit, reset, pair, upload, and image + thumbnail read all worked.
+- **The Docker stack runs**: `docker compose up --build`. Against the real container, a signup, pair, upload, and image + thumbnail read all worked.
 - **Typecheck passes**: `npx tsc --noEmit` in `apps/server`, `apps/mobile` and `packages/shared`.
 - **`npx expo-doctor`**: 20/20 checks passed.
 - **`npx expo prebuild --platform android`** succeeded. The manifest has `SET_WALLPAPER`, the widget receiver and cleartext HTTP.

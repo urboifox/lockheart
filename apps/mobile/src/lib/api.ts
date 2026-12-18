@@ -76,11 +76,10 @@ export function errorMessage(err: unknown): string {
   if (!(err instanceof ApiRequestError)) return err instanceof Error ? err.message : 'Something went wrong';
   const map: Record<string, string> = {
     network_error: `Can't reach the server (${API_URL || 'no EXPO_PUBLIC_API_URL'}). Same Wi-Fi?`,
-    invalid_credentials: 'Wrong email or password.',
-    email_taken: 'That email already has an account. Try signing in.',
+    invalid_credentials: 'Wrong username or password.',
+    username_taken: 'That username is taken. Pick another one, or sign in.',
     validation_failed: firstIssue(err.details) ?? 'Please check what you typed.',
     rate_limited: 'Too many tries. Please wait a few minutes.',
-    invalid_or_expired_code: 'That code is wrong or has expired.',
     code_not_found: 'No one is waiting with that code.',
     own_code: "That's your own code. Your partner needs to type it on their phone.",
     couple_full: 'That code was already used.',
@@ -98,14 +97,11 @@ function firstIssue(details: unknown): string | null {
 }
 
 export const api = {
-  signup: (email: string, password: string, displayName?: string) =>
-    request<AuthResponse>('/auth/signup', { method: 'POST', json: { email, password, displayName }, auth: false }),
-  login: (email: string, password: string) =>
-    request<AuthResponse>('/auth/login', { method: 'POST', json: { email, password }, auth: false }),
+  signup: (username: string, password: string, displayName?: string) =>
+    request<AuthResponse>('/auth/signup', { method: 'POST', json: { username, password, displayName }, auth: false }),
+  login: (username: string, password: string) =>
+    request<AuthResponse>('/auth/login', { method: 'POST', json: { username, password }, auth: false }),
   logout: () => request<{ ok: true }>('/auth/logout', { method: 'POST' }),
-  forgot: (email: string) => request<{ ok: true }>('/auth/forgot', { method: 'POST', json: { email }, auth: false }),
-  reset: (email: string, code: string, password: string) =>
-    request<AuthResponse>('/auth/reset', { method: 'POST', json: { email, code, password }, auth: false }),
 
   me: () => request<Me>('/me'),
   updateMe: (displayName: string | null) => request<Me>('/me', { method: 'PUT', json: { displayName } }),

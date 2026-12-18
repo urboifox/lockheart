@@ -8,7 +8,7 @@ import { newPairCode } from '../security';
 
 export async function coupleMembers(deps: Deps, coupleId: string) {
   return deps.sql<UserRow[]>`
-    SELECT id, email, display_name, couple_id, last_lat, last_lng, location_updated_at
+    SELECT id, username, display_name, couple_id, last_lat, last_lng, location_updated_at
     FROM users WHERE couple_id = ${coupleId} ORDER BY created_at`;
 }
 
@@ -167,7 +167,7 @@ export function meRoutes(deps: Deps) {
         ? {
             id: partner.id,
             displayName: partner.display_name,
-            email: partner.email,
+            username: partner.username,
             locationUpdatedAt: partner.location_updated_at?.toISOString() ?? null,
           }
         : null,

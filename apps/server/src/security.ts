@@ -13,7 +13,7 @@ export async function verifyPassword(hash: string, password: string): Promise<bo
   }
 }
 
-/** Precomputed hash used to keep login timing similar for unknown emails. */
+/** Precomputed hash used to keep login timing similar for unknown usernames. */
 let dummyHash: Promise<string> | null = null;
 export async function burnPasswordCheck(password: string): Promise<void> {
   dummyHash ??= hashPassword('lockheart-dummy-password');
@@ -23,8 +23,6 @@ export async function burnPasswordCheck(password: string): Promise<void> {
 /** Long random session token (256 bits). Only its SHA-256 is stored. */
 export const newSessionToken = () => randomBytes(32).toString('base64url');
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
-
-export const newResetCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
 
 export function newPairCode(): string {
   let out = '';

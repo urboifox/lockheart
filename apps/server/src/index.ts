@@ -4,7 +4,6 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app';
 import { createDb } from './db';
 import { loadEnv } from './env';
-import { createSmtpMailer } from './mail';
 import { migrate } from './migrate';
 import { createExpoPusher, MemoryPusher } from './push';
 import { RateLimiter } from './rateLimit';
@@ -23,7 +22,6 @@ async function main() {
     env,
     sql,
     storage: createStorage(env),
-    mailer: createSmtpMailer(env),
     pusher: env.PUSH_DISABLED ? new MemoryPusher() : createExpoPusher(sql, env.EXPO_ACCESS_TOKEN),
     limiter: new RateLimiter(!env.RATE_LIMIT_DISABLED),
   });

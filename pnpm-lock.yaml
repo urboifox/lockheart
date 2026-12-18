@@ -311,9 +311,6 @@ importers:
       hono:
         specifier: ^5.0.3
         version: 5.0.3
-      nodemailer:
-        specifier: ^10.6.7
-        version: 10.6.7
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
@@ -327,9 +324,6 @@ importers:
       '@types/node':
         specifier: ^25.0.0
         version: 25.9.13
-      '@types/nodemailer':
-        specifier: '*'
-        version: 8.0.2
       tsup:
         specifier: ^9.0.0
         version: 9.0.0(postcss@8.5.35)(tsx@4.23.16)(typescript@6.0.3)
@@ -2031,9 +2025,6 @@ packages:
 
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
-
-  '@types/nodemailer@8.0.2':
-    resolution: {integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==}
 
   '@types/react-test-renderer@19.3.1':
     resolution: {integrity: sha512-9AwMfeBOcXsN5kC4oAauNTOKEwqLHtc69tkJC2CihQ5fCELDwzfQvookvtyaxm6i+vc5LLD0V5OLB8arzY8Smw==}
@@ -3977,10 +3968,6 @@ packages:
   node-releases@2.0.69:
     resolution: {integrity: sha512-d5F42lBs2joQkGNrIMVwWvM9wfSqvU/a3Lg+1GJMbNhflgOE6riYjwjkfCyNzNpvblWPeLIUn5Z78Rx6mAGXBg==}
     engines: {node: '>=18'}
-
-  nodemailer@10.6.7:
-    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
-    engines: {node: '>=20.0.0'}
 
   noxcturnal@0.2.3:
     resolution: {integrity: sha512-8I8TF+FKJNiQzrq/mEZK52QOBz9KDKR3GsiuG8XfJEdXMtlpL1FXObeE5kEp5zqI+ICtNzQB77fifIiKNmAtHw==}
@@ -6729,10 +6716,6 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
-  '@types/nodemailer@8.0.2':
-    dependencies:
-      '@types/node': 25.9.13
-
   '@types/react-test-renderer@19.3.1':
     dependencies:
       '@types/react': 19.3.4
@@ -9060,8 +9043,6 @@ snapshots:
   node-int64@0.4.0: {}
 
   node-releases@2.0.69: {}
-
-  nodemailer@10.6.7: {}
 
   noxcturnal@0.2.3:
     dependencies:

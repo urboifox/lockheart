@@ -8,7 +8,7 @@ import { colors } from '../../lib/theme';
 
 export default function SignIn() {
   const { signIn } = useAuth();
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +17,7 @@ export default function SignIn() {
     setBusy(true);
     setError(null);
     try {
-      await signIn(await api.login(email, password));
+      await signIn(await api.login(username, password));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -30,11 +30,10 @@ export default function SignIn() {
       <View style={{ flex: 1, justifyContent: 'center' }}>
         <Text style={{ fontSize: 56, textAlign: 'center' }}>♡</Text>
         <Title sub="Little drawings, straight to each other's lock screen.">Lockheart</Title>
-        <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
+        <Field label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} autoComplete="username" textContentType="username" />
         <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" onSubmitEditing={submit} />
         <ErrorText>{error}</ErrorText>
-        <Button title="Sign in" onPress={submit} loading={busy} disabled={!email || !password} />
-        <Button title="Forgot password?" variant="ghost" onPress={() => router.push('/(auth)/forgot')} />
+        <Button title="Sign in" onPress={submit} loading={busy} disabled={!username || !password} />
         <View style={{ height: 24 }} />
         <Text style={{ textAlign: 'center', color: colors.muted }}>New here?</Text>
         <Button title="Create an account" variant="secondary" onPress={() => router.push('/(auth)/sign-up')} />

@@ -7,11 +7,17 @@ export * from './patterns';
 
 export const PASSWORD_MIN = 8;
 
-export const emailSchema = z
+export const usernameSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .pipe(z.email().max(254));
+  .pipe(
+    z
+      .string()
+      .min(3, 'Username must be at least 3 characters')
+      .max(30, 'Username can be at most 30 characters')
+      .regex(/^[a-z0-9_.]+$/, 'Use only letters, numbers, dots and underscores'),
+  );
 
 export const passwordSchema = z
   .string()
@@ -19,33 +25,23 @@ export const passwordSchema = z
   .max(200);
 
 export const signupSchema = z.object({
-  email: emailSchema,
+  username: usernameSchema,
   password: passwordSchema,
   displayName: z.string().trim().max(40).optional().nullable(),
 });
 export type SignupInput = z.infer<typeof signupSchema>;
 
 export const loginSchema = z.object({
-  email: emailSchema,
+  username: usernameSchema,
   password: z.string().min(1).max(200),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
-
-export const forgotSchema = z.object({ email: emailSchema });
-export type ForgotInput = z.infer<typeof forgotSchema>;
-
-export const resetSchema = z.object({
-  email: emailSchema,
-  code: z.string().trim().regex(/^\d{6}$/, 'Code is 6 digits'),
-  password: passwordSchema,
-});
-export type ResetInput = z.infer<typeof resetSchema>;
 
 // ---------- Me ----------
 
 export const meSchema = z.object({
   id: z.string(),
-  email: z.string(),
+  username: z.string(),
   displayName: z.string().nullable(),
   coupleId: z.string().nullable(),
   paired: z.boolean(),
@@ -99,7 +95,7 @@ export type CountdownInput = z.infer<typeof countdownSchema>;
 export type Partner = {
   id: string;
   displayName: string | null;
-  email: string;
+  username: string;
   locationUpdatedAt: string | null;
 };
 

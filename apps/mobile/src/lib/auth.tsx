@@ -59,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const fresh = await refreshMe();
       if (!fresh && !cached) {
         // Couldn't reach the server and nothing cached: stay signed in only if the token still exists.
-        if (await getToken()) setState({ status: 'signedIn', me: { id: '', email: '', displayName: null, coupleId: null, paired: false } });
+        if (await getToken()) setState({ status: 'signedIn', me: { id: '', username: '', displayName: null, coupleId: null, paired: false } });
       }
     })();
     return () => setUnauthorizedHandler(null);

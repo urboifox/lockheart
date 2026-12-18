@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth';
 
 export default function SignUp() {
   const { signIn } = useAuth();
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -17,7 +17,7 @@ export default function SignUp() {
     setBusy(true);
     setError(null);
     try {
-      await signIn(await api.signup(email, password, name.trim() || undefined));
+      await signIn(await api.signup(username, password, name.trim() || undefined));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -27,13 +27,13 @@ export default function SignUp() {
 
   return (
     <Screen>
-      <Title sub="Just an email and a password. Your email is only used to reset your password.">Create account</Title>
-      <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
+      <Title sub="Just a username and a password.">Create account</Title>
+      <Field label="Username (letters, numbers, . and _)" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} autoComplete="username-new" maxLength={30} />
       <Field label={`Password (at least ${PASSWORD_MIN} characters)`} value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
       <Field label="Name your partner sees (optional)" value={name} onChangeText={setName} maxLength={40} autoCapitalize="words" />
       <ErrorText>{error}</ErrorText>
-      <Button title="Create account" onPress={submit} loading={busy} disabled={!email || !password} />
-      <Muted style={{ marginTop: 12, textAlign: 'center' }}>No phone number, no real name needed.</Muted>
+      <Button title="Create account" onPress={submit} loading={busy} disabled={!username || !password} />
+      <Muted style={{ marginTop: 12, textAlign: 'center' }}>No email, no phone number. If you forget your password, there’s no way to reset it yet.</Muted>
     </Screen>
   );
 }

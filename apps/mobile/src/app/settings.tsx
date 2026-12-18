@@ -167,8 +167,8 @@ export default function Settings() {
       <Section title="You">
         <Field label="Name your partner sees" value={name} onChangeText={setName} maxLength={40} onSubmitEditing={saveName} />
         <Button title="Save name" variant="secondary" onPress={saveName} />
-        <Muted>Signed in as {me?.email}</Muted>
-        {couple?.partner ? <Muted>Paired with {couple.partner.displayName ?? couple.partner.email}</Muted> : null}
+        <Muted>Signed in as {me?.username}</Muted>
+        {couple?.partner ? <Muted>Paired with {couple.partner.displayName ?? couple.partner.username}</Muted> : null}
       </Section>
 
       {paired && <Button title="Unpair" variant="danger" onPress={leave} />}

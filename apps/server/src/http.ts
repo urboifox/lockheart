@@ -50,7 +50,7 @@ export function requireAuth(deps: Deps): MiddlewareHandler<HonoEnv> {
     const m = /^Bearer\s+(\S+)$/i.exec(header);
     if (!m) throw new ApiError(401, 'unauthorized');
     const rows = await deps.sql<(UserRow & { session_id: string; last_used_at: Date })[]>`
-      SELECT u.id, u.email, u.display_name, u.couple_id, u.last_lat, u.last_lng, u.location_updated_at,
+      SELECT u.id, u.username, u.display_name, u.couple_id, u.last_lat, u.last_lng, u.location_updated_at,
              s.id AS session_id, s.last_used_at
       FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ${sha256(m[1]!)}`;
@@ -66,9 +66,9 @@ export function requireAuth(deps: Deps): MiddlewareHandler<HonoEnv> {
   };
 }
 
-export const toMe = (u: Pick<UserRow, 'id' | 'email' | 'display_name' | 'couple_id'>, paired: boolean) => ({
+export const toMe = (u: Pick<UserRow, 'id' | 'username' | 'display_name' | 'couple_id'>, paired: boolean) => ({
   id: u.id,
-  email: u.email,
+  username: u.username,
   displayName: u.display_name,
   coupleId: u.couple_id,
   paired,

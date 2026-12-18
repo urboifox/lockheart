@@ -13,12 +13,12 @@ apps/mobile        Expo (SDK 58) app, Android only, development build
   src/app               screens (Expo Router)
   src/background        push task (runs when the app is closed)
   src/widget            home screen widget (react-native-android-widget)
-apps/server        Hono API on Node, postgres.js, argon2id, sharp, nodemailer, expo-server-sdk
+apps/server        Hono API on Node, postgres.js, argon2id, sharp, expo-server-sdk
   migrations            plain SQL, applied on startup
   src/storage           storage interface: local disk (default) or ImageKit
 packages/shared    zod schemas + types + vibration patterns used by both
 deploy/            Caddy (HTTPS) compose override, backup/restore scripts
-docker-compose.yml Postgres 17 + API + Mailpit
+docker-compose.yml Postgres 17 + API
 ```
 
 ## Quick start
@@ -26,7 +26,7 @@ docker-compose.yml Postgres 17 + API + Mailpit
 ```bash
 pnpm install
 cp .env.example .env
-docker compose up -d --build          # API on :3000, Mailpit inbox on http://localhost:8025
+docker compose up -d --build          # API on :3000
 pnpm test:server                      # server tests (needs the compose Postgres)
 
 cp apps/mobile/.env.example apps/mobile/.env   # set EXPO_PUBLIC_API_URL to your laptop's LAN IP
