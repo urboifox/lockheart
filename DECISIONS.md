@@ -67,7 +67,7 @@ Choices made while building Lockheart overnight, roughly in build order. Anythin
 
 ## Mobile app
 
-26. **Android only**: `platforms: ["android"]`, package id **`app.lockheart`** (change it in `app.json` before the first EAS build if you want another), light theme only. I removed the template's web and iOS-only dependencies.
+26. **Android only**: `platforms: ["android"]`, package id **`dev.urboifox.lockheart`** (was `app.lockheart` until 18 Dec) (change it in `app.json` before the first EAS build if you want another), light theme only. I removed the template's web and iOS-only dependencies.
 27. **The Kotlin module was written by hand** in exactly the layout `create-expo-module --local` produces (`modules/lock-screen/` with `expo-module.config.json`, `android/`, `index.ts`), because that CLI is interactive.
     - `setLockScreen(base64)` runs on `Dispatchers.IO`. It checks `isSetWallpaperAllowed`, decodes the image (a `data:` prefix is fine), calls `setBitmap(bitmap, null, true, FLAG_LOCK)`, and rejects with the coded errors `ERR_WALLPAPER_NOT_ALLOWED`, `ERR_INVALID_IMAGE` or `ERR_SET_WALLPAPER_FAILED`.
     - The JS side uses `requireOptionalNativeModule`, so an old dev build without the module shows a clear message instead of crashing.

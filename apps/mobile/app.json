@@ -11,7 +11,7 @@
       "android"
     ],
     "android": {
-      "package": "app.lockheart",
+      "package": "dev.urboifox.lockheart",
       "adaptiveIcon": {
         "backgroundColor": "#FFE4EA",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

@@ -62,7 +62,7 @@ npx eas-cli@latest init                # creates the EAS project and prints its 
 
 Push notifications don't work without this id. The app logs a warning and keeps working otherwise.
 
-**Optional:** the Android package id is `app.lockheart` (in `app.json`). Change it **now**, before the first build and before step 3, if you want your own. Firebase is keyed on it.
+**Optional:** the Android package id is `dev.urboifox.lockheart` (in `app.json`). Firebase is keyed on it, so don't change it after step 3.
 
 Do step 3 (Firebase) **before** building, so the first development build already includes push. Then:
 
@@ -91,7 +91,7 @@ This needs roughly 5 GB of free disk space. Tonight the laptop's disk was full, 
 Expo push on Android goes through Firebase Cloud Messaging. You need two files from Firebase.
 
 1. Go to <https://console.firebase.google.com> → **Add project** → name it "Lockheart". You can turn off Analytics. The free Spark plan is enough.
-2. **Add an Android app** in the project, package name **`app.lockheart`** (or whatever you set in step 2). Skip the SHA-1 and the SDK setup steps.
+2. **Add an Android app** in the project, package name **`dev.urboifox.lockheart`**. Skip the SHA-1 and the SDK setup steps.
 3. Download **`google-services.json`** and save it as **`apps/mobile/google-services.json`**. It's git-ignored, and `app.config.ts` picks it up automatically.
 4. EAS builds only upload files git tracks, so also store it as an EAS file variable:
    ```bash
@@ -122,7 +122,7 @@ Expo push on Android goes through Firebase Cloud Messaging. You need two files f
 Prerequisites:
 
 - Docker and the Compose plugin are installed on the server.
-- A domain such as `lockheart.example.com` has an **A/AAAA record pointing at the server**.
+- A domain such as `lockheart.urboifox.dev` has an **A/AAAA record pointing at the server**.
   No domain? Use `<server-ip-with-dashes>.sslip.io` (e.g. `203-0-113-7.sslip.io`): it resolves to that IP for free and Caddy can get a real certificate for it.
 - Ports **80 and 443** are open.
 
@@ -141,7 +141,7 @@ cd ~/lockheart && cp .env.example .env && nano .env
 Set at least these values in `.env`. **Set `POSTGRES_PASSWORD` before the first start**, because Postgres only reads it when it creates the volume.
 
 ```
-LOCKHEART_DOMAIN=lockheart.example.com
+LOCKHEART_DOMAIN=lockheart.urboifox.dev
 POSTGRES_PASSWORD=<long random string, e.g. from: openssl rand -hex 24>
 TRUST_PROXY=true
 ```
@@ -150,7 +150,7 @@ Start it:
 
 ```bash
 docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build db server caddy
-curl https://lockheart.example.com/health
+curl https://lockheart.urboifox.dev/health
 ```
 
 - Caddy gets and renews the HTTPS certificate on its own.
@@ -158,9 +158,9 @@ curl https://lockheart.example.com/health
 
 **Switch the app to the server:**
 
-- Development build (Metro on your laptop): set `apps/mobile/.env` to `EXPO_PUBLIC_API_URL=https://lockheart.example.com`, then `pnpm start --clear`.
+- Development build (Metro on your laptop): set `apps/mobile/.env` to `EXPO_PUBLIC_API_URL=https://lockheart.urboifox.dev`, then `pnpm start --clear`.
 - A standalone app that doesn't need the laptop:
-  1. Put the same URL in `apps/mobile/eas.json` (`preview` and `production` → `env.EXPO_PUBLIC_API_URL`, currently `https://lockheart.example.com`).
+  1. Put the same URL in `apps/mobile/eas.json` (`preview` and `production` → `env.EXPO_PUBLIC_API_URL`, currently `https://lockheart.urboifox.dev`).
   2. Run:
      ```bash
      cd apps/mobile && npx eas-cli@latest build --profile preview --platform android
@@ -172,7 +172,7 @@ curl https://lockheart.example.com/health
 
 ```bash
 cd apps/mobile
-echo 'EXPO_PUBLIC_API_URL=https://lockheart.example.com' > .env   # your server
+echo 'EXPO_PUBLIC_API_URL=https://lockheart.urboifox.dev' > .env   # your server
 npx expo prebuild --platform android --clean                      # picks up google-services.json
 cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
 adb install -r app/build/outputs/apk/release/app-release.apk      # once per phone

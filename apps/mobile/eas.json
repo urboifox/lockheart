@@ -18,7 +18,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://lockheart.example.com"
+        "EXPO_PUBLIC_API_URL": "https://lockheart.urboifox.dev"
       },
       "environment": "preview"
     },
@@ -29,7 +29,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://lockheart.example.com"
+        "EXPO_PUBLIC_API_URL": "https://lockheart.urboifox.dev"
       },
       "environment": "production"
     }
