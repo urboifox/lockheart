@@ -24,7 +24,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://lockheart.urboifox.dev"
+        "EXPO_PUBLIC_API_URL": "https://lockheart.urboifox.dev",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a"
       },
       "environment": "preview"
     },
@@ -36,7 +37,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://lockheart.urboifox.dev"
+        "EXPO_PUBLIC_API_URL": "https://lockheart.urboifox.dev",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a"
       },
       "environment": "production"
     }
