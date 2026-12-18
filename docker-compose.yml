@@ -1,0 +1,60 @@
+# Lockheart: `docker compose up` runs Postgres, the API and Mailpit on your laptop.
+# Ports bind to 0.0.0.0 for the API (phones on your Wi-Fi need it) and to localhost for everything else.
+name: lockheart
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lockheart
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lockheart}
+      POSTGRES_DB: lockheart
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # 5433 on the host so it doesn't clash with a local Postgres on 5432. Tests connect here.
+      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lockheart -d lockheart"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://lockheart:${POSTGRES_PASSWORD:-lockheart}@db:5432/lockheart
+      STORAGE_LOCAL_DIR: /data/images
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      PORT: 3000
+    volumes:
+      - images:/data/images
+    ports:
+      - "${API_BIND:-0.0.0.0}:${API_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025" # web inbox: http://localhost:8025
+      - "127.0.0.1:1025:1025" # SMTP
+
+volumes:
+  pgdata:
+  images:

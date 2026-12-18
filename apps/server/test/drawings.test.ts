@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import sharp from 'sharp';
+import { makeTestApp, testPng, type TestCtx } from './helpers';
+
+let t: TestCtx;
+beforeAll(async () => {
+  t = await makeTestApp();
+});
+afterAll(() => t.close());
+
+describe('drawings', () => {
+  it('uploads a PNG, stores it plus a thumbnail, and pushes a data-only message to the partner', async () => {
+    const { a, b } = await t.couple();
+    await t.req('PUT', '/me/push-token', { token: b.token, json: { token: 'ExponentPushToken[partner-b]' } });
+    t.pusher.sent = [];
+
+    const png = await testPng(1080, 1920);
+    const r = await t.upload(a.token, png, { hasPhoto: 'true' });
+    expect(r.status).toBe(201);
+    expect(r.data).toMatchObject({ fromMe: true, width: 1080, height: 1920, hasPhoto: true, senderUserId: a.user.id });
+
+    const [row] = await t.sql`SELECT storage_key, thumb_key FROM drawings WHERE id = ${r.data.id}`;
+    expect(row!.storage_key).toMatch(/\.png$/);
+
+    const push = t.pusher.sent.find((p) => p.to === 'ExponentPushToken[partner-b]');
+    expect(push).toBeTruthy();
+    expect(push!.data).toEqual({ type: 'drawing', drawingId: r.data.id });
+    expect(push!.title).toBeUndefined();
+    expect(push!.body).toBeUndefined();
+    expect(push!.priority).toBe('high');
+
+    // Partner can read the full image and the thumbnail.
+    const img = await t.req('GET', `/drawings/${r.data.id}/image`, { token: b.token });
+    expect(img.status).toBe(200);
+    expect(img.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.compare(img.data, png)).toBe(0);
+
+    const thumb = await t.req('GET', `/drawings/${r.data.id}/thumb`, { token: b.token });
+    expect(thumb.status).toBe(200);
+    const meta = await sharp(thumb.data).metadata();
+    expect(meta.width).toBe(360);
+
+    // Latest for b = a's drawing; latest for a = nothing (a hasn't received anything).
+    expect((await t.req('GET', '/drawings/latest', { token: b.token })).data.drawing.id).toBe(r.data.id);
+    expect((await t.req('GET', '/drawings/latest', { token: a.token })).data.drawing).toBeNull();
+  });
+
+  it("another couple can't read, list or delete them", async () => {
+    const { a } = await t.couple();
+    const other = await t.couple();
+    const loner = await t.signup();
+    const id = (await t.upload(a.token)).data.id;
+
+    for (const tok of [other.a.token, other.b.token, loner.token]) {
+      expect((await t.req('GET', `/drawings/${id}/image`, { token: tok })).status).toBe(404);
+      expect((await t.req('GET', `/drawings/${id}/thumb`, { token: tok })).status).toBe(404);
+      expect((await t.req('GET', `/drawings/${id}`, { token: tok })).status).toBe(404);
+      expect((await t.req('DELETE', `/drawings/${id}`, { token: tok })).status).toBe(404);
+    }
+    const list = await t.req('GET', '/drawings', { token: other.a.token });
+    expect(list.data.items.find((d: { id: string }) => d.id === id)).toBeUndefined();
+    expect((await t.req('GET', '/drawings', { token: loner.token })).status).toBe(403);
+    expect((await t.req('GET', `/drawings/${id}/image`)).status).toBe(401);
+    // Still there for the owners.
+    expect((await t.req('GET', `/drawings/${id}/image`, { token: a.token })).status).toBe(200);
+  });
+
+  it('lists history newest first with pagination and sender info', async () => {
+    const { a, b } = await t.couple();
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) ids.push((await t.upload(i % 2 ? b.token : a.token)).data.id);
+
+    const p1 = await t.req('GET', '/drawings?limit=2', { token: a.token });
+    expect(p1.data.items.map((d: { id: string }) => d.id)).toEqual([ids[4], ids[3]]);
+    expect(p1.data.items[1].fromMe).toBe(false);
+    expect(p1.data.nextCursor).toBe(ids[3]);
+    const p2 = await t.req('GET', `/drawings?limit=2&before=${p1.data.nextCursor}`, { token: a.token });
+    expect(p2.data.items.map((d: { id: string }) => d.id)).toEqual([ids[2], ids[1]]);
+    const p3 = await t.req('GET', `/drawings?limit=2&before=${p2.data.nextCursor}`, { token: a.token });
+    expect(p3.data.items.map((d: { id: string }) => d.id)).toEqual([ids[0]]);
+    expect(p3.data.nextCursor).toBeNull();
+  });
+
+  it('deletes a drawing and its files', async () => {
+    const { a, b } = await t.couple();
+    const id = (await t.upload(a.token)).data.id;
+    const [row] = await t.sql`SELECT storage_key FROM drawings WHERE id = ${id}`;
+    expect((await t.req('DELETE', `/drawings/${id}`, { token: b.token })).status).toBe(200);
+    expect((await t.req('GET', `/drawings/${id}/image`, { token: a.token })).status).toBe(404);
+    expect(await t.storage.get(row!.storage_key)).toBeNull();
+    const list = await t.req('GET', '/drawings', { token: a.token });
+    expect(list.data.items).toHaveLength(0);
+  });
+
+  it('rejects non-PNGs, oversized uploads and unpaired senders', async () => {
+    const { a } = await t.couple();
+    const jpeg = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#000' } }).jpeg().toBuffer();
+    expect((await t.upload(a.token, jpeg)).status).toBe(415);
+    expect((await t.upload(a.token, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100)]))).status).toBe(415);
+    const big = Buffer.alloc(6 * 1024 * 1024, 1);
+    expect((await t.upload(a.token, big)).status).toBe(413);
+    const loner = await t.signup();
+    expect((await t.upload(loner.token)).status).toBe(403);
+  });
+});
+
+describe('taps', () => {
+  it('sends a visible push on the channel for that pattern', async () => {
+    const { a, b } = await t.couple();
+    await t.req('PUT', '/me/push-token', { token: b.token, json: { token: 'ExponentPushToken[tap-b]' } });
+    t.pusher.sent = [];
+    expect((await t.req('POST', '/taps', { token: a.token, json: { pattern: 'three_taps' } })).status).toBe(201);
+    const p = t.pusher.sent.find((m) => m.to === 'ExponentPushToken[tap-b]')!;
+    expect(p.channelId).toBe('tap_three_taps_v1');
+    expect(p.title).toBeTruthy();
+    expect(p.data).toEqual({ type: 'tap', pattern: 'three_taps' });
+    expect((await t.req('POST', '/taps', { token: a.token, json: { pattern: 'nope' } })).status).toBe(400);
+  });
+});
+
+describe('health', () => {
+  it('reports ok', async () => {
+    const r = await t.req('GET', '/health');
+    expect(r.status).toBe(200);
+    expect(r.data.ok).toBe(true);
+  });
+});

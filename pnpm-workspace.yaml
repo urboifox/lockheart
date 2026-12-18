@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  argon2: true
+  esbuild: true
+  sharp: true
+
+# React Native / Expo autolinking and Gradle are most reliable with a flat node_modules.
+nodeLinker: hoisted

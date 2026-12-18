@@ -39,5 +39,12 @@ yarn-error.*
 example
 
 # generated native folders
-/ios
-/android
+apps/mobile/ios
+apps/mobile/android
+
+# Lockheart
+.env
+apps/mobile/android
+apps/mobile/ios
+apps/server/dist
+apps/server/data
