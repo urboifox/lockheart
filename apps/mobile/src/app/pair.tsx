@@ -65,7 +65,7 @@ export default function Pair() {
             {code}
           </Text>
           <Muted style={{ textAlign: 'center', marginBottom: 16 }}>
-            Ask your partner to open Lockheart and tap “Enter my partner's code”. This screen moves on by itself once they do.
+            Ask your partner to open Lockheart and tap “Enter my partner’s code”. This screen moves on by itself once they do.
           </Muted>
           <Button title="Share code" variant="secondary" onPress={() => Share.share({ message: `Our Lockheart code: ${code}` })} />
           <Button title="Back" variant="ghost" onPress={() => setMode('choose')} />

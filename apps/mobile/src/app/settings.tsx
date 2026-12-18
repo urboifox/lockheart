@@ -1,7 +1,7 @@
 import { getTapPattern as patternById, TAP_PATTERNS, type TapPatternId } from '@lockheart/shared';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, Text, Vibration, View } from 'react-native';
 import { Button, Field, Muted, Screen } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
@@ -34,12 +34,14 @@ export default function Settings() {
   const [auto, setAuto] = useState(true);
   const [testing, setTesting] = useState(false);
 
-  useEffect(() => {
-    if (couple) {
-      setDate(couple.countdown.date);
-      setLabel(couple.countdown.label ?? '');
-    }
-  }, [couple]);
+  // Copy the saved countdown into the form whenever fresh couple data arrives
+  // (state adjusted during render instead of in an effect).
+  const [syncedCouple, setSyncedCouple] = useState(couple);
+  if (couple && couple !== syncedCouple) {
+    setSyncedCouple(couple);
+    setDate(couple.countdown.date);
+    setLabel(couple.countdown.label ?? '');
+  }
 
   useFocusEffect(
     useCallback(() => {
@@ -133,7 +135,7 @@ export default function Settings() {
 
       {paired && (
         <Section title="Thinking-of-you vibration">
-          <Muted>Your partner's phone buzzes in this pattern when you tap the heart. Tap one to feel it.</Muted>
+          <Muted>Your partner’s phone buzzes in this pattern when you tap the heart. Tap one to feel it.</Muted>
           {TAP_PATTERNS.map((p) => (
             <Pressable key={p.id} onPress={() => choosePattern(p.id)} style={[s.option, pattern === p.id && s.optionActive]}>
               <Text style={s.optionText}>
@@ -159,7 +161,7 @@ export default function Settings() {
           />
         </View>
         <Button title="Test with a sample image" variant="secondary" onPress={testLock} loading={testing} disabled={!isLockScreenAvailable} />
-        {!isLockScreenAvailable && <Muted>The lock screen module isn't in this build. Rebuild the development build.</Muted>}
+        {!isLockScreenAvailable && <Muted>The lock screen module isn’t in this build. Rebuild the development build.</Muted>}
       </Section>
 
       <Section title="You">

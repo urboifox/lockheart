@@ -1,6 +1,7 @@
 import { DRAWING_CHANNEL_ID, TAP_PATTERNS, tapChannelId } from '@lockheart/shared';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import { api } from './api';
 
 /**
@@ -17,7 +18,7 @@ export async function ensureNotificationChannels(): Promise<void> {
     await Notifications.setNotificationChannelAsync(id, {
       name: `${p.emoji} ${p.label}`,
       description: `Thinking-of-you taps with the ${p.label.toLowerCase()} vibration`,
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
       vibrationPattern: [...p.vibration],
       enableVibrate: true,
       lightColor: '#E8456B',
@@ -26,13 +27,13 @@ export async function ensureNotificationChannels(): Promise<void> {
   }
   await Notifications.setNotificationChannelAsync(DRAWING_CHANNEL_ID, {
     name: 'New drawings',
-    importance: Notifications.AndroidImportance.LOW,
+    importance: AndroidImportance.LOW,
     enableVibrate: false,
     showBadge: false,
   });
   await Notifications.setNotificationChannelAsync('default', {
     name: 'General',
-    importance: Notifications.AndroidImportance.DEFAULT,
+    importance: AndroidImportance.DEFAULT,
   });
   const existing = await Notifications.getNotificationChannelsAsync();
   for (const ch of existing) {
