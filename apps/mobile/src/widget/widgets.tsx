@@ -17,7 +17,12 @@ export const WIDGETS = {
   countdown: 'Countdown',
   together: 'Together',
   drawing: 'Drawing',
+  heart: 'Heart',
 } as const;
+
+/** Click action of the heart widget: send a heartbeat without opening the app. */
+export const SEND_HEART = 'SEND_HEART';
+export type HeartWidgetState = 'idle' | 'sent' | 'error';
 export type WidgetName = (typeof WIDGETS)[keyof typeof WIDGETS];
 
 const ROSE = '#E8456B';
@@ -242,5 +247,36 @@ export function DrawingWidget({
     >
       <ImageWidget image={image as `data:image${string}`} imageWidth={width} imageHeight={height} radius={24} resizeMode="cover" />
     </OverlapWidget>
+  );
+}
+
+const heartCircleSvg = (color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.2" fill="none" stroke="${color}" stroke-width="1.6"/><path transform="translate(5.4 5.6) scale(0.55)" fill="${color}" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.4 2.9 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.1 1.8-1.9 3.3-3.1 5.4-3.1 3.7 0 5.7 3.9 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>`;
+
+/** One tap sends a heartbeat. Rose like the button in the app; shows "Sent" for a moment after. */
+export function HeartWidget({ paired, state }: { paired: boolean; state: HeartWidgetState }) {
+  const sent = state === 'sent';
+  return (
+    <FlexWidget
+      clickAction={paired ? SEND_HEART : 'OPEN_APP'}
+      style={{
+        height: 'match_parent',
+        width: 'match_parent',
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundGradient: BG_DAY,
+        borderRadius: 24,
+        padding: 8,
+      }}
+    >
+      <SvgWidget svg={sent ? heartCircleSvg(WHITE) : heartSvg(WHITE)} style={{ width: sent ? 34 : 36, height: sent ? 34 : 36 }} />
+      {sent || state === 'error' || !paired ? (
+        <TextWidget
+          text={!paired ? 'Pair first' : sent ? 'Sent ♡' : 'Try again'}
+          maxLines={1}
+          style={{ fontSize: 11, color: WHITE, fontWeight: 'bold', marginTop: 4 }}
+        />
+      ) : null}
+    </FlexWidget>
   );
 }

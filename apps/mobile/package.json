@@ -26,6 +26,7 @@
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
     "expo-task-manager": "~58.0.16",
+    "expo-updates": "~58.0.24",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-android-widget": "^0.26.1",
@@ -47,7 +48,8 @@
     "android": "expo run:android",
     "prebuild": "expo prebuild --platform android --clean",
     "lint": "expo lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "update": "EXPO_PUBLIC_API_URL=https://lockheart.urboifox.dev bunx eas-cli@latest update --channel production --environment production"
   },
   "private": true
 }

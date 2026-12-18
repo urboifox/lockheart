@@ -89,7 +89,7 @@
           "widgets": [
             {
               "name": "Distance",
-              "label": "Lockheart \u00b7 Distance",
+              "label": "Lockheart · Distance",
               "description": "How far apart you are. Small and see-through.",
               "minWidth": "110dp",
               "minHeight": "50dp",
@@ -101,7 +101,7 @@
             },
             {
               "name": "Countdown",
-              "label": "Lockheart \u00b7 Countdown",
+              "label": "Lockheart · Countdown",
               "description": "Days until your next date or the wedding",
               "minWidth": "110dp",
               "minHeight": "110dp",
@@ -113,7 +113,7 @@
             },
             {
               "name": "Together",
-              "label": "Lockheart \u00b7 Together",
+              "label": "Lockheart · Together",
               "description": "Days since you got together",
               "minWidth": "110dp",
               "minHeight": "110dp",
@@ -125,7 +125,7 @@
             },
             {
               "name": "Drawing",
-              "label": "Lockheart \u00b7 Latest drawing",
+              "label": "Lockheart · Latest drawing",
               "description": "Your partner's newest drawing on your home screen",
               "minWidth": "110dp",
               "minHeight": "110dp",
@@ -133,6 +133,18 @@
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
               "previewImage": "./assets/images/widget-drawing.png",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "Heart",
+              "label": "Lockheart · Heartbeat",
+              "description": "Tap to send a heartbeat, without opening the app",
+              "minWidth": "50dp",
+              "minHeight": "50dp",
+              "targetCellWidth": 1,
+              "targetCellHeight": 1,
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/images/widget-heart.png",
               "updatePeriodMillis": 1800000
             }
           ]
@@ -154,6 +166,14 @@
         }
       }
     },
-    "owner": "urboifox"
+    "owner": "urboifox",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/bd1cefa6-6666-47af-8533-83abb5ca9eb5",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }

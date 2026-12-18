@@ -323,3 +323,16 @@ Troubleshooting:
 > ```
 > GOOGLE_SERVICES_JSON=$HOME/workspace/lockheart/apps/mobile/google-services.json bunx eas-cli@latest build --profile production --platform android --local
 > ```
+
+## Sending updates without a new build (over the air)
+
+For changes to screens, text, features or how the widgets look (anything that isn't native):
+
+```
+cd ~/workspace/lockheart/apps/mobile
+bun run update -- --message "what changed"
+```
+
+Both phones download it the next time the app opens and run it from the open after that. It always uses the HTTPS server (the script pins it), whatever `.env` says.
+
+Needs a real build instead: new permissions, new native packages, a new widget type, icon/name changes. For those, bump `version` in `app.json` (e.g. 1.0.1) so older updates don't reach the new build, then build and upload as usual.

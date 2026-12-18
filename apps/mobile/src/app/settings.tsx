@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -238,7 +239,13 @@ export default function Settings() {
         ) : (
           <Button title="Delete account" variant="ghost" onPress={() => setDeleting('ask')} style={{ opacity: 0.7 }} />
         )}
-        <Muted style={{ textAlign: 'center', marginTop: space(4) }}>Server: {API_URL || 'not set'}</Muted>
+        <View style={s.footer}>
+          <Icon name="heart" size={16} color={colors.roseSoft} />
+          <Text style={s.footerText}>Lockheart · version {Constants.expoConfig?.version ?? ''}</Text>
+          <Pressable onPress={() => void Linking.openURL(`${API_URL}/privacy`)} hitSlop={8}>
+            {({ pressed }) => <Text style={[s.footerLink, pressed && { opacity: 0.6 }]}>Privacy policy</Text>}
+          </Pressable>
+        </View>
       </Animated.View>
     </Screen>
   );
@@ -330,4 +337,7 @@ const s = StyleSheet.create({
     gap: space(3),
     marginBottom: space(1),
   },
+  footer: { alignItems: 'center', gap: 4, marginTop: space(5) },
+  footerText: { fontSize: 12, color: colors.muted },
+  footerLink: { fontSize: 12, fontWeight: '700', color: colors.roseDark },
 });

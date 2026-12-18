@@ -27,7 +27,8 @@
         "EXPO_PUBLIC_API_URL": "https://lockheart.urboifox.dev",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a"
       },
-      "environment": "preview"
+      "environment": "preview",
+      "channel": "preview"
     },
     "production": {
       "extends": "base",
@@ -40,7 +41,8 @@
         "EXPO_PUBLIC_API_URL": "https://lockheart.urboifox.dev",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a"
       },
-      "environment": "production"
+      "environment": "production",
+      "channel": "production"
     }
   },
   "submit": {

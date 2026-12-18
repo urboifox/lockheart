@@ -1,7 +1,16 @@
 import type { CoupleInfo } from '@lockheart/shared';
 import { createElement } from 'react';
 import { requestWidgetUpdate, type WidgetInfo } from 'react-native-android-widget';
-import { CountdownWidget, DistanceWidget, DrawingWidget, TogetherWidget, WIDGETS, type WidgetName } from '../widget/widgets';
+import {
+  CountdownWidget,
+  DistanceWidget,
+  DrawingWidget,
+  HeartWidget,
+  TogetherWidget,
+  WIDGETS,
+  type HeartWidgetState,
+  type WidgetName,
+} from '../widget/widgets';
 import { api } from './api';
 import { API_URL } from './config';
 import { syncCountdownReminders } from './reminders';
@@ -25,8 +34,10 @@ export async function loadWidgetCache(): Promise<Cache> {
 }
 
 /** The JSX for one widget. Used by the background task handler and by in-app refreshes. */
-export function widgetFor(name: string, info: WidgetInfo, cache: Cache) {
+export function widgetFor(name: string, info: WidgetInfo, cache: Cache, heart: HeartWidgetState = 'idle') {
   switch (name as WidgetName) {
+    case WIDGETS.heart:
+      return createElement(HeartWidget, { paired: !!cache.data?.paired, state: heart });
     case WIDGETS.distance:
       return createElement(DistanceWidget, { data: cache.data });
     case WIDGETS.countdown:
