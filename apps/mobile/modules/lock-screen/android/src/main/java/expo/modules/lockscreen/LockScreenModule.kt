@@ -3,6 +3,7 @@ package expo.modules.lockscreen
 import android.app.WallpaperManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.PowerManager
 import android.util.Base64
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
@@ -24,6 +25,16 @@ class SetWallpaperFailedException(cause: Throwable?) :
 class LockScreenModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("LockScreen")
+
+    /**
+     * True when Android's battery optimization is off for this app ("Unrestricted"), so pushes
+     * can wake it while closed. Needs no permission. Returns true if it can't be checked.
+     */
+    Function("isIgnoringBatteryOptimizations") {
+      val context = appContext.reactContext ?: return@Function true
+      val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? PowerManager ?: return@Function true
+      pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
 
     /**
      * Sets the lock screen wallpaper (only the lock screen; the home screen is untouched).

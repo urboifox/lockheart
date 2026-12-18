@@ -6,6 +6,7 @@ import { handlePush } from '../background/handle-push';
 import { parsePushData } from '../background/push-data';
 import { api } from './api';
 import { useAuth } from './auth';
+import { checkMissedPush } from './bg-health';
 import { syncLatestDrawing } from './lockscreen';
 import { reportLocation } from './location';
 import { ensureNotificationChannels, isPushReady, registerForPush } from './notifications';
@@ -48,7 +49,9 @@ export function useAppSync() {
       }
       if (!paired || cancelled) return;
       await reportLocation({ prompt: true });
-      await syncLatestDrawing().catch((e) => console.warn('[sync] lock screen', e));
+      const synced = await syncLatestDrawing().catch((e) => console.warn('[sync] lock screen', e));
+      // Had to apply it ourselves on open: was the push held back by the phone?
+      if (synced === 'applied') await checkMissedPush(isPushReady()).catch(() => {});
       await refreshDrawingWidget().catch((e) => console.warn('[sync] drawing widget', e));
       await refreshWidget();
     };

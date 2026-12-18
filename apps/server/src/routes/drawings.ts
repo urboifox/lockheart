@@ -34,6 +34,7 @@ type DrawingRow = {
   height: number;
   has_photo: boolean;
   created_at: Date;
+  sent_at: Date;
 };
 
 const toDrawing = (r: DrawingRow, meId: string): Drawing => ({
@@ -45,6 +46,7 @@ const toDrawing = (r: DrawingRow, meId: string): Drawing => ({
   height: r.height,
   hasPhoto: r.has_photo,
   createdAt: r.created_at.toISOString(),
+  sentAt: (r.sent_at ?? r.created_at).toISOString(),
 });
 
 /** Returns the caller's couple and partner, or throws 403 if not paired. */

@@ -4,6 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { BatteryNote } from '../components/BatteryNote';
 import { HeartButton } from '../components/HeartButton';
 import { Icon, type IconName } from '../components/Icon';
 import { Button, IconButton, Screen } from '../components/ui';
@@ -46,6 +47,8 @@ export default function Home() {
         </View>
         <IconButton icon="settings-outline" label="Settings" onPress={goSettings} />
       </Animated.View>
+
+      <BatteryNote />
 
       <View style={s.stats}>
         <Stat

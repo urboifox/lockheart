@@ -1,7 +1,8 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { useBatteryUnrestricted } from '../components/BatteryNote';
 import { useDialog } from '../components/Dialog';
 import { Icon, type IconName } from '../components/Icon';
 import { Button, Field, Muted, Screen } from '../components/ui';
@@ -21,6 +22,7 @@ export default function Settings() {
   const { me, signOut, setMe } = useAuth();
   const { couple, reload } = useCouple();
   const dialog = useDialog();
+  const unrestricted = useBatteryUnrestricted();
   const paired = !!me?.paired;
 
   const [date, setDate] = useState<string | null>(null);
@@ -200,6 +202,17 @@ export default function Settings() {
           disabled={!isLockScreenAvailable}
         />
         {!isLockScreenAvailable && <Muted>The lock screen module isn’t in this build. Rebuild the app.</Muted>}
+        {unrestricted != null && (
+          <>
+            <View style={s.divider} />
+            <Row
+              icon="battery-charging-outline"
+              title="Background"
+              value={unrestricted ? 'Unrestricted, drawings arrive while closed' : 'Limited by your phone, tap to fix'}
+              onPress={() => void Linking.openSettings()}
+            />
+          </>
+        )}
       </Section>
 
       <Section i={2} title="You">

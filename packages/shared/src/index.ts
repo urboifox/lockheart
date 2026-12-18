@@ -140,6 +140,8 @@ export type Drawing = {
   height: number;
   hasPhoto: boolean;
   createdAt: string;
+  /** When it was last sent (later than createdAt if it was sent again). */
+  sentAt: string;
 };
 
 export const drawingsQuerySchema = z.object({

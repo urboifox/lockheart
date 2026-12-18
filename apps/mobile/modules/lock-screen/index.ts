@@ -10,6 +10,19 @@ export class LockScreenUnavailableError extends Error {
 export const isLockScreenAvailable = LockScreenModule != null;
 
 /**
+ * Whether Android lets Lockheart run in the background without battery restrictions.
+ * null when it can't be checked (native module missing in an old build).
+ */
+export function isBatteryUnrestricted(): boolean | null {
+  if (!LockScreenModule || typeof LockScreenModule.isIgnoringBatteryOptimizations !== 'function') return null;
+  try {
+    return LockScreenModule.isIgnoringBatteryOptimizations();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Sets the Android lock screen wallpaper.
  * @param base64 PNG or JPEG bytes as base64 (a data: URI prefix is accepted too).
  * Throws with code ERR_WALLPAPER_NOT_ALLOWED / ERR_INVALID_IMAGE / ERR_SET_WALLPAPER_FAILED.

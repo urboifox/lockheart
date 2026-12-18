@@ -1,3 +1,4 @@
+import { recordPushedDrawing } from '../lib/bg-health';
 import { syncLatestDrawing } from '../lib/lockscreen';
 import { reportLocation } from '../lib/location';
 import { markTapSeen } from '../lib/prefs';
@@ -10,6 +11,7 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
   if (!(await getToken())) return;
   switch (msg.type) {
     case 'drawing':
+      await recordPushedDrawing(msg.drawingId).catch(() => {});
       try {
         await syncLatestDrawing(msg.drawingId);
       } catch (err) {
