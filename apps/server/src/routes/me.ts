@@ -6,6 +6,9 @@ import { daysUntil, haversineKm } from '../geo';
 import { ApiError, body, toMe } from '../http';
 import { newPairCode, verifyPassword } from '../security';
 
+/** Partner widgets refresh when someone moves at least this far (km). */
+const MOVE_NOTIFY_KM = 0.25;
+
 export async function coupleMembers(deps: Deps, coupleId: string) {
   return deps.sql<UserRow[]>`
     SELECT id, username, display_name, couple_id, last_lat, last_lng, location_updated_at
@@ -83,9 +86,14 @@ export function meRoutes(deps: Deps) {
 
   app.put('/me/location', async (c) => {
     const { lat, lng } = await body(c, locationSchema);
+    const user = c.get('user');
     await sql`
       UPDATE users SET last_lat = ${lat}, last_lng = ${lng}, location_updated_at = now()
-      WHERE id = ${c.get('user').id}`;
+      WHERE id = ${user.id}`;
+    // Tell the partner's phone to refresh its distance widget, but only when the move is noticeable.
+    const moved =
+      user.last_lat == null || user.last_lng == null || haversineKm(user.last_lat, user.last_lng, lat, lng) >= MOVE_NOTIFY_KM;
+    if (moved && user.couple_id) await notifyCoupleUpdated(user.couple_id, user.id);
     return c.json({ ok: true });
   });
 

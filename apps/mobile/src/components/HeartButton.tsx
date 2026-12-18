@@ -44,7 +44,8 @@ export function HeartButton({ onSend, partnerName }: { onSend: () => Promise<voi
   }));
 
   const tap = async () => {
-    if (state === 'sending') return;
+    // One heartbeat at a time: wait for the sent/error state to settle before the next one.
+    if (state !== 'idle') return;
     Vibration.vibrate(30);
     press.value = withSequence(withTiming(0.94, { duration: 90 }), withTiming(1, { duration: 180, easing: Easing.out(Easing.quad) }));
     ring.value = 0;
@@ -67,7 +68,13 @@ export function HeartButton({ onSend, partnerName }: { onSend: () => Promise<voi
       <View style={s.stage}>
         <Animated.View style={[s.ring, ringStyle]} pointerEvents="none" />
         <Animated.View style={heartStyle}>
-          <Pressable onPress={tap} style={[s.button, shadow.float]} accessibilityRole="button" accessibilityLabel="Send thinking of you">
+          <Pressable
+            onPress={tap}
+            disabled={state !== 'idle'}
+            style={[s.button, shadow.float]}
+            accessibilityRole="button"
+            accessibilityLabel="Send thinking of you"
+          >
             <Icon name={state === 'sent' ? 'heart-circle' : 'heart'} size={92} color={colors.white} />
           </Pressable>
         </Animated.View>

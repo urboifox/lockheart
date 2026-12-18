@@ -14,6 +14,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const projectId = process.env.EAS_PROJECT_ID ?? config.extra?.eas?.projectId;
   // Store builds talk to the HTTPS server only; dev builds may use http:// on the LAN.
   const isProduction = process.env.EAS_BUILD_PROFILE === 'production';
+  if (isProduction && (!googleServicesFile || !existsSync(googleServicesFile))) {
+    throw new Error(
+      'Production build without google-services.json: push would never work. ' +
+        'Set GOOGLE_SERVICES_JSON to the file (EAS env var on cloud builds, an absolute path for --local builds).',
+    );
+  }
   const plugins = (config.plugins ?? []).map((p) =>
     isProduction && Array.isArray(p) && p[0] === 'expo-build-properties'
       ? [p[0], { ...p[1], android: { ...p[1]?.android, usesCleartextTraffic: false } }]

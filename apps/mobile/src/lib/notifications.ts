@@ -37,6 +37,10 @@ export async function ensureNotificationChannels(): Promise<void> {
   }
 }
 
+let pushReady = false;
+/** True once this phone registered a push token with the server (pushes will reach it when closed). */
+export const isPushReady = () => pushReady;
+
 export function getProjectId(): string | undefined {
   return Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
 }
@@ -55,6 +59,7 @@ export async function registerForPush(): Promise<string | null> {
     }
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
     await api.putPushToken(token);
+    pushReady = true;
     return token;
   } catch (err) {
     // Typically: google-services.json / FCM credentials not set up yet (see SETUP.md).

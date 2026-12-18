@@ -317,3 +317,9 @@ Troubleshooting:
   - Your Gradle caches (~14 GB in `~/.gradle/caches`, from Dec 15) and Docker build cache (~8 GB, mostly other projects) are still there. Pruning those is your call: `docker builder prune`, and `rm -rf ~/.gradle/caches/8.14.3` if you no longer need Gradle 8.14.3.
   - **EAS builds in the cloud** (step 2) aren't affected by this. A local `npx expo run:android` needs roughly 5 GB free.
 - **`npx expo lint` was not run**: it would install ESLint, and there was no disk space left. Run `cd apps/mobile && npx expo lint` once you have space.
+
+
+> **Local production builds must include Firebase.** `google-services.json` isn't in git, so point the build at it, or push won't work at all (the build now refuses to run without it):
+> ```
+> GOOGLE_SERVICES_JSON=$HOME/workspace/lockheart/apps/mobile/google-services.json bunx eas-cli@latest build --profile production --platform android --local
+> ```

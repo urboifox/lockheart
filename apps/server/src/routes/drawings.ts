@@ -226,8 +226,8 @@ export function drawingRoutes(deps: Deps) {
       tokens.map((to) => ({
         to,
         data,
-        title: 'Thinking of you',
-        body: `${user.display_name ?? 'Your love'} is thinking of you`,
+        title: `${user.display_name ?? user.username} is thinking of you`,
+        body: 'A little heartbeat, just for you ♡',
         channelId: tapChannelId(pattern),
         priority: 'high' as const,
         ttl: 60 * 30,

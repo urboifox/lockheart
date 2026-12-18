@@ -89,4 +89,17 @@ describe('pairing', () => {
     expect(r.data.countdown).toEqual({ date: future, label: 'Wedding', daysLeft: 10 });
     expect((await t.req('PUT', '/me/location', { token: a.token, json: { lat: 200, lng: 0 } })).status).toBe(400);
   });
+
+  it("refreshes the partner's distance widget only when someone really moves", async () => {
+    const { a, b } = await t.couple();
+    await t.req('PUT', '/me/push-token', { token: b.token, json: { token: 'ExponentPushToken[loc-b]' } });
+    const toB = () => t.pusher.sent.filter((m) => m.to === 'ExponentPushToken[loc-b]' && m.data.type === 'couple_updated');
+    t.pusher.sent = [];
+    await t.req('PUT', '/me/location', { token: a.token, json: { lat: 52.52, lng: 13.405 } }); // first fix
+    expect(toB()).toHaveLength(1);
+    await t.req('PUT', '/me/location', { token: a.token, json: { lat: 52.5201, lng: 13.4051 } }); // ~15 m: no push
+    expect(toB()).toHaveLength(1);
+    await t.req('PUT', '/me/location', { token: a.token, json: { lat: 52.53, lng: 13.405 } }); // ~1.1 km
+    expect(toB()).toHaveLength(2);
+  });
 });

@@ -8,7 +8,7 @@ import { api } from './api';
 import { useAuth } from './auth';
 import { syncLatestDrawing } from './lockscreen';
 import { reportLocation } from './location';
-import { ensureNotificationChannels, registerForPush } from './notifications';
+import { ensureNotificationChannels, isPushReady, registerForPush } from './notifications';
 import { getLastSeenTap, markTapSeen } from './prefs';
 import { toast } from './toast';
 import { refreshDrawingWidget, refreshWidget } from './widget';
@@ -74,7 +74,9 @@ export function useAppSync() {
         const { tap } = await api.latestTap();
         if (tap && tap.id !== (await getLastSeenTap())) {
           await markTapSeen(tap.id);
-          if (Date.now() - new Date(tap.createdAt).getTime() < TAP_FRESH_MS) {
+          // With push working, the heartbeat notification already buzzed (even when the app was closed),
+          // so opening the app doesn't buzz again. Without push, the app buzzes for fresh taps itself.
+          if (!isPushReady() && Date.now() - new Date(tap.createdAt).getTime() < TAP_FRESH_MS) {
             Vibration.vibrate([...HEARTBEAT.vibration]);
             toast(`${tap.senderName ?? 'Your love'} is thinking of you`);
           }

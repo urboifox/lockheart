@@ -1,4 +1,3 @@
-import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -17,22 +16,6 @@ import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
 import { refreshWidget } from '../lib/widget';
 import { formatDate } from '../lib/widget-data';
-
-const toIso = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const fromIso = (s: string) => {
-  const [y, m, d] = s.split('-').map(Number) as [number, number, number];
-  return new Date(y, m - 1, d);
-};
-const pickDate = (current: string | null, onPick: (iso: string) => void, opts: { maxToday?: boolean } = {}) =>
-  DateTimePickerAndroid.open({
-    value: current ? fromIso(current) : new Date(),
-    mode: 'date',
-    maximumDate: opts.maxToday ? new Date() : undefined,
-    onChange: (e, d) => {
-      if (e.type === 'set' && d) onPick(toIso(d));
-    },
-  });
 
 export default function Settings() {
   const { me, signOut, setMe } = useAuth();
@@ -158,7 +141,14 @@ export default function Settings() {
             icon="heart"
             title="Together since"
             value={together ? formatDate(together) : 'Add the day it all started'}
-            onPress={() => pickDate(together, (iso) => void saveTogether(iso), { maxToday: true })}
+            onPress={async () => {
+              const iso = await dialog.pickDate({
+                title: 'Together since',
+                value: together,
+                maxToday: true,
+              });
+              if (iso) void saveTogether(iso);
+            }}
             onClear={together ? () => void saveTogether(null) : undefined}
           />
           <View style={s.divider} />
@@ -166,7 +156,13 @@ export default function Settings() {
             icon="calendar"
             title="Countdown"
             value={date ? formatDate(date) : 'Next date, or the wedding'}
-            onPress={() => pickDate(date, setDate)}
+            onPress={async () => {
+              const iso = await dialog.pickDate({
+                title: 'Countdown to',
+                value: date,
+              });
+              if (iso) setDate(iso);
+            }}
             onClear={date ? () => (setDate(null), void saveCountdown(null)) : undefined}
           />
           {date ? (
@@ -195,7 +191,14 @@ export default function Settings() {
             thumbColor={auto ? colors.rose : colors.white}
           />
         </View>
-        <Button title="Try it with a sample image" icon="sparkles-outline" variant="secondary" onPress={testLock} loading={testing} disabled={!isLockScreenAvailable} />
+        <Button
+          title="Try it with a sample image"
+          icon="sparkles-outline"
+          variant="secondary"
+          onPress={testLock}
+          loading={testing}
+          disabled={!isLockScreenAvailable}
+        />
         {!isLockScreenAvailable && <Muted>The lock screen module isn’t in this build. Rebuild the app.</Muted>}
       </Section>
 
@@ -237,7 +240,19 @@ function Section({ title, children, i }: { title: string; children: ReactNode; i
   );
 }
 
-function Row({ icon, title, value, onPress, onClear }: { icon: IconName; title: string; value: string; onPress: () => void; onClear?: () => void }) {
+function Row({
+  icon,
+  title,
+  value,
+  onPress,
+  onClear,
+}: {
+  icon: IconName;
+  title: string;
+  value: string;
+  onPress: () => void;
+  onClear?: () => void;
+}) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [s.row, pressed && { opacity: 0.7 }]}>
       <View style={s.rowIcon}>
@@ -259,12 +274,47 @@ function Row({ icon, title, value, onPress, onClear }: { icon: IconName; title: 
 }
 
 const s = StyleSheet.create({
-  section: { backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), marginBottom: space(4), gap: space(2), ...shadow.card },
-  sectionTitle: { fontSize: 13, fontWeight: '800', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: space(1) },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingVertical: space(1.5) },
-  rowIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
+  section: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    padding: space(4),
+    marginBottom: space(4),
+    gap: space(2),
+    ...shadow.card,
+  },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.muted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: space(1),
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(3),
+    paddingVertical: space(1.5),
+  },
+  rowIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.blush,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   rowTitle: { fontSize: 16, fontWeight: '700', color: colors.ink },
   rowValue: { fontSize: 14, color: colors.muted, marginTop: 1 },
-  divider: { height: 1, backgroundColor: colors.blush, marginVertical: space(1) },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space(3), marginBottom: space(1) },
+  divider: {
+    height: 1,
+    backgroundColor: colors.blush,
+    marginVertical: space(1),
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(3),
+    marginBottom: space(1),
+  },
 });

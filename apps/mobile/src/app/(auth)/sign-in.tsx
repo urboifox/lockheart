@@ -1,13 +1,12 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text, View , StyleSheet } from 'react-native';
 import { Button, ErrorText, Field, Screen, Title } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { colors, shadow } from '../../lib/theme';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { Icon } from '../../components/Icon';
-import { StyleSheet } from 'react-native';
 
 export default function SignIn() {
   const { signIn } = useAuth();
