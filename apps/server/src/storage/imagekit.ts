@@ -86,9 +86,9 @@ export class ImageKitStorage implements Storage {
 
   async get(stored: string): Promise<StoredObject | null> {
     const { filePath } = ImageKitStorage.parseKey(stored);
-    // tr=orig-true asks ImageKit for the untouched original instead of an optimized variant.
-    const url = this.signedUrl(filePath) + '&tr=orig-true';
-    const res = await fetch(url);
+    // No transformation params: they would have to be part of the signed string.
+    // Node's fetch sends no image Accept header, so ImageKit serves the original format.
+    const res = await fetch(this.signedUrl(filePath));
     if (res.status === 404) return null;
     if (!res.ok || !res.body) throw new Error(`ImageKit get failed: ${res.status}`);
     const len = res.headers.get('content-length');

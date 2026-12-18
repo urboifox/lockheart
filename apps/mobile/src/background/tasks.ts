@@ -1,0 +1,39 @@
+import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
+import { handlePush } from './handle-push';
+import { parsePushData } from './push-data';
+
+/**
+ * Background push task. Runs when a data-only push arrives while the app is in the background
+ * or closed (Android starts a headless JS runtime for it). Must be defined at module scope,
+ * which is why it's imported from the app entry (index.ts).
+ */
+export const BACKGROUND_NOTIFICATION_TASK = 'LOCKHEART_BACKGROUND_NOTIFICATION';
+
+TaskManager.defineTask<Notifications.NotificationTaskPayload>(BACKGROUND_NOTIFICATION_TASK, async ({ data, error }) => {
+  if (error) {
+    console.warn('[task] error', error);
+    return Notifications.BackgroundNotificationTaskResult.Failed;
+  }
+  const msg = parsePushData(data);
+  if (!msg) return Notifications.BackgroundNotificationTaskResult.NoData;
+  try {
+    await handlePush(msg);
+    return Notifications.BackgroundNotificationTaskResult.NewData;
+  } catch (err) {
+    console.warn('[task] failed', err);
+    return Notifications.BackgroundNotificationTaskResult.Failed;
+  }
+});
+
+Notifications.registerTaskAsync(BACKGROUND_NOTIFICATION_TASK).catch((err) =>
+  console.warn('[task] register failed', err),
+);
+
+// Foreground presentation: show tap notifications (their channel vibrates); never show data-only ones.
+Notifications.setNotificationHandler({
+  handleNotification: async (n) => {
+    const visible = !!(n.request.content.title || n.request.content.body);
+    return { shouldShowBanner: visible, shouldShowList: visible, shouldPlaySound: false, shouldSetBadge: false };
+  },
+});

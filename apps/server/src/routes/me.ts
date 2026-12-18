@@ -3,7 +3,7 @@ import { countdownSchema, locationSchema, pairJoinSchema, pushTokenSchema, updat
 import type { CoupleInfo } from '@lockheart/shared';
 import type { Deps, HonoEnv, UserRow } from '../context';
 import { daysUntil, haversineKm } from '../geo';
-import { ApiError, body, requireAuth, toMe } from '../http';
+import { ApiError, body, toMe } from '../http';
 import { newPairCode } from '../security';
 
 export async function coupleMembers(deps: Deps, coupleId: string) {
@@ -28,8 +28,8 @@ async function deleteCoupleIfEmpty(deps: Deps, coupleId: string) {
 
 export function meRoutes(deps: Deps) {
   const { sql } = deps;
+  // Mounted behind requireAuth in app.ts.
   const app = new Hono<HonoEnv>();
-  app.use('*', requireAuth(deps));
 
   app.get('/me', async (c) => {
     const user = c.get('user');

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { logger } from 'hono/logger';
 import type { Deps, HonoEnv } from './context';
+import { requireAuth } from './http';
 import { authRoutes } from './routes/auth';
 import { drawingRoutes } from './routes/drawings';
 import { meRoutes } from './routes/me';
@@ -21,8 +22,13 @@ export function createApp(deps: Deps) {
   });
 
   app.route('/auth', authRoutes(deps));
-  app.route('/', drawingRoutes(deps));
-  app.route('/', meRoutes(deps));
+
+  // Everything else needs a session (checked once per request).
+  const authed = new Hono<HonoEnv>();
+  authed.use('*', requireAuth(deps));
+  authed.route('/', drawingRoutes(deps));
+  authed.route('/', meRoutes(deps));
+  app.route('/', authed);
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));
   app.onError((err, c) => {

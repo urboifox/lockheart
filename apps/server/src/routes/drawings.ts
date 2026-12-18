@@ -16,7 +16,7 @@ import {
   type TapPushData,
 } from '@lockheart/shared';
 import type { Deps, HonoEnv, UserRow } from '../context';
-import { ApiError, body, rateLimit, requireAuth } from '../http';
+import { ApiError, body, rateLimit } from '../http';
 import { coupleMembers } from './me';
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -63,8 +63,8 @@ async function partnerPushTokens(deps: Deps, partnerId: string): Promise<string[
 
 export function drawingRoutes(deps: Deps) {
   const { sql, storage } = deps;
+  // Mounted behind requireAuth in app.ts.
   const app = new Hono<HonoEnv>();
-  app.use('*', requireAuth(deps));
 
   /** A drawing only if it belongs to the caller's couple (otherwise 404, never revealing it exists). */
   async function findOwnDrawing(c: Context<HonoEnv>): Promise<DrawingRow> {

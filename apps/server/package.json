@@ -8,7 +8,8 @@
     "build": "tsup",
     "start": "node dist/index.js",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "storage:check": "tsx --env-file-if-exists=../../.env src/storage-check.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",

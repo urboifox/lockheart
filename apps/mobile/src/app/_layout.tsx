@@ -1,18 +1,67 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { AuthProvider, useAuth } from '../lib/auth';
+import { colors } from '../lib/theme';
+import { useAppSync } from '../lib/use-app-sync';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
-SplashScreen.preventAutoHideAsync();
+function RootNavigator() {
+  const { status, me } = useAuth();
+  useAppSync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+  useEffect(() => {
+    if (status !== 'loading') SplashScreen.hideAsync().catch(() => {});
+  }, [status]);
+
+  if (status === 'loading') return null;
+  const signedIn = status === 'signedIn';
+  const paired = signedIn && me.paired;
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <Stack
+      screenOptions={{
+        headerShadowVisible: false,
+        headerStyle: { backgroundColor: colors.cream },
+        headerTintColor: colors.ink,
+        headerTitleStyle: { fontWeight: '700' },
+        contentStyle: { backgroundColor: colors.cream },
+      }}
+    >
+      <Stack.Protected guard={!signedIn}>
+        <Stack.Screen name="(auth)/sign-in" options={{ headerShown: false }} />
+        <Stack.Screen name="(auth)/sign-up" options={{ title: '' }} />
+        <Stack.Screen name="(auth)/forgot" options={{ title: '' }} />
+      </Stack.Protected>
+
+      <Stack.Protected guard={signedIn && !paired}>
+        <Stack.Screen name="pair" options={{ headerShown: false }} />
+      </Stack.Protected>
+
+      <Stack.Protected guard={paired}>
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="draw" options={{ headerShown: false, animation: 'fade' }} />
+        <Stack.Screen name="history" options={{ title: 'Our drawings' }} />
+        <Stack.Screen name="drawing/[id]" options={{ headerShown: false, animation: 'fade' }} />
+      </Stack.Protected>
+
+      <Stack.Protected guard={signedIn}>
+        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AuthProvider>
+        <StatusBar style="dark" />
+        <RootNavigator />
+      </AuthProvider>
+    </GestureHandlerRootView>
   );
 }

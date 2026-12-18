@@ -1,0 +1,104 @@
+# Decisions
+
+Choices made while building Lockheart overnight, roughly in build order. Anything marked **UNTESTED** has not run against the real thing.
+
+## Repo & tooling
+
+1. **Moved the Expo template into `apps/mobile`.** The repo root held a fresh `create-expo-app` template (bun, SDK 58). I moved it into the requested pnpm workspace layout, deleted `bun.lock`, and replaced the template screens and assets with Lockheart's own.
+2. **pnpm 12, `nodeLinker: hoisted`** (in `pnpm-workspace.yaml`). React Native autolinking and Gradle work most reliably with a flat `node_modules`. `allowBuilds` lists `argon2`, `esbuild` and `sharp` because pnpm blocks install scripts by default. pnpm isn't installed globally on the laptop; I ran it as `npx pnpm@12.29.0`. Corepack no longer ships with Node 25.
+3. **Node version.** The laptop has Node 25. React Native 0.88 declares Node `^22.18 || ^24.11 || >=26`, so pnpm prints engine warnings, though everything worked. Docker images use **Node 24 LTS**. Switching the laptop to Node 24 (`nvm install 24`) would silence the warnings.
+4. **`packages/shared` ships TypeScript source** (no build step). Metro compiles it for the app. `tsup` bundles it into the server's `dist/` for Docker.
+5. **Hono 5 + `@hono/node-server` 2, postgres.js 4, zod 4, vitest 5.** These are the current majors. I checked their APIs against the installed type definitions, not memory.
+6. **Postgres is published on host port 5433**, not 5432, because something on the laptop already uses 5432 (a `darb-db` container on 5442 and a Postgres on 5432). Inside Docker the server still uses `db:5432`. Ports for Postgres and Mailpit bind to `127.0.0.1` only. The API binds to `0.0.0.0:3000` so phones on the Wi-Fi can reach it.
+
+## Server
+
+7. **Migration runner**: every pending `*.sql` file runs inside one transaction (a savepoint per file), under a Postgres advisory lock, and is recorded in a `migrations` table. A failed file rolls back everything from that run.
+8. **Schema additions beyond the spec**: `password_resets.attempts` (needed to enforce "max 5 tries") and `password_resets.created_at`. Indexes on the foreign keys and on `(couple_id, created_at DESC)`. `users.email` has a `CHECK (email = lower(email))`.
+9. **Passwords: argon2id.** It built fine from prebuilt binaries, so bcrypt wasn't needed. Logins for unknown emails still run a dummy argon2 verify, so response timing doesn't reveal which emails exist.
+10. **Session tokens**: 32 random bytes (base64url). Only the SHA-256 is stored. Sessions have no expiry. Sign-out deletes the session, and a password reset deletes all of them.
+11. **"One session per phone"**: implemented through the push token. When a phone registers its Expo push token (`PUT /me/push-token`), any *other* session holding the same token (an older sign-in on the same phone) is deleted. Sign-out also clears the token first.
+12. **Reset codes**: 6 digits from `crypto.randomInt`. They are stored as SHA-256(userId + code), not argon2: a code lives 15 minutes, is single-use, and dies after 5 wrong tries, so a slow hash adds little. Requesting a new code invalidates older ones. The reset email is sent in the background so `/auth/forgot` takes the same time whether or not the email exists. The response body is identical either way.
+13. **Reset signs out every session**, including the phone doing the reset, and then returns a fresh session for that phone. This satisfies "signs out all other sessions" and also covers a leaked token.
+14. **Rate limits** (in-memory fixed windows, fine for a single server process; they reset on restart):
+    - signup: 10 per hour per IP
+    - login: 30 per 15 minutes per IP, and 10 per 15 minutes per email
+    - forgot: 20 per hour per IP, and 5 per hour per email
+    - reset: 20 per 15 minutes per IP, and 10 per 15 minutes per email
+    - uploads: 60 per hour per user; taps: 30 per minute per user
+
+    Behind Caddy, `TRUST_PROXY=true` makes the limiter use `X-Forwarded-For`. The production compose override sets it.
+15. **Pairing details**:
+    - Codes are 6 characters from an unambiguous alphabet (no 0/O/1/I/L), case-insensitive, and don't expire. Pressing "Show my code" again returns the same code.
+    - The code is cleared once the partner joins.
+    - Joining checks under `FOR UPDATE` locks that the couple has exactly one member.
+    - **Leaving**: the person who leaves is detached, and the partner keeps the couple and its history (they can show a new code to re-pair and keep everything). When the *last* member leaves, the couple, its drawings and its image files are deleted.
+16. **Drawings**:
+    - The upload must be a real PNG: the magic bytes are checked and sharp must decode it. Stored width and height come from the image itself, not from the client's form fields.
+    - Max 5 MB, plus a 64 KB multipart allowance.
+    - **The thumbnail is a 360 px wide WebP**, not PNG, because it's much smaller for the grid.
+    - Storage keys are `couples/<coupleId>/<drawingId>.png` and `..._thumb.webp`.
+    - Deleting a drawing sets `deleted_at` and removes both files immediately. Either partner can delete any of their shared drawings.
+    - Other couples get **404**, never 403, so they can't tell a drawing id exists.
+    - Image responses are `Cache-Control: private, max-age=31536000, immutable`, because a drawing id's bytes never change.
+17. **`GET /drawings/latest`** returns the newest drawing **from the partner**, which is the one that belongs on *my* lock screen. Your own sends never count.
+18. **History pagination** uses keyset paging on `(created_at, id)`. `nextCursor` is the id of the last item, which stays exact even when timestamps tie.
+19. **Small endpoints beyond the spec**: `GET /drawings/:id` (metadata for the viewer) and `PUT /me` (change display name from Settings). Every other endpoint is exactly as specified.
+20. **Push messages**:
+    - **New drawing**: data-only (no title or body), `priority: high`, TTL 24 hours.
+    - **Tap**: visible, on channel `tap_<pattern>_v<version>`. The title is the pattern's emoji, and the body is the sender's display name plus that emoji (only the emoji if they have no name). No message text, as asked.
+    - I added two more data-only pushes: `paired` (so the waiting phone moves on) and `couple_updated` (so the partner's widget refreshes when the countdown changes).
+    - If Expo reports `DeviceNotRegistered`, the server clears that token. Push receipts aren't polled; overkill for two phones.
+21. **Countdown** is stored as a plain `date`. The server computes `daysLeft` in UTC. The app and widget recompute it from the phone's local date, which is what you see.
+22. **Unknown routes return 401** (not 404) without a token, because everything except `/auth/*` and `/health` sits behind one auth middleware.
+
+## Image storage
+
+23. **Interface**: `put(key, bytes, contentType) → storedKey`, `get(key) → {stream, contentType, size} | null`, `delete(key)`. `put` returns the key to save in the database, because ImageKit needs its `fileId` in order to delete a file. The local driver returns the key unchanged.
+    **Reads and deletes are routed by the stored key's format** (`ik:…` goes to ImageKit, anything else to local disk), while new uploads go to `STORAGE_DRIVER`. Switching drivers never orphans older images, which simply stay on disk. `src/storage-check.ts` round-trips a test image through the configured driver.
+24. **Local driver**: files under `STORAGE_LOCAL_DIR` (`/data/images`, a named volume). Keys are validated against path traversal, and writes are atomic (temp file + rename). Images are only ever streamed by the authenticated `/drawings/:id/image|thumb` routes, never served as static files.
+25. **ImageKit driver — UNTESTED against a real ImageKit or your self-hosted container.** It follows ImageKit's documented public API:
+    - Upload: `POST {IMAGEKIT_UPLOAD_URL}/api/v1/files/upload` as multipart, HTTP Basic auth (private key as username, empty password), with `isPrivateFile=true` and `useUniqueFileName=false`.
+    - Delete: `DELETE {IMAGEKIT_API_URL}/v1/files/{fileId}`.
+    - Read: through a signed URL, `{IMAGEKIT_URL}/{filePath}?ik-t=<expiry>&ik-s=<HMAC-SHA1(privateKey, filePath+expiry)>`. The API server fetches it and streams it to the phone, so ImageKit URLs never reach a phone.
+    - Stored key format: `ik:<fileId>:<filePath>`.
+    - I added two env vars, `IMAGEKIT_UPLOAD_URL` and `IMAGEKIT_API_URL`, because ImageKit cloud uses three different hosts. For a self-hosted clone, set all three to the container's URL.
+    - `test/imagekit.test.ts` runs the driver against a small fake of those three endpoints. That only checks our side of the contract.
+
+## Mobile app
+
+26. **Android only**: `platforms: ["android"]`, package id **`app.lockheart`** (change it in `app.json` before the first EAS build if you want another), light theme only. I removed the template's web and iOS-only dependencies.
+27. **The Kotlin module was written by hand** in exactly the layout `create-expo-module --local` produces (`modules/lock-screen/` with `expo-module.config.json`, `android/`, `index.ts`), because that CLI is interactive.
+    - `setLockScreen(base64)` runs on `Dispatchers.IO`. It checks `isSetWallpaperAllowed`, decodes the image (a `data:` prefix is fine), calls `setBitmap(bitmap, null, true, FLAG_LOCK)`, and rejects with the coded errors `ERR_WALLPAPER_NOT_ALLOWED`, `ERR_INVALID_IMAGE` or `ERR_SET_WALLPAPER_FAILED`.
+    - The JS side uses `requireOptionalNativeModule`, so an old dev build without the module shows a clear message instead of crashing.
+    - `SET_WALLPAPER` is declared both in `app.json` and in the module's own manifest.
+28. **Bundled test image**: Settings → "Test with a sample image" sets `assets/images/lock-test.png` as the lock screen, with no server involved.
+29. **Drawing export is rendered offscreen** with a Skia CPU surface, not a snapshot of the on-screen view. That makes the PNG exactly 1080 px wide (height follows the canvas's aspect ratio) on any screen density.
+    - The photo background is drawn "cover"-cropped to match what you saw.
+    - If a photo makes the PNG bigger than about 5 MB, it automatically re-renders at 960, 840, 720, then 600 px wide.
+30. **Strokes are stored as SVG path strings**, smoothed with quadratic curves. Skia 2.14 made `SkPath` immutable, and strings work both for on-screen `<Path>` and for offscreen `MakeFromSVGString`.
+31. **The eraser only erases ink**, not the photo underneath: strokes live on their own Skia layer, and eraser strokes use `BlendMode.Clear`.
+32. **Touch input uses React Native's responder system**, not gesture-handler. react-native-gesture-handler 3 changed its API, and plain responders are enough for one-finger drawing.
+33. **Small key-value data lives in expo-secure-store**: the session token, the last applied drawing id, the tap pattern and the widget cache. It's available inside headless background tasks (push and widget), where React state isn't.
+34. **Lock-screen sync is de-duplicated**: the id of the last applied drawing is remembered. It runs from the background push task, the foreground push listener, and **every time the app opens or returns to the foreground** (the Doze fallback).
+35. **An extra setting, "Put new drawings on my lock screen"** (default on), so either of you can pause it without unpairing.
+36. **Notification channels**: one per vibration pattern, ids `tap_<pattern>_v<version>`. Created on every launch, which is idempotent. If you ever change a pattern's timings, bump its `version` in `packages/shared/src/patterns.ts`. The app then creates a new channel and deletes the outdated one.
+    - Patterns: 💓 Heartbeat, 👆 Three quick taps, 🤗 Long hug, 🦋 Butterflies, ❤️ I · love · you.
+    - The sender picks one on the home screen or in Settings, and tapping a pattern previews its vibration.
+37. **Location**: foreground permission only. The app uses the last known position (up to 6 hours old) and, only while open, falls back to a low-accuracy fix. From the background push task it never prompts and only sends a last known position.
+38. **Widget** (`react-native-android-widget`, 3×2 cells, resizable):
+    - It shows the countdown days and the distance, and it draws from a cache, so it works offline.
+    - It refreshes on app open, when a drawing push arrives, on `couple_updated` and `paired` pushes, when you save the countdown, and every 30 minutes from Android's own update.
+39. **`app.config.ts`** wraps `app.json`:
+    - It adds `google-services.json` only if the file exists (or `GOOGLE_SERVICES_JSON` is set on EAS), so builds work before Firebase is set up.
+    - It reads the EAS project id from `EAS_PROJECT_ID` or `app.json`.
+    - It's excluded from the app's `tsc` run, because it runs in Node and needs Node types the app doesn't.
+40. **`usesCleartextTraffic: true`** (expo-build-properties), because tonight's API is plain `http://<laptop-ip>:3000`. Once the server is on HTTPS you can set it to `false` (see SETUP.md).
+41. **Added `@react-native-community/datetimepicker`** (from Expo's SDK list) for the countdown date, and **`expo-asset`** to load the bundled test image.
+42. **Generated a simple heart-and-keyhole icon**, adaptive icon layers, splash, notification icon and widget preview, with sharp from SVG.
+
+## Not done / out of scope
+
+- iPhone, as asked: iOS doesn't allow apps to change the lock screen.
+- No account deletion or email change screens. They weren't requested.
+- Push receipts and retry queues: not polled or retried. The app-open sync covers missed drawing pushes.

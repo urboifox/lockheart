@@ -1,0 +1,10 @@
+# Caddy gets and renews a Let's Encrypt certificate for this domain automatically.
+# The domain's DNS A/AAAA record must point at this server, and ports 80+443 must be open.
+{$LOCKHEART_DOMAIN} {
+	encode zstd gzip
+	# Uploads are at most ~5 MB.
+	request_body {
+		max_size 8MB
+	}
+	reverse_proxy server:3000
+}
