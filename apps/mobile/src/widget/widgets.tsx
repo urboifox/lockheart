@@ -25,8 +25,8 @@ const INK = '#3A1F2A';
 const MUTED = '#8C6B77';
 const WHITE = '#FFFFFF';
 const PLUM = '#8E3B5F';
-/** Frosted card: mostly opaque so it reads on any wallpaper. */
-const GLASS = '#FFF7F9EB';
+/** Soft shadow so white text stays readable on light wallpapers (the distance widget has no background). */
+const TEXT_SHADOW = { textShadowColor: '#00000080' as const, textShadowRadius: 6, textShadowOffset: { width: 0, height: 1 } };
 const DOT = '#E8456B66';
 const BG = { from: '#FFF4F6', to: '#FFD9E2', orientation: 'TL_BR' } as const;
 
@@ -140,7 +140,7 @@ const Dots = () => (
   </FlexWidget>
 );
 
-/** Small frosted card: the two of you on the sides, a dotted path through a pin, the distance below. */
+/** Small and fully transparent: the two of you on the sides, a dotted path through a pin, the distance below. */
 export function DistanceWidget({ data }: { data: WidgetData | null }) {
   const together = !!data?.paired && isTogether(data.distanceKm);
   const text = !data?.paired ? 'Not paired' : together ? 'Together' : formatDistance(data.distanceKm);
@@ -152,8 +152,6 @@ export function DistanceWidget({ data }: { data: WidgetData | null }) {
         width: 'match_parent',
         justifyContent: 'center',
         alignItems: 'center',
-        backgroundColor: GLASS,
-        borderRadius: 22,
         paddingHorizontal: 12,
         paddingVertical: 6,
       }}
@@ -161,7 +159,7 @@ export function DistanceWidget({ data }: { data: WidgetData | null }) {
       {together ? (
         <FlexWidget style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Avatar name={data?.myName ?? null} color={ROSE} />
-          <SvgWidget svg={heartSvg(ROSE)} style={{ width: 20, height: 20, marginHorizontal: 6 }} />
+          <SvgWidget svg={heartSvg(ROSE)} style={{ width: 20, height: 20, marginHorizontal: 14 }} />
           <Avatar name={data?.partnerName ?? null} color={PLUM} />
         </FlexWidget>
       ) : (
@@ -183,10 +181,11 @@ export function DistanceWidget({ data }: { data: WidgetData | null }) {
         text={text}
         maxLines={1}
         style={{
-          fontSize: 14,
-          color: together ? ROSE : INK,
+          fontSize: 15,
+          color: together ? ROSE : WHITE,
           fontWeight: 'bold',
           marginTop: 3,
+          ...TEXT_SHADOW,
         }}
       />
     </FlexWidget>
