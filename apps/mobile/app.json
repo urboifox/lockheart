@@ -83,7 +83,7 @@
           "widgets": [
             {
               "name": "Distance",
-              "label": "Lockheart · Distance",
+              "label": "Lockheart \u00b7 Distance",
               "description": "How far apart you are. Small and see-through.",
               "minWidth": "110dp",
               "minHeight": "50dp",
@@ -95,7 +95,7 @@
             },
             {
               "name": "Countdown",
-              "label": "Lockheart · Countdown",
+              "label": "Lockheart \u00b7 Countdown",
               "description": "Days until your next date or the wedding",
               "minWidth": "110dp",
               "minHeight": "110dp",
@@ -107,7 +107,7 @@
             },
             {
               "name": "Together",
-              "label": "Lockheart · Together",
+              "label": "Lockheart \u00b7 Together",
               "description": "Days since you got together",
               "minWidth": "110dp",
               "minHeight": "110dp",
@@ -119,7 +119,7 @@
             },
             {
               "name": "Drawing",
-              "label": "Lockheart · Latest drawing",
+              "label": "Lockheart \u00b7 Latest drawing",
               "description": "Your partner's newest drawing on your home screen",
               "minWidth": "110dp",
               "minHeight": "110dp",
@@ -131,7 +131,8 @@
             }
           ]
         }
-      ]
+      ],
+      "./plugins/with-gradle-memory"
     ],
     "experiments": {
       "typedRoutes": true,
