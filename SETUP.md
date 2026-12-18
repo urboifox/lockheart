@@ -123,13 +123,20 @@ Prerequisites:
 
 - Docker and the Compose plugin are installed on the server.
 - A domain such as `lockheart.example.com` has an **A/AAAA record pointing at the server**.
+  No domain? Use `<server-ip-with-dashes>.sslip.io` (e.g. `203-0-113-7.sslip.io`): it resolves to that IP for free and Caddy can get a real certificate for it.
 - Ports **80 and 443** are open.
 
+This repo has no git remote, so copy it from the laptop (leaving out dependencies, build output and your local `.env`):
+
 ```bash
-git clone <your repo> lockheart && cd lockheart
-cp .env.example .env
-nano .env
+# on the laptop, from the repo root
+rsync -az --exclude node_modules --exclude apps/mobile/android --exclude .env --exclude apps/mobile/.env \
+  ./ you@your-server:~/lockheart/
+# then on the server
+cd ~/lockheart && cp .env.example .env && nano .env
 ```
+
+(Or push it to a private GitHub repo and `git clone` it on the server.)
 
 Set at least these values in `.env`. **Set `POSTGRES_PASSWORD` before the first start**, because Postgres only reads it when it creates the volume.
 
@@ -161,7 +168,21 @@ curl https://lockheart.example.com/health
   3. Install that APK on both phones. Upload the FCM key for that profile too (step 3.5).
 - Optional hardening once everything is HTTPS: in `app.json` → `expo-build-properties`, set `"usesCleartextTraffic": false`, then rebuild.
 
-**Updates later:** run `git pull`, then:
+**A standalone app built on the laptop (no EAS build, no Metro):**
+
+```bash
+cd apps/mobile
+echo 'EXPO_PUBLIC_API_URL=https://lockheart.example.com' > .env   # your server
+npx expo prebuild --platform android --clean                      # picks up google-services.json
+cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+adb install -r app/build/outputs/apk/release/app-release.apk      # once per phone
+```
+
+The API address is baked into this APK, so it works anywhere without your laptop. It's signed with the debug key, which is fine for installing on your own two phones. Push still needs steps 2 (`eas init`) and 3 (Firebase), because Expo's push service is tied to your Expo project.
+
+**Where the images are stored:** with `STORAGE_DRIVER=local` (the default), every drawing is a PNG plus a WebP thumbnail in the Docker volume `lockheart_images`, mounted at `/data/images` inside the server container (`couples/<couple-id>/<drawing-id>.png`). They are only served through the authenticated `/drawings/:id/image` and `/thumb` endpoints, never as public files. The database (volume `lockheart_pgdata`) only holds metadata and the storage key. Back up both volumes (step 6). To use your ImageKit container instead, see step 5.
+
+**Updates later:** copy the repo again (or `git pull`), then:
 
 ```bash
 docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build db server caddy
