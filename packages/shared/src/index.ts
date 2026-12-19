@@ -209,11 +209,13 @@ export type Todo = { id: string; title: string; createdAt: string; doneAt: strin
 
 export const MOMENT_TITLE_MAX = 60;
 const momentTitle = z.string().trim().min(1, 'Give it a title').max(MOMENT_TITLE_MAX);
-export const momentFieldsSchema = z.object({ title: momentTitle, date: isoDateSchema });
+const cardColor = z.string().regex(/^#[0-9A-F]{6}$/);
+export const momentFieldsSchema = z.object({ title: momentTitle, date: isoDateSchema, color: cardColor.optional() });
 const boardCoord = z.number().finite().min(-1_000_000).max(1_000_000);
 export const momentUpdateSchema = z.object({
   title: momentTitle.optional(),
   date: isoDateSchema.optional(),
+  color: cardColor.optional(),
   /** Where its center sits on the board. */
   position: z.object({ x: boardCoord, y: boardCoord }).optional(),
 });
@@ -233,6 +235,8 @@ export type Moment = {
   y: number;
   /** Degrees. */
   tilt: number;
+  /** Background without a photo. Null: never picked. */
+  color: string | null;
   /** When it was last put down on the board: the newest lies on top. */
   placedAt: string;
   createdAt: string;
@@ -254,6 +258,8 @@ export const messageEditSchema = messageCreateSchema.pick({ text: true });
 export const REACTIONS = ['heart', 'overjoyed', 'missing', 'sad', 'upset'] as const;
 export type Reaction = (typeof REACTIONS)[number];
 export const reactionSchema = z.object({ reaction: z.enum(REACTIONS).nullable() });
+export const savedSchema = z.object({ saved: z.boolean() });
+export const savedMessagesQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(40), before: z.uuid().optional() });
 export const messagesQuerySchema = z.object({
   /** Sent while the chat is on screen, so your partner can see you're there. */
   here: z.literal('1').optional(),
@@ -272,7 +278,11 @@ export type Message = {
   /** The message this one answers, shortened. */
   replyTo: { id: string; fromMe: boolean; text: string | null } | null;
   reactions: { mine: Reaction | null; theirs: Reaction | null };
+  /** You kept it in your saved messages. */
+  saved: boolean;
 };
+/** Your saved messages, the last one saved first. */
+export type SavedMessagesPage = { items: Message[]; nextCursor: string | null };
 export type MessagesPage = {
   /** Newest first. */
   items: Message[];
@@ -322,6 +332,24 @@ export type PastQuestionsPage = {
 
 export type Live = LatestTap & { unread: number; partnerStatus: Status | null };
 
+// ---------- Love jar ----------
+
+export const JAR_SIZE = 100;
+/** `opened`: how many you two opened so far. */
+export type Jar = { hearts: number; opened: number };
+export type JarMemory = { kind: 'moment' | 'drawing'; id: string };
+export type OpenedJar = Jar & { memory: JarMemory | null };
+
+// ---------- Thumb kiss ----------
+
+/** Height of a phone screen in widths, about: makes up-down and sideways count the same on both phones. */
+export const KISS_ASPECT = 2;
+const fingerSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+/** From the phone: where the finger is (0 to 1 across the screen), null when it lifts, nothing for "still here". */
+export const touchSchema = z.object({ at: fingerSchema.nullable().optional() });
+export type Finger = z.infer<typeof fingerSchema>;
+export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'kiss' };
+
 // ---------- Push payloads ----------
 
 /** Notification channel for chat messages (created by the app). */
@@ -335,6 +363,7 @@ export type DrawingPushData = { type: 'drawing'; drawingId: string };
 /** An open-when drawing just opened. */
 export type OpenedPushData = { type: 'opened'; drawingId: string };
 export type QuestionPushData = { type: 'question' };
+export type KissPushData = { type: 'kiss' };
 export type LovePushData = { type: 'love'; drawingId: string };
 export type TapPushData = { type: 'tap'; pattern: string; tapId: string };
 

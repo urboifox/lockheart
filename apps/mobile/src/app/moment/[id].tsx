@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DayNote, HAND } from '../../components/BoardCard';
+import { cardColor, DayNote, HAND } from '../../components/BoardCard';
 import { useDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/ui';
@@ -89,7 +89,7 @@ export default function MomentViewer() {
               />
             </Pressable>
           ) : (
-            <DayNote date={moment.date} tint={colors.blush} size={Math.min(maxW, 280)} />
+            <DayNote date={moment.date} tint={cardColor(moment)} size={Math.min(maxW, 280)} />
           )}
           <Text style={[s.title, tallText(moment.title, 27), { maxWidth: Math.max(photoW, 200) }]}>{moment.title}</Text>
           <View style={s.pin}>

@@ -5,6 +5,8 @@ import type { Deps, HonoEnv } from './context';
 import { requireAuth } from './http';
 import { authRoutes } from './routes/auth';
 import { drawingRoutes } from './routes/drawings';
+import { jarRoutes } from './routes/jar';
+import { kissRoutes } from './routes/kiss';
 import { meRoutes } from './routes/me';
 import { questionRoutes } from './routes/question';
 import { togetherRoutes } from './routes/together';
@@ -34,6 +36,8 @@ export function createApp(deps: Deps) {
   authed.route('/', meRoutes(deps));
   authed.route('/', togetherRoutes(deps));
   authed.route('/', questionRoutes(deps));
+  authed.route('/', kissRoutes(deps));
+  authed.route('/', jarRoutes(deps));
   app.route('/', authed);
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));

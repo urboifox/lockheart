@@ -8,6 +8,8 @@ import {
   momentFieldsSchema,
   momentUpdateSchema,
   reactionSchema,
+  savedMessagesQuerySchema,
+  savedSchema,
   STATUSES,
   statusSchema,
   todoCreateSchema,
@@ -20,6 +22,7 @@ import {
   type Moment,
   type MomentPushData,
   type Reaction,
+  type SavedMessagesPage,
   type StatusId,
   type Todo,
 } from '@lockheart/shared';
@@ -31,7 +34,7 @@ import { isUuid, photoBodyLimit, readPhotoForm, storePhoto, streamObject } from 
 
 type TodoRow = { id: string; title: string; created_at: Date; done_at: Date | null };
 type PhotoCols = { storage_key: string | null; thumb_key: string | null; width: number | null; height: number | null };
-type MomentRow = PhotoCols & { id: string; title: string; date: string; x: number; y: number; tilt: number; placed_at: Date; created_at: Date };
+type MomentRow = PhotoCols & { id: string; title: string; date: string; x: number; y: number; tilt: number; color: string | null; placed_at: Date; created_at: Date };
 type MessageRow = PhotoCols & { id: string; couple_id: string; sender_user_id: string | null; body: string | null; created_at: Date };
 /** A message with what's shown around it: what it answers, and both reactions. */
 type FullMessageRow = MessageRow & {
@@ -41,6 +44,7 @@ type FullMessageRow = MessageRow & {
   reply_body: string | null;
   my_reaction: Reaction | null;
   their_reaction: Reaction | null;
+  saved: boolean;
 };
 
 const photoOf = (r: PhotoCols) => (r.storage_key ? { width: r.width!, height: r.height! } : null);
@@ -62,6 +66,7 @@ const toMoment = (r: MomentRow): Moment => ({
   x: r.x,
   y: r.y,
   tilt: r.tilt,
+  color: r.color,
   placedAt: r.placed_at.toISOString(),
   createdAt: r.created_at.toISOString(),
 });
@@ -75,6 +80,7 @@ const toMessage = (r: FullMessageRow, meId: string): Message => ({
   edited: !!r.edited_at,
   replyTo: r.reply_id ? { id: r.reply_id, fromMe: r.reply_sender === meId, text: r.reply_body } : null,
   reactions: { mine: r.my_reaction, theirs: r.their_reaction },
+  saved: r.saved,
 });
 
 /** The chat says it's open every 3 seconds; after this long without it, they left. */
@@ -216,7 +222,7 @@ export function togetherRoutes(deps: Deps) {
     const { fields, image } = await readPhotoForm(c);
     const parsed = momentFieldsSchema.safeParse(fields);
     if (!parsed.success) throw new ApiError(400, 'validation_failed', parsed.error.issues);
-    const { title, date } = parsed.data;
+    const { title, date, color } = parsed.data;
 
     const id = randomUUID();
     const photo = image ? await storePhoto(deps, `couples/${coupleId}/moments/${id}`, image) : null;
@@ -225,9 +231,9 @@ export function togetherRoutes(deps: Deps) {
       await tx`SELECT id FROM couples WHERE id = ${coupleId} FOR UPDATE`;
       const { x, y } = freeSpot(await tx<{ x: number; y: number }[]>`SELECT x, y FROM moments WHERE couple_id = ${coupleId}`);
       const [created] = await tx<MomentRow[]>`
-        INSERT INTO moments (id, couple_id, created_by, title, date, storage_key, thumb_key, width, height, x, y, tilt)
+        INSERT INTO moments (id, couple_id, created_by, title, date, storage_key, thumb_key, width, height, x, y, tilt, color)
         VALUES (${id}, ${coupleId}, ${user.id}, ${title}, ${date}, ${photo?.storage_key ?? null}, ${photo?.thumb_key ?? null},
-                ${photo?.width ?? null}, ${photo?.height ?? null}, ${x}, ${y}, ${randomTilt()})
+                ${photo?.width ?? null}, ${photo?.height ?? null}, ${x}, ${y}, ${randomTilt()}, ${color ?? null})
         RETURNING *`;
       return created!;
     });
@@ -250,11 +256,12 @@ export function togetherRoutes(deps: Deps) {
 
   app.put('/moments/:id', async (c) => {
     const { coupleId, id } = target(c);
-    const { title, date, position } = await body(c, momentUpdateSchema);
+    const { title, date, color, position } = await body(c, momentUpdateSchema);
     const [row] = await sql<MomentRow[]>`
       UPDATE moments SET
         title = COALESCE(${title ?? null}, title),
         date = COALESCE(${date ?? null}::date, date),
+        color = COALESCE(${color ?? null}, color),
         x = COALESCE(${position?.x ?? null}::double precision, x),
         y = COALESCE(${position?.y ?? null}::double precision, y),
         placed_at = CASE WHEN ${!!position} THEN now() ELSE placed_at END
@@ -326,7 +333,8 @@ export function togetherRoutes(deps: Deps) {
   const fullMessages = (meId: string) => sql`
     SELECT m.*, r.id AS reply_id, r.sender_user_id AS reply_sender, left(r.body, 160) AS reply_body,
       (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id = ${meId}) AS my_reaction,
-      (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id <> ${meId} LIMIT 1) AS their_reaction
+      (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id <> ${meId} LIMIT 1) AS their_reaction,
+      EXISTS (SELECT 1 FROM saved_messages WHERE message_id = m.id AND user_id = ${meId}) AS saved
     FROM messages m LEFT JOIN messages r ON r.id = m.reply_to`;
 
   async function answerWith(id: string, user: UserRow): Promise<Message> {
@@ -452,6 +460,33 @@ export function togetherRoutes(deps: Deps) {
   app.put('/messages/away', (c) => {
     inChat.delete(c.get('user').id);
     return c.json({ ok: true });
+  });
+
+  /** Keeps a message in your own saved list, or takes it out. Your partner isn't told. */
+  app.put('/messages/:id/saved', async (c) => {
+    const user = c.get('user');
+    rateLimit(deps, c, `save:${user.id}`, 60, 60_000);
+    const { saved } = await body(c, savedSchema);
+    const row = await findMessage(c);
+    if (saved) await sql`INSERT INTO saved_messages (user_id, message_id) VALUES (${user.id}, ${row.id}) ON CONFLICT DO NOTHING`;
+    else await sql`DELETE FROM saved_messages WHERE user_id = ${user.id} AND message_id = ${row.id}`;
+    return c.json(await answerWith(row.id, user));
+  });
+
+  app.get('/messages/saved', async (c) => {
+    const user = c.get('user');
+    const { coupleId } = await requirePaired(deps, user);
+    const q = savedMessagesQuerySchema.safeParse(c.req.query());
+    if (!q.success) throw new ApiError(400, 'validation_failed', q.error.issues);
+    const { limit, before } = q.data;
+    const rows = await sql<FullMessageRow[]>`
+      ${fullMessages(user.id)} JOIN saved_messages s ON s.message_id = m.id AND s.user_id = ${user.id}
+      WHERE m.couple_id = ${coupleId}
+      ${before ? sql`AND (s.saved_at, m.id) < (SELECT saved_at, message_id FROM saved_messages WHERE message_id = ${before} AND user_id = ${user.id})` : sql``}
+      ORDER BY s.saved_at DESC, m.id DESC LIMIT ${limit + 1}`;
+    const items = rows.slice(0, limit).map((r) => toMessage(r, user.id));
+    const page: SavedMessagesPage = { items, nextCursor: rows.length > limit ? items[items.length - 1]!.id : null };
+    return c.json(page);
   });
 
   /** One reaction each per message; null takes it off. They hear about a new one on their own message. */

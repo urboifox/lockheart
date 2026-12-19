@@ -15,12 +15,22 @@ import {
   Vibration,
   View,
 } from 'react-native';
-import Animated, { FadeIn, FadeInDown, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  FadeOut,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  ZoomIn,
+  ZoomOut,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { ChatLiquid } from '../../components/ChatLiquid';
+import { ChatMagic } from '../../components/ChatMagic';
 import { REACTION_BAR, ReactionBar, ReactionPill } from '../../components/Reactions';
 import { SwipeToReply } from '../../components/SwipeToReply';
 import { IconButton, Muted } from '../../components/ui';
@@ -31,12 +41,14 @@ import { setChatOpen, useLive } from '../../lib/live';
 import { pickPhoto } from '../../lib/photo';
 import { STATUS_ICONS, statusLabel } from '../../lib/status';
 import { tallText } from '../../lib/tall-text';
-import { colors, pinkCaret, space, TAB_BAR_SPACE } from '../../lib/theme';
+import { colors, pinkCaret, shadow, space, TAB_BAR_SPACE } from '../../lib/theme';
+import { findMagic } from '../../lib/magic';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
 import { useChat, type ChatMessage, type Mark } from '../../lib/use-chat';
 import { useCouple } from '../../lib/use-couple';
 import { clearChatNotifications } from '../../lib/clear-notifications';
+import { useMagic } from '../../lib/use-magic';
 import { useKeyboardOpen } from '../../lib/use-keyboard-open';
 
 /** Messages this close together sit tighter, as one group. */
@@ -66,7 +78,9 @@ export default function Chat() {
   const [editing, setEditing] = useState<{ message: ChatMessage; draft: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const magic = useMagic(messages, focused);
   const list = useRef<FlatList<ChatMessage>>(null);
+  const [scrolledUp, setScrolledUp] = useState(false);
   const typing = useKeyboardOpen();
   const [openedAt] = useState(() => new Date().toISOString());
   const name = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : ' ';
@@ -75,19 +89,30 @@ export default function Chat() {
     useCallback(() => {
       setFocused(true);
       setChatOpen(true);
-      // What's in the chat doesn't need a notification anymore, also when coming back to the app with it open.
-      void clearChatNotifications();
-      const sub = AppState.addEventListener('change', (state) => {
-        if (state === 'active') void clearChatNotifications();
-      });
       return () => {
-        sub.remove();
         setFocused(false);
         setSelection(null);
         setChatOpen(false);
       };
     }, []),
   );
+
+  // What's in the chat doesn't need a notification anymore: when you open it, come back to the app with it
+  // open, or a new message shows up. The notification can land a little after the message, so once more then.
+  const newestId = messages?.find((m) => !m.fromMe)?.id;
+  useEffect(() => {
+    if (!focused) return;
+    const clear = () => {
+      if (AppState.currentState === 'active') void clearChatNotifications(name);
+    };
+    clear();
+    const again = setTimeout(clear, 2500);
+    const sub = AppState.addEventListener('change', clear);
+    return () => {
+      clearTimeout(again);
+      sub.remove();
+    };
+  }, [focused, name, newestId]);
 
   const quote = replyTo && { id: replyTo.id, fromMe: replyTo.fromMe, text: replyTo.text };
   const toNewest = () => list.current?.scrollToOffset({ offset: 0, animated: true });
@@ -117,6 +142,7 @@ export default function Chat() {
     setText('');
     setReplyTo(null);
     chat.sendText(body, quote);
+    magic.play(findMagic(body));
     toNewest();
   };
 
@@ -181,6 +207,16 @@ export default function Chat() {
     chat.react(m, reaction).catch((err) => toast(errorMessage(err), true));
   };
 
+  const save = async (m: ChatMessage) => {
+    setSelection(null);
+    try {
+      await chat.save(m, !m.saved);
+      toast(m.saved ? 'Not saved anymore' : 'Saved');
+    } catch (err) {
+      toast(errorMessage(err), true);
+    }
+  };
+
   const startEditing = (m: ChatMessage) => {
     setSelection(null);
     setReplyTo(null);
@@ -212,7 +248,7 @@ export default function Chat() {
     }
   };
 
-  /** Twice: a heart. Once: opens a photo, after waiting a moment for a second tap. */
+  /** Twice: a heart. Once, after waiting a moment for a second tap: opens a photo, or plays the message's effect again. */
   const onPress = (m: ChatMessage) => {
     if (m.state === 'failed') return chat.retry(m);
     if (m.state) return;
@@ -222,11 +258,16 @@ export default function Chat() {
       clearTimeout(before.open);
       return react(m, m.reactions.mine === 'heart' ? null : 'heart');
     }
+    const effect = findMagic(m.text);
     const open = m.photo
       ? setTimeout(() => router.push({ pathname: '/photo', params: { path: `/messages/${m.id}`, key: `message-${m.id}` } }), DOUBLE_TAP_MS)
-      : undefined;
+      : effect
+        ? setTimeout(() => magic.play(effect), DOUBLE_TAP_MS)
+        : undefined;
     lastTap.current = { id: m.id, at: Date.now(), open };
   };
+
+  const night = magic.dark;
 
   // Above the message; under it if there's no room, and always inside the list's area.
   const barTop = selection
@@ -241,9 +282,11 @@ export default function Chat() {
 
   return (
     <View style={s.screen}>
-      <ChatLiquid here={focused} both={chat.partnerHere} />
+      <ChatLiquid here={focused} both={chat.partnerHere} splash={magic.splash} show={magic.show} />
+      <ChatMagic show={magic.show} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <View style={[s.header, { paddingTop: insets.top + space(3) }]}>
+        {/* The line would show through the liquid's colors, so it's gone during an effect. */}
+        <Animated.View style={[s.header, { paddingTop: insets.top + space(3) }, !!magic.show && { borderBottomColor: CLEAR }]}>
           {selected ? (
             <Animated.View key="actions" entering={FadeIn.duration(140)} style={s.headerRow}>
               <IconButton icon="close" label="Cancel" size={40} onPress={() => setSelection(null)} />
@@ -258,6 +301,12 @@ export default function Chat() {
                   startReply(selected);
                 }}
               />
+              <IconButton
+                icon={selected.saved ? 'bookmark' : 'bookmark-outline'}
+                label={selected.saved ? 'Take out of saved messages' : 'Save message'}
+                size={40}
+                onPress={() => void save(selected)}
+              />
               {selected.photo ? (
                 <IconButton icon="images-outline" label="Pin to our board" size={40} onPress={() => pin(selected)} />
               ) : null}
@@ -271,22 +320,27 @@ export default function Chat() {
           ) : (
             <View style={s.headerRow}>
               <View style={{ flex: 1 }}>
-                <Text style={s.title} numberOfLines={1}>
+                <Animated.Text style={[s.title, s.fading, night && { color: colors.white }]} numberOfLines={1}>
                   {name}
-                </Text>
+                </Animated.Text>
               </View>
               {partnerStatus ? (
                 <Animated.View key={partnerStatus.id} entering={FadeIn} style={s.status}>
                   <Image source={STATUS_ICONS[partnerStatus.id]} style={{ width: 30, height: 30 }} />
                   <View>
-                    <Text style={s.statusText}>{statusLabel(partnerStatus.id)}</Text>
-                    <Text style={s.statusAgo}>{formatAgo(partnerStatus.at)}</Text>
+                    <Animated.Text style={[s.statusText, s.fading, night && { color: colors.white }]}>
+                      {statusLabel(partnerStatus.id)}
+                    </Animated.Text>
+                    <Animated.Text style={[s.statusAgo, s.fading, night && { color: colors.blush }]}>
+                      {formatAgo(partnerStatus.at)}
+                    </Animated.Text>
                   </View>
                 </Animated.View>
               ) : null}
+              <IconButton icon="bookmarks-outline" label="Saved messages" size={40} onPress={() => router.push('/saved')} />
             </View>
           )}
-        </View>
+        </Animated.View>
 
         <View
           ref={area}
@@ -321,6 +375,8 @@ export default function Chat() {
               contentContainerStyle={s.list}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="interactive"
+              onScroll={(e) => setScrolledUp(e.nativeEvent.contentOffset.y > 300)}
+              scrollEventThrottle={100}
               onEndReached={() => void chat.loadMore()}
               onEndReachedThreshold={0.5}
               ListFooterComponent={chat.hasMore ? <ActivityIndicator color={colors.rose} style={{ margin: 16 }} /> : undefined}
@@ -350,6 +406,20 @@ export default function Chat() {
               }}
             />
           )}
+
+          {scrolledUp && !selected ? (
+            <Animated.View entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(140)} style={s.down}>
+              <Pressable
+                onPress={toNewest}
+                accessibilityRole="button"
+                accessibilityLabel="Newest messages"
+                hitSlop={8}
+                style={({ pressed }) => [s.downButton, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                <Icon name="chevron-down" size={22} color={colors.rose} />
+              </Pressable>
+            </Animated.View>
+          ) : null}
 
           {selected ? (
             <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelection(null)} accessibilityLabel="Cancel">
@@ -523,7 +593,9 @@ const Bubble = memo(function Bubble({
               {/* The time sits next to a short text, and on its own line when there's no room. */}
               <View style={m.photo ? s.photoMeta : s.textRow}>
                 {m.photo ? null : <Text style={[s.text, tallText(m.text ?? '', 16)]}>{m.text}</Text>}
-                <Meta message={m} mark={mark} />
+                <View style={m.photo ? null : s.beside}>
+                  <Meta message={m} mark={mark} />
+                </View>
               </View>
             </Pressable>
             <ReactionPill theirs={m.reactions.theirs} mine={m.reactions.mine} />
@@ -547,6 +619,7 @@ function Meta({ message: m, mark }: { message: ChatMessage; mark: Mark }) {
   const seen = m.photo ? colors.roseSoft : colors.roseDark;
   return (
     <View style={s.meta}>
+      {m.saved ? <Icon name="bookmark" size={11} color={color} /> : null}
       <Text style={[s.time, { color }]}>{(m.edited ? 'Edited ' : '') + formatTime(m.createdAt)}</Text>
       {!m.fromMe ? null : m.state ? (
         <Icon name={m.state === 'failed' ? 'alert-circle-outline' : 'time-outline'} size={14} color={color} />
@@ -562,6 +635,9 @@ function Meta({ message: m, mark }: { message: ChatMessage; mark: Mark }) {
 const R = 20;
 const r = 7;
 
+/** The header line's own color, see-through: fading from plain `transparent` passes through gray. */
+const CLEAR = `${colors.line}00`;
+
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   header: {
@@ -569,11 +645,24 @@ const s = StyleSheet.create({
     paddingBottom: space(2.5),
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
+    transitionProperty: 'borderBottomColor',
+    transitionDuration: 350,
   },
   // The same height with the name and with the buttons, so nothing jumps.
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: space(2.5), height: 42 },
+  down: { position: 'absolute', right: space(4), bottom: space(3) },
+  downButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.white,
+    ...shadow.card,
+  },
   barSpot: { position: 'absolute' },
   title: { fontSize: 26, fontWeight: '800', color: colors.ink },
+  fading: { transitionProperty: 'color', transitionDuration: 350 },
   status: { flexDirection: 'row', alignItems: 'center', gap: space(1.5) },
   statusText: { fontSize: 13, fontWeight: '700', color: colors.ink },
   statusAgo: { fontSize: 11, color: colors.muted },
@@ -595,7 +684,10 @@ const s = StyleSheet.create({
   mine: { backgroundColor: colors.mine },
   theirs: { backgroundColor: colors.white },
   photoBubble: { paddingHorizontal: 0, paddingVertical: 0 },
-  textRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'flex-end', columnGap: 10 },
+  textRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'flex-end', columnGap: 7 },
+  // A percentage is a bit more while the bubble is being measured than in the finished one. Without that
+  // room a rounding error could push the time to a second line the bubble has no height for.
+  beside: { marginLeft: '2%' },
   // Never squeezed to fit the time beside it: the height was measured for this width.
   text: { flexGrow: 1, flexShrink: 0, maxWidth: '100%', fontSize: 16, lineHeight: 22, color: colors.ink },
   photoMeta: {

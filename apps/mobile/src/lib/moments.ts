@@ -22,7 +22,7 @@ const subscribe = (l: () => void) => {
 };
 export const useMoments = () => useSyncExternalStore(subscribe, () => moments);
 
-const same = (a: Moment, b: Moment) => a.title === b.title && a.date === b.date && a.x === b.x && a.y === b.y && a.photo?.version === b.photo?.version;
+const same = (a: Moment, b: Moment) => a.title === b.title && a.date === b.date && a.color === b.color && a.x === b.x && a.y === b.y && a.photo?.version === b.photo?.version;
 
 /** A card's photo for expo-image. The version is part of the name, so a replaced photo is never shown from the cache. */
 export function momentImage(m: Moment, kind: 'image' | 'thumb', headers: Record<string, string>) {

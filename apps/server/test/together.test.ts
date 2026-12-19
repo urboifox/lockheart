@@ -210,3 +210,39 @@ it('deleting an account removes what it added, including photo files, and keeps 
     UNION ALL SELECT body FROM messages WHERE sender_user_id = ${b.user.id}`;
   expect(left.map((r) => r.what).sort()).toEqual(['Theirs', 'theirs']);
 });
+
+describe('saved messages and card colors', () => {
+  it('keeps a message only in your own list, in the order you saved them', async () => {
+    const { a, b } = await t.couple();
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    for (const id of ids) await t.req('POST', '/messages', { token: a.token, json: { id, text: `m ${id}` } });
+    const save = (id: string, saved: boolean, token = b.token) => t.req('PUT', `/messages/${id}/saved`, { token, json: { saved } });
+    for (const i of [1, 0, 2, 0]) expect((await save(ids[i]!, true)).data.saved).toBe(true);
+    const list = async (q = '', token = b.token) => (await t.req('GET', `/messages/saved${q}`, { token })).data;
+    expect((await list()).items.map((m: { id: string }) => m.id)).toEqual([ids[2], ids[0], ids[1]]);
+    const first = await list('?limit=2');
+    expect(first.nextCursor).toBe(ids[0]);
+    expect((await list(`?limit=2&before=${first.nextCursor}`)).items.map((m: { id: string }) => m.id)).toEqual([ids[1]]);
+    expect((await list('', a.token)).items).toEqual([]);
+    const chat = (await t.req('GET', '/messages', { token: a.token })).data.items;
+    expect(chat.every((m: { saved: boolean }) => !m.saved)).toBe(true);
+
+    await save(ids[2]!, false);
+    await t.req('DELETE', `/messages/${ids[0]}`, { token: a.token });
+    expect((await list()).items.map((m: { id: string }) => m.id)).toEqual([ids[1]]);
+    const other = await t.couple();
+    expect((await save(ids[1]!, true, other.a.token)).status).toBe(404);
+  });
+
+  it('remembers the color of a card', async () => {
+    const { a } = await t.couple();
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ title: 'Us', date: '2026-01-02', color: '#E1ECFB' })) form.append(k, v);
+    const { data: card, status } = await t.req('POST', '/moments', { token: a.token, body: form });
+    expect([status, card.color]).toEqual([201, '#E1ECFB']);
+    const put = (json: unknown) => t.req('PUT', `/moments/${card.id}`, { token: a.token, json });
+    expect((await put({ title: 'We' })).data.color).toBe('#E1ECFB');
+    expect((await put({ color: '#111111' })).data.color).toBe('#111111');
+    expect((await put({ color: 'red' })).status).toBe(400);
+  });
+});

@@ -5,6 +5,7 @@ import type {
   DailyQuestion,
   Drawing,
   DrawingsPage,
+  Jar,
   LatestTap,
   Live,
   Me,
@@ -12,9 +13,11 @@ import type {
   MessagesPage,
   Moment,
   MomentUpdate,
+  OpenedJar,
   PairCreateResponse,
   PastQuestionsPage,
   Reaction,
+  SavedMessagesPage,
   Status,
   StatusId,
   Todo,
@@ -110,6 +113,7 @@ export function errorMessage(err: unknown): string {
     not_found: 'That’s not there anymore.',
     wrong_time: 'Pick a time that’s still ahead.',
     wrong_date: 'Your phone’s date looks wrong.',
+    jar_not_full: 'It isn’t full yet.',
     already_open: 'You’ve both answered, so it can’t change anymore.',
   };
   return map[err.code] ?? `Something went wrong (${err.code}).`;
@@ -173,7 +177,7 @@ export const api = {
   deleteTodo: (id: string) => request(`/todos/${id}`, { method: 'DELETE' }),
 
   moments: () => request<{ items: Moment[] }>('/moments'),
-  async addMoment(input: { title: string; date: string; photoUri: string | null }): Promise<Moment> {
+  async addMoment(input: { title: string; date: string; color: string; photoUri: string | null }): Promise<Moment> {
     const { photoUri, ...fields } = input;
     if (photoUri) return upload<Moment>('/moments', new File(photoUri), 'image/jpeg', fields);
     return request<Moment>('/moments', { method: 'POST', form: fields });
@@ -190,11 +194,17 @@ export const api = {
   sendPhoto: (id: string, uri: string, replyTo?: string) =>
     upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id, ...(replyTo ? { replyTo } : {}) }),
   react: (id: string, reaction: Reaction | null) => request<Message>(`/messages/${id}/reaction`, { method: 'PUT', json: { reaction } }),
+  saveMessage: (id: string, saved: boolean) => request<Message>(`/messages/${id}/saved`, { method: 'PUT', json: { saved } }),
+  savedMessages: (before?: string) => request<SavedMessagesPage>(`/messages/saved${before ? `?before=${before}` : ''}`),
   messagesArrived: () => request('/messages/arrived', { method: 'PUT' }),
   leaveChat: () => request('/messages/away', { method: 'PUT' }),
   readMessages: () => request('/messages/read', { method: 'PUT' }),
   editMessage: (id: string, text: string) => request<Message>(`/messages/${id}`, { method: 'PUT', json: { text } }),
   deleteMessage: (id: string) => request(`/messages/${id}`, { method: 'DELETE' }),
+
+  jar: () => request<Jar>('/jar'),
+  openJar: () => request<OpenedJar>('/jar/open', { method: 'POST' }),
+  callForKiss: () => request('/kiss/call', { method: 'POST' }),
 
   question: (day: string) => request<DailyQuestion>(`/question?day=${day}`),
   answerQuestion: (day: string, answer: string) => request<DailyQuestion>('/question', { method: 'PUT', json: { day, answer } }),

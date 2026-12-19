@@ -13,14 +13,15 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { HAND } from '../../components/BoardCard';
+import { cardColor, HAND, isDark } from '../../components/BoardCard';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { Button, IconButton } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
+import { BACKGROUNDS } from '../../lib/drawing';
 import { showOnBoard } from '../../lib/live';
 import { momentImage, putMoment, useMoments } from '../../lib/moments';
 import { pickPhoto } from '../../lib/photo';
@@ -43,6 +44,7 @@ export default function EditMoment() {
 
   const [title, setTitle] = useState(existing?.title ?? params.title?.slice(0, MOMENT_TITLE_MAX) ?? '');
   const [date, setDate] = useState(existing?.date ?? params.date ?? toIsoDate(new Date()));
+  const [color, setColor] = useState(existing ? cardColor(existing) : BACKGROUNDS[1]!);
   const [photo, setPhoto] = useState<ReadyPhoto | null>(null);
   /** Editing: the photo it had was taken off. */
   const [removed, setRemoved] = useState(false);
@@ -99,8 +101,8 @@ export default function EditMoment() {
       if (existing && photo) await api.setMomentPhoto(existing.id, photo.uri);
       else if (existing?.photo && removed) await api.removeMomentPhoto(existing.id);
       const saved = existing
-        ? await api.updateMoment(existing.id, { title: name, date })
-        : await api.addMoment({ title: name, date, photoUri: photo?.uri ?? null });
+        ? await api.updateMoment(existing.id, { title: name, date, color })
+        : await api.addMoment({ title: name, date, color, photoUri: photo?.uri ?? null });
       putMoment(saved);
       if (existing) return router.back();
       showOnBoard(saved.id);
@@ -111,7 +113,8 @@ export default function EditMoment() {
     }
   };
 
-  const photoArea = [s.photo, { width: side, height: side }];
+  const photoArea = [s.photo, { width: side, height: side }, !hasPhoto && { backgroundColor: color }];
+  const dark = isDark(color);
   return (
     <KeyboardAvoidingView style={s.screen} behavior="padding">
       <Stack.Screen options={{ headerShown: false }} />
@@ -144,9 +147,9 @@ export default function EditMoment() {
                 />
               ) : (
                 <>
-                  <Icon name="camera-outline" size={44} color={colors.rose} />
-                  <Text style={s.photoText}>Add a photo</Text>
-                  <Text style={s.photoSub}>or leave it empty to show the date</Text>
+                  <Icon name="camera-outline" size={44} color={dark ? colors.roseSoft : colors.rose} />
+                  <Text style={[s.photoText, dark && { color: colors.white }]}>Add a photo</Text>
+                  <Text style={[s.photoSub, dark && { color: colors.roseSoft }]}>or leave it empty to show the date</Text>
                 </>
               )}
               {hasPhoto && !preparing ? (
@@ -172,6 +175,22 @@ export default function EditMoment() {
             </Animated.View>
           </View>
         </Animated.View>
+
+        {!hasPhoto && !preparing ? (
+          <Animated.View entering={FadeIn.duration(180)} style={s.palette}>
+            {BACKGROUNDS.map((c) => (
+              <Pressable
+                key={c}
+                onPress={() => setColor(c)}
+                hitSlop={4}
+                accessibilityLabel={`Card color ${c}`}
+                style={[s.swatchRing, color === c && { borderColor: c === '#FFFFFF' || c === '#FFE4EA' ? colors.roseSoft : c }]}
+              >
+                <View style={[s.swatch, { backgroundColor: c }]} />
+              </Pressable>
+            ))}
+          </Animated.View>
+        ) : null}
 
         <Pressable onPress={() => void chooseDate()} style={({ pressed }) => [s.date, { transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
           <Icon name="calendar" size={20} color={colors.rose} />
@@ -232,6 +251,9 @@ const s = StyleSheet.create({
   changeText: { fontSize: 13, fontWeight: '800', color: colors.roseDark },
   titleInput: { fontFamily: HAND, fontSize: 27, color: colors.ink, textAlign: 'center', paddingVertical: space(2.5), marginTop: space(1) },
   pin: { position: 'absolute', top: -14, alignSelf: 'center' },
+  palette: { flexDirection: 'row', alignSelf: 'stretch', justifyContent: 'space-between', marginTop: space(7), marginBottom: -space(2) },
+  swatchRing: { width: 38, height: 38, borderRadius: 12, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  swatch: { width: 28, height: 28, borderRadius: 8, borderWidth: 1, borderColor: '#0001' },
   date: {
     flexDirection: 'row',
     alignItems: 'center',

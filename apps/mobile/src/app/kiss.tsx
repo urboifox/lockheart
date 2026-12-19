@@ -1,0 +1,173 @@
+import type { Finger } from '@lockheart/shared';
+import { router } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, Vibration, View, type GestureResponderEvent } from 'react-native';
+import Animated, { FadeIn, FadeOut, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChatLiquid } from '../components/ChatLiquid';
+import { GlitterPrint, Sparkles, useSparkles } from '../components/GlitterPrint';
+import { HeartBurst } from '../components/HeartBurst';
+import { Button, IconButton } from '../components/ui';
+import { api, errorMessage } from '../lib/api';
+import { colors, space } from '../lib/theme';
+import { toast } from '../lib/toast';
+import { useCouple } from '../lib/use-couple';
+import { useTouch } from '../lib/use-touch';
+
+/** You both hold a finger on the screen and see each other's. When they meet, it's a kiss. */
+export default function ThumbKiss() {
+  const insets = useSafeAreaInsets();
+  const { couple } = useCouple();
+  const name = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : 'your love';
+  const [size, setSize] = useState({ width: 1, height: 1 });
+  const [mine, setMine] = useState<Finger | null>(null);
+  const [theirs, setTheirs] = useState<Finger | null>(null);
+  const [burst, setBurst] = useState<{ key: number; x: number; y: number } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const me = usePrint();
+  const them = usePrint();
+  const sparkles = useSparkles(me, them);
+
+  const kissedAt = useRef(0);
+  /** A short buzz, but never over the one of a kiss. */
+  const feel = (ms: number) => {
+    if (Date.now() - kissedAt.current > 900) Vibration.vibrate(ms);
+  };
+
+  const { state, partnerHere, move } = useTouch({
+    touch: (at) => {
+      setTheirs(at);
+      if (at && !theirs) feel(18);
+      if (at) them.to(at.x * size.width, at.y * size.height, !theirs);
+      them.show(!!at);
+    },
+    kiss: () => {
+      const at = mine ?? theirs;
+      if (!at) return;
+      // A heartbeat: two beats, the second one stronger.
+      kissedAt.current = Date.now();
+      Vibration.vibrate([0, 45, 90, 110]);
+      // Between the two fingers.
+      const other = theirs ?? at;
+      setBurst((b) => ({ key: (b?.key ?? 0) + 1, x: ((at.x + other.x) / 2) * size.width, y: ((at.y + other.y) / 2) * size.height }));
+    },
+  });
+
+  // The closer your fingers get, the faster it beats.
+  const apart = mine && theirs ? Math.hypot((mine.x - theirs.x) * size.width, (mine.y - theirs.y) * size.height) : Infinity;
+  const beat = apart < 130 ? 260 : apart < 220 ? 430 : apart < 330 ? 700 : 0;
+  useEffect(() => {
+    if (!beat) return;
+    const timer = setInterval(() => feel(beat < 300 ? 26 : 18), beat);
+    return () => clearInterval(timer);
+  }, [beat]);
+
+  const onMove = (e: GestureResponderEvent) => {
+    const { pageX, pageY } = e.nativeEvent;
+    const at = { x: Math.max(0, Math.min(1, pageX / size.width)), y: Math.max(0, Math.min(1, pageY / size.height)) };
+    if (!mine) feel(14);
+    me.to(pageX, pageY, true);
+    me.show(true);
+    setMine(at);
+    move(at);
+  };
+  const onLift = () => {
+    me.show(false);
+    setMine(null);
+    move(null);
+  };
+
+  const ask = async () => {
+    setAsking(true);
+    try {
+      await api.callForKiss();
+      toast(`${name} got a notification`);
+    } catch (err) {
+      toast(errorMessage(err), true);
+    } finally {
+      setAsking(false);
+    }
+  };
+
+  const hint =
+    state === 'elsewhere'
+      ? 'It’s open on another phone of yours'
+      : state === 'connecting'
+        ? 'Connecting…'
+        : !partnerHere
+          ? `Waiting for ${name}`
+          : !mine
+            ? theirs
+              ? `${name} is here. Touch their finger`
+              : 'Hold your finger on the screen'
+            : theirs
+              ? 'Bring your fingers together'
+              : `Waiting for ${name}’s finger`;
+
+  return (
+    <View
+      style={s.screen}
+      onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
+      onStartShouldSetResponder={() => true}
+      onResponderTerminationRequest={() => false}
+      onResponderGrant={onMove}
+      onResponderMove={onMove}
+      onResponderRelease={onLift}
+      onResponderTerminate={onLift}
+    >
+      <ChatLiquid here both={partnerHere} splash={burst?.key} />
+      <GlitterPrint at={them} clock={sparkles} ink="#FFE9EE" tip={colors.white} glow="#F2708D" />
+      <GlitterPrint at={me} clock={sparkles} ink="#EE5F80" tip="#F78FA7" glow={colors.white} />
+      <Sparkles bits={sparkles.bits} />
+      {burst ? <HeartBurst key={burst.key} x={burst.x} y={burst.y} /> : null}
+
+      <View style={[s.top, { paddingTop: insets.top + space(3) }]} pointerEvents="box-none">
+        <IconButton icon="close" label="Close" onPress={() => router.back()} />
+        <Text style={s.title}>Thumb kiss</Text>
+        <View style={{ width: 44 }} />
+      </View>
+      <View style={[s.bottom, { paddingBottom: insets.bottom + space(8) }]} pointerEvents="box-none">
+        <Animated.Text key={hint} entering={FadeIn.duration(200)} exiting={FadeOut.duration(120)} style={s.hint}>
+          {hint}
+        </Animated.Text>
+        {state === 'open' && !partnerHere ? (
+          <Button title={`Ask ${name} to come`} icon="notifications" onPress={() => void ask()} loading={asking} />
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function usePrint() {
+  const x = useSharedValue(0);
+  const y = useSharedValue(0);
+  const on = useSharedValue(0);
+  return {
+    x,
+    y,
+    on,
+    /** `jump`: straight there, else smoothly, to hide the gaps between updates. */
+    to(nx: number, ny: number, jump: boolean) {
+      x.set(jump ? nx : withTiming(nx, { duration: 70 }));
+      y.set(jump ? ny : withTiming(ny, { duration: 70 }));
+    },
+    show: (yes: boolean) => on.set(yes ? withSpring(1, { damping: 13, stiffness: 190 }) : withTiming(0, { duration: 220 })),
+  };
+}
+
+const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.cream, overflow: 'hidden' },
+  top: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space(5),
+  },
+  title: { fontSize: 20, fontWeight: '800', color: colors.ink },
+  bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, alignItems: 'center', gap: space(4), paddingHorizontal: space(8) },
+  hint: { fontSize: 17, fontWeight: '700', color: colors.ink, textAlign: 'center' },
+});

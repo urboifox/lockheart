@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DayNote, HAND } from '../../components/BoardCard';
+import { cardColor, DayNote, HAND } from '../../components/BoardCard';
 import { Icon } from '../../components/Icon';
 import { Button, IconButton, Muted } from '../../components/ui';
 import { Whiteboard } from '../../components/Whiteboard';
@@ -109,7 +109,7 @@ export default function Board() {
                   />
                 ) : (
                   <View style={s.rowPhoto}>
-                    <DayNote date={m.date} tint={colors.blush} size={60} />
+                    <DayNote date={m.date} tint={cardColor(m)} size={60} />
                   </View>
                 )}
                 <View style={{ flex: 1 }}>

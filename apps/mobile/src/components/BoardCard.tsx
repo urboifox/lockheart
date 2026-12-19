@@ -13,7 +13,13 @@ import { Icon } from './Icon';
 export type Drag = { id: SharedValue<string>; x: SharedValue<number>; y: SharedValue<number> };
 
 const TINTS = ['#FFE4EA', '#FFF1D6', '#E6F3EA', '#E6EEFB', '#F0E8FA'];
-const tintFor = (id: string) => TINTS[parseInt(id.slice(0, 4), 16) % TINTS.length]!;
+/** The background of a card without a photo: the one you picked, or one of its own. */
+export const cardColor = (m: Pick<Moment, 'id' | 'color'>) => m.color ?? TINTS[parseInt(m.id.slice(0, 4), 16) % TINTS.length]!;
+/** Whether light text is needed on this color. */
+export const isDark = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 120;
+};
 
 type Props = { moment: Moment; headers: Record<string, string>; drag: Drag; isNew: boolean };
 
@@ -60,12 +66,15 @@ export const BoardCard = memo(function BoardCard({ moment: m, headers, drag, isN
             transition={180}
           />
         ) : (
-          <DayNote date={m.date} tint={tintFor(m.id)} />
+          <DayNote date={m.date} tint={cardColor(m)} />
         )}
-        <Text style={[s.title, tallText(m.title, 18)]} numberOfLines={1}>
-          {m.title}
-        </Text>
-        <Text style={s.date}>{formatDate(m.date)}</Text>
+        <View style={[s.caption, !m.photo && s.middle]}>
+          <Text style={[s.title, tallText(m.title, 18)]} numberOfLines={1}>
+            {m.title}
+          </Text>
+          {/* Without a photo the day is already written big. */}
+          {m.photo ? <Text style={s.date}>{formatDate(m.date)}</Text> : null}
+        </View>
         <View style={s.pin}>
           <Icon name="heart" size={20} color={colors.rose} />
         </View>
@@ -79,8 +88,8 @@ export function DayNote({ date, tint, size = PHOTO }: { date: string; tint: stri
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
   return (
     <View style={[s.note, { width: size, height: size, backgroundColor: tint }]}>
-      <Text style={[s.noteDay, { fontSize: size * 0.4, lineHeight: size * 0.46 }]}>{d}</Text>
-      <Text style={[s.noteMonth, { fontSize: size * 0.11 }]}>{new Date(y, m - 1, d).toLocaleDateString([], { month: 'long' })}</Text>
+      <Text style={[s.noteDay, isDark(tint) && { color: colors.white }, { fontSize: size * 0.4, lineHeight: size * 0.46 }]}>{d}</Text>
+      <Text style={[s.noteMonth, isDark(tint) && { color: colors.roseSoft }, { fontSize: size * 0.11 }]}>{new Date(y, m - 1, d).toLocaleDateString([], { month: 'long' })}</Text>
     </View>
   );
 }
@@ -111,7 +120,10 @@ const s = StyleSheet.create({
   note: { borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
   noteDay: { fontFamily: HAND, color: colors.ink, includeFontPadding: false },
   noteMonth: { fontWeight: '700', color: colors.muted },
-  title: { fontFamily: HAND, fontSize: 18, lineHeight: 25, color: colors.ink, textAlign: 'center', marginTop: 4 },
+  caption: { marginTop: 4 },
+  // The whole white part under the color, down to the card's edge.
+  middle: { flex: 1, marginTop: 0, marginBottom: -EDGE, justifyContent: 'center' },
+  title: { fontFamily: HAND, fontSize: 18, lineHeight: 25, color: colors.ink, textAlign: 'center' },
   date: { fontSize: 10.5, fontWeight: '600', color: colors.muted, textAlign: 'center' },
   pin: { position: 'absolute', top: -9, alignSelf: 'center' },
 });

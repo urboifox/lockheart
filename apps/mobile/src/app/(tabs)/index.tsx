@@ -1,4 +1,4 @@
-import type { DailyQuestion, Drawing, Status, StatusId, Todo } from '@lockheart/shared';
+import { JAR_SIZE, type DailyQuestion, type Drawing, type Jar, type Status, type StatusId, type Todo } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -30,6 +30,7 @@ export default function Home() {
   const [recent, setRecent] = useState<Drawing[] | null>(null);
   const [todos, setTodos] = useState<Todo[] | null>(null);
   const [question, setQuestion] = useState<DailyQuestion | null>(null);
+  const [jar, setJar] = useState<Jar | null>(null);
   // Your status right after you change it, until the next visit brings the saved one.
   const [picked, setPicked] = useState<{ status: Status | null } | null>(null);
 
@@ -42,6 +43,10 @@ export default function Home() {
       api
         .question(toIsoDate(new Date()))
         .then(setQuestion)
+        .catch(() => {});
+      api
+        .jar()
+        .then(setJar)
         .catch(() => {});
       api
         .todos()
@@ -125,6 +130,17 @@ export default function Home() {
 
       <Animated.View entering={FadeInDown.delay(260).duration(450)}>
         <Button title="Draw something" icon="brush" onPress={() => router.push('/draw')} big />
+      </Animated.View>
+
+      <Animated.View entering={FadeInDown.delay(300).duration(450)} style={s.pair}>
+        <Small icon="finger-print" title="Thumb kiss" sub="Touch from afar" onPress={() => router.push('/kiss')} />
+        <Small
+          icon="heart-half"
+          title="Love jar"
+          sub={!jar ? ' ' : jar.hearts >= JAR_SIZE ? 'Full! Open it' : `${jar.hearts} of ${JAR_SIZE} hearts`}
+          strong={!!jar && jar.hearts >= JAR_SIZE}
+          onPress={() => router.push('/jar')}
+        />
       </Animated.View>
 
       {question ? (
@@ -232,6 +248,25 @@ function countdownSmall(days: number | null, label: string | null): string {
   return label ? `since ${label}` : 'days since';
 }
 
+function Small({ icon, title, sub, strong, onPress }: { icon: IconName; title: string; sub: string; strong?: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [s.small, { transform: [{ scale: pressed ? 0.97 : 1 }] }]}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+    >
+      <View style={s.drawingsIcon}>
+        <Icon name={icon} size={20} color={colors.rose} />
+      </View>
+      <Text style={[s.drawingsTitle, { marginTop: space(2.5) }]}>{title}</Text>
+      <Text style={[s.drawingsSub, strong && s.waiting]} numberOfLines={1}>
+        {sub}
+      </Text>
+    </Pressable>
+  );
+}
+
 function Stat({ i, icon, big, small, onPress }: { i: number; icon: IconName; big: string; small: string; onPress?: () => void }) {
   return (
     <Animated.View entering={FadeInDown.delay(60 + i * 60).duration(400)} style={{ flex: 1 }}>
@@ -257,6 +292,8 @@ const s = StyleSheet.create({
   statBig: { fontSize: 22, fontWeight: '800', color: colors.ink, marginTop: space(1.5) },
   statSmall: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 2, lineHeight: 16 },
   drawings: { marginTop: space(3), backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },
+  pair: { flexDirection: 'row', gap: space(3), marginTop: space(3) },
+  small: { flex: 1, backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },
   drawingsHead: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
   drawingsIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   drawingsTitle: { fontSize: 17, fontWeight: '800', color: colors.ink },

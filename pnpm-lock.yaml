@@ -323,6 +323,9 @@ importers:
       sharp:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@25.9.13)
+      ws:
+        specifier: ^8.23.3
+        version: 8.23.3
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -330,6 +333,9 @@ importers:
       '@types/node':
         specifier: ^25.0.0
         version: 25.9.13
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
       tsup:
         specifier: ^9.0.0
         version: 9.0.0(postcss@8.5.35)(tsx@4.23.16)(typescript@6.0.3)
@@ -2050,6 +2056,9 @@ packages:
 
   '@types/ws@7.4.7':
     resolution: {integrity: sha512-JQbbmxZTZehdc2iszGKs5oC3NFnjeay7mtAWrdt7qNtAVK0g19muApzAy4bm9byz79xa2ZnO/BOBC2R8RC5Lww==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@types/yargs-parser@21.0.3':
     resolution: {integrity: sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ==}
@@ -6769,6 +6778,10 @@ snapshots:
   '@types/ws@7.4.7':
     dependencies:
       '@types/node': 26.6.12
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 25.9.13
 
   '@types/yargs-parser@21.0.3': {}
 

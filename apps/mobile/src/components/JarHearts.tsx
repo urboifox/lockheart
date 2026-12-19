@@ -1,0 +1,159 @@
+import { Canvas, createPicture, Picture, Skia, PaintStyle, StrokeCap, StrokeJoin } from '@shopify/react-native-skia';
+import { useEffect, useMemo } from 'react';
+import { SensorType, useAnimatedSensor, useDerivedValue, useFrameCallback, useSharedValue } from 'react-native-reanimated';
+import { HEART, rand, stamp } from '../lib/hearts';
+
+const PINKS = ['#E8456B', '#F27A95', '#F7A9BA', '#C7304F', '#FF8FA8', '#FFC2CE'];
+export const JAR = { width: 280, height: 370 };
+const R = 14.5;
+/** Inside of the glass. The floor has round corners. */
+const BOX = { left: 18, right: 262, top: 62, bottom: 356, corner: 46 };
+
+const glass = Skia.Path.MakeFromSVGString(
+  'M62 44C62 58 14 66 14 104V312C14 342 32 360 62 360H218C248 360 266 342 266 312V104C266 66 218 58 218 44Z',
+)!;
+
+/** A glass jar of hearts that roll when you tilt the phone. `open`: the lid flies off and they jump out. */
+export function JarHearts({ count, open }: { count: number; open: boolean }) {
+  const gravity = useAnimatedSensor(SensorType.GRAVITY, { interval: 32 });
+  // x, y and the place a moment before (its speed), four numbers per heart.
+  const start = useMemo(() => {
+    const a: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const x = BOX.left + 40 + (BOX.right - BOX.left - 80) * rand(i + 1);
+      // Already near where they'll lie, so they only settle a little instead of raining for seconds.
+      const y = BOX.bottom - 20 - (i / 9) * 25 - 30 * rand(i + 5);
+      a.push(x, y, x, y);
+    }
+    return a;
+  }, [count]);
+  const body = useSharedValue<number[]>(start);
+  const popped = useSharedValue(0);
+
+  const loop = useFrameCallback((frame) => {
+    'worklet';
+    const dt = Math.min(frame.timeSincePreviousFrame ?? 16, 32) / 16;
+    if (open) popped.set(popped.get() + dt / 60);
+    const a = body.get().slice();
+    const n = a.length / 4;
+    const g = gravity.sensor.get();
+    // Lying flat there's hardly any pull to a side; keep a little downwards so they never float.
+    const gx = -g.x * 0.045 * dt * dt;
+    const gy = (g.x === 0 && g.y === 0 ? 9.8 : Math.abs(g.y) < 1.5 && Math.abs(g.x) < 1.5 ? 1.5 : g.y) * 0.045 * dt * dt;
+    for (let i = 0; i < n; i++) {
+      const j = i * 4;
+      const x = a[j]!;
+      const y = a[j + 1]!;
+      a[j] = x + (x - a[j + 2]!) * 0.965 + gx;
+      a[j + 1] = y + (y - a[j + 3]!) * 0.965 + gy;
+      a[j + 2] = x;
+      a[j + 3] = y;
+    }
+    if (!open) {
+      // Only neighbours from top to bottom are compared, so 100 hearts stay light.
+      const order: number[] = [];
+      for (let i = 0; i < n; i++) order.push(i);
+      order.sort((p, q) => a[p * 4 + 1]! - a[q * 4 + 1]!);
+      for (let round = 0; round < 3; round++) {
+        for (let p = 0; p < n; p++) {
+          const i = order[p]! * 4;
+          for (let q = p + 1; q < n; q++) {
+            const k = order[q]! * 4;
+            const dy = a[k + 1]! - a[i + 1]!;
+            if (dy > 2 * R + 6) break;
+            const dx = a[k]! - a[i]!;
+            const d2 = dx * dx + dy * dy;
+            if (d2 >= 4 * R * R) continue;
+            const d = Math.sqrt(d2) || 0.01;
+            const push = ((2 * R - d) / d) * 0.5;
+            a[i] = a[i]! - dx * push;
+            a[i + 1] = a[i + 1]! - dy * push;
+            a[k] = a[k]! + dx * push;
+            a[k + 1] = a[k + 1]! + dy * push;
+          }
+        }
+        for (let i = 0; i < n; i++) {
+          const j = i * 4;
+          let x = Math.max(BOX.left + R, Math.min(BOX.right - R, a[j]!));
+          let y = Math.max(BOX.top + R, Math.min(BOX.bottom - R, a[j + 1]!));
+          const cx = x < BOX.left + BOX.corner ? BOX.left + BOX.corner : x > BOX.right - BOX.corner ? BOX.right - BOX.corner : x;
+          const cy = y > BOX.bottom - BOX.corner ? BOX.bottom - BOX.corner : y < BOX.top + BOX.corner ? BOX.top + BOX.corner : y;
+          const d = Math.hypot(x - cx, y - cy);
+          const most = BOX.corner - R;
+          if (cx !== x && cy !== y && d > most) {
+            x = cx + ((x - cx) / d) * most;
+            y = cy + ((y - cy) / d) * most;
+          }
+          a[j] = x;
+          a[j + 1] = y;
+        }
+      }
+    }
+    body.set(a);
+  }, true);
+  useEffect(() => () => loop.setActive(false), [loop]);
+
+  // Everything gets a push up and out when it opens.
+  useEffect(() => {
+    if (!open) return;
+    body.modify((a) => {
+      'worklet';
+      for (let i = 0; i < a.length / 4; i++) {
+        a[i * 4 + 2] = a[i * 4]! - (a[i * 4]! - 140) * 0.05 - (rand(i) - 0.5) * 8;
+        a[i * 4 + 3] = a[i * 4 + 1]! + 17 + 15 * rand(i + 9);
+      }
+      return a;
+    });
+  }, [open, body]);
+
+  const picture = useDerivedValue(() => {
+    const a = body.get();
+    const out = popped.get();
+    return createPicture((canvas) => {
+      'worklet';
+      const paint = Skia.Paint();
+      paint.setAntiAlias(true);
+      paint.setColor(Skia.Color('#FFFFFF'));
+      paint.setAlphaf(0.62);
+      canvas.translate(PAD.x, PAD.y);
+      canvas.drawPath(glass, paint);
+      for (let i = 0; i < a.length / 4; i++) {
+        paint.setColor(Skia.Color(PINKS[i % PINKS.length]!));
+        paint.setAlphaf(Math.max(0, 1 - Math.max(0, out - 0.9) * 1.6));
+        stamp(canvas, HEART, paint, a[i * 4]!, a[i * 4 + 1]!, 2 * R + 2, (rand(i + 2) - 0.5) * 70 + a[i * 4]! * 1.5);
+      }
+      paint.setStyle(PaintStyle.Stroke);
+      paint.setStrokeCap(StrokeCap.Round);
+      paint.setStrokeJoin(StrokeJoin.Round);
+      paint.setStrokeWidth(5);
+      paint.setColor(Skia.Color('#F2B5C3'));
+      canvas.drawPath(glass, paint);
+      paint.setStrokeWidth(8);
+      paint.setColor(Skia.Color('#FFFFFF'));
+      paint.setAlphaf(0.75);
+      canvas.drawLine(34, 120, 34, 210, paint);
+      canvas.drawLine(34, 232, 34, 242, paint);
+      // The lid.
+      paint.setStyle(PaintStyle.Fill);
+      canvas.save();
+      canvas.translate(140 + out * 190, 30 - out * 620 + out * out * 420);
+      canvas.rotate(out * 260, 0, 0);
+      paint.setColor(Skia.Color('#E8456B'));
+      canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(-90, -18, 180, 34), 12, 12), paint);
+      paint.setColor(Skia.Color('#F27A95'));
+      canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(-90, -18, 180, 13), 8, 8), paint);
+      canvas.restore();
+    });
+  });
+
+  return (
+    <Canvas
+      style={{ width: JAR.width + PAD.x * 2, height: JAR.height + PAD.y * 2, marginHorizontal: -PAD.x, marginVertical: -PAD.y }}
+      pointerEvents="none"
+    >
+      <Picture picture={picture} />
+    </Canvas>
+  );
+}
+/** Room around the jar for what flies out of it: the whole screen. */
+const PAD = { x: 150, y: 330 };

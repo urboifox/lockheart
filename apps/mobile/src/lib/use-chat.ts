@@ -132,6 +132,7 @@ export function useChat() {
       state: 'sending',
       edited: false,
       reactions: { mine: null, theirs: null },
+      saved: false,
       ...part,
     };
     if (part.localUri) setLocalUris((prev) => ({ ...prev, [msg.id]: part.localUri! }));
@@ -166,6 +167,12 @@ export function useChat() {
     }
   };
 
+  const save = async (msg: ChatMessage, saved: boolean) => {
+    await api.saveMessage(msg.id, saved);
+    version.current++;
+    setItems((prev) => prev?.map((m) => (m.id === msg.id ? { ...m, saved } : m)) ?? null);
+  };
+
   const edit = async (msg: ChatMessage, text: string) => {
     const saved = await api.editMessage(msg.id, text);
     version.current++;
@@ -194,5 +201,5 @@ export function useChat() {
   ];
   const marks = (m: ChatMessage): Mark =>
     partnerReadAt && partnerReadAt >= m.createdAt ? 'seen' : partnerDeliveredAt && partnerDeliveredAt >= m.createdAt ? 'arrived' : 'sent';
-  return { messages, marks, partnerHere, error, hasMore: !!cursor, loadMore, sendText, sendPhoto, retry, react, edit, remove };
+  return { messages, marks, partnerHere, error, hasMore: !!cursor, loadMore, sendText, sendPhoto, retry, react, save, edit, remove };
 }
