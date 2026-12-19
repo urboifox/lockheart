@@ -49,7 +49,7 @@
     "prebuild": "expo prebuild --platform android --clean",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "update": "EXPO_PUBLIC_API_URL=https://lockheart.urboifox.dev bunx eas-cli@latest update --channel production --environment production"
+    "update": "EXPO_PUBLIC_API_URL=https://lockheart.urboifox.dev bunx eas-cli@latest update --channel production --environment production --platform android"
   },
   "private": true
 }
