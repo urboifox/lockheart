@@ -10,9 +10,9 @@ import { getJson, getString, setString } from './kv';
 
 /** Lockheart's own notification sound (assets/sounds, bundled by the expo-notifications plugin). */
 export const NOTIFICATION_SOUND = 'notification.wav';
-/** v2: with Lockheart's sound. A channel's sound is fixed once created, hence the new id. */
-export const REMINDER_CHANNEL_ID = 'our_dates_v2';
-const OLD_REMINDER_CHANNELS = ['our_dates'];
+/** v3: new, softer sound. A channel's sound is fixed once created, hence the new id. */
+export const REMINDER_CHANNEL_ID = 'our_dates_v3';
+const OLD_REMINDER_CHANNELS = ['our_dates', 'our_dates_v2'];
 const KEY = 'countdownReminders';
 const IDS_KEY = 'countdownReminderIds';
 const HOUR = 9;

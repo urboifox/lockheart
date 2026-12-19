@@ -3,12 +3,12 @@
  *
  * Android vibration patterns are [wait, buzz, wait, buzz, ...] in milliseconds.
  * A notification channel's vibration can never change after it's created, so the channel id
- * carries a version. If you change the timings, bump `version` so a new channel is made.
+ * carries a version. If you change the timings or the sound, bump `version` so a new channel is made.
  */
 export const HEARTBEAT = {
   id: 'heartbeat',
   label: 'Heartbeat',
-  version: 3, // v3: Lockheart's own sound
+  version: 4, // v4: new, softer sound
   // lub-dub ... lub-dub
   vibration: [0, 90, 110, 170, 560, 90, 110, 170],
 } as const;

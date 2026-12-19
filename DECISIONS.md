@@ -138,3 +138,4 @@ Choices made while building Lockheart overnight, roughly in build order. Anythin
     - **Undo and redo** sit next to Send; a new stroke or Clear empties redo.
     - All brushes are stored as SVG paths, so the screen and the PNG export draw them identically.
     - No new packages or permissions, so it can ship over the air once the update-enabled build is installed.
+69. **Softer notification sound**: `assets/sounds/notification.wav` is now your new file (converted to 16-bit mono), set to 80 % of the previous sound's level so it stays audible without covering the heartbeat vibration. New channels, since a channel's sound is fixed once created: `tap_heartbeat_v4` and `our_dates_v3`; the old ones are deleted. The sound is bundled natively, so it needs a new build: don't publish this over the air to a build with the old sound, or the new channels would lock in the old one.
