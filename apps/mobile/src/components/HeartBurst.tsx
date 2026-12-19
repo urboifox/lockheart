@@ -25,7 +25,7 @@ export function HeartBurst({ x, y }: { x: number; y: number }) {
         const a = (i / 54) * Math.PI * 2 + rand(i);
         const far = (90 + 240 * rand(i + 7)) * (1 - Math.exp(-3 * now));
         const size = (12 + 24 * rand(i + 3)) * Math.min(1, now * 7);
-        paint.setColor(Skia.Color(i % 3 ? PINKS[i % PINKS.length]! : i % 2 ? '#FFFFFF' : '#FFDFA0'));
+        paint.setColor(Skia.Color(i % 3 ? PINKS[i % PINKS.length]! : i % 2 ? '#FFFFFF' : '#FBC3D0'));
         paint.setAlphaf(Math.max(0, Math.min(1, (SECONDS - now) / 0.9)));
         // Every third one is a sparkle.
         stamp(

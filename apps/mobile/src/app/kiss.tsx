@@ -1,7 +1,7 @@
 import type { Finger } from '@lockheart/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, Vibration, View, type GestureResponderEvent } from 'react-native';
+import { StyleSheet, Vibration, View, type GestureResponderEvent } from 'react-native';
 import Animated, { FadeIn, FadeOut, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatLiquid } from '../components/ChatLiquid';
@@ -200,9 +200,6 @@ export default function Touch() {
 
       <View style={[s.top, { paddingTop: insets.top + space(3) }]} pointerEvents="box-none">
         <IconButton icon="close" label="Close" onPress={() => router.back()} />
-        <Text style={[s.title, { top: insets.top + space(3) }]} pointerEvents="none">
-          {draw ? 'Draw' : hide ? 'Hide and seek' : 'Touch'}
-        </Text>
         <View style={{ flex: 1 }} />
         <IconButton
           icon={hide ? 'eye-outline' : 'eye-off-outline'}
@@ -260,17 +257,6 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: space(2),
     paddingHorizontal: space(5),
-  },
-  title: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    textAlign: 'center',
-    lineHeight: 46,
-    fontSize: 18,
-    fontWeight: '500',
-    letterSpacing: 0.3,
-    color: SOFT,
   },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, alignItems: 'center', gap: space(4), paddingHorizontal: space(8) },
   hint: { fontSize: 16, fontWeight: '400', letterSpacing: 0.2, color: SOFT, textAlign: 'center' },

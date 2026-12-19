@@ -30,7 +30,7 @@ half4 main(float2 p) {
   float2 at = (id + 0.5 + 0.4 * (float2(hash(id + 11.0), hash(id + 27.0)) - 0.5)) * 9.0;
   float blink = pow(0.5 + 0.5 * sin(t * (1.0 + 2.6 * h) + h * 44.0), 4.0);
   float grain = 1.0 - smoothstep(1.4, 4.6, length(p - at));
-  c = mix(c, h > 0.75 ? float3(1.0, 0.87, 0.6) : float3(1.0), grain * blink * 0.95);
+  c = mix(c, h > 0.75 ? float3(1.0, 0.8, 0.86) : float3(1.0), grain * blink * 0.95);
   // The ends of the lines melt away.
   float fade = 1.0 - smoothstep(0.72, 1.12, length((p - 256.0) / float2(235.0, 262.0)));
   return half4(half3(c), 1.0) * fade;
@@ -77,7 +77,7 @@ export function GlitterPrint({ at, clock, ink, tip, glow }: { at: PrintAt; clock
 const COUNT = 170;
 /** x, y, speed x, speed y, age, life, size, kind */
 const N = 8;
-const TONES = ['#FFFFFF', '#FFE2A8', '#FFD3DC', '#FFFFFF', '#F27A95'];
+const TONES = ['#FFFFFF', '#F9B4C4', '#FFD3DC', '#FFFFFF', '#F27A95'];
 
 /** Moves the clock and the sparkles: they come out of each finger, more when it moves, and cross over when you're close. */
 export function useSparkles(me: PrintAt, them: PrintAt) {
