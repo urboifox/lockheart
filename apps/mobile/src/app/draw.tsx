@@ -45,7 +45,7 @@ import {
 } from '../lib/drawing';
 import { formatOpens } from '../lib/format';
 import { pickPhoto } from '../lib/photo';
-import { colors, radius, shadow } from '../lib/theme';
+import { colors, pinkCaret, radius, shadow } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
 import { daysUntilLocal } from '../lib/widget-data';
@@ -576,6 +576,7 @@ export default function Draw() {
               />
             ) : null}
             <TextInput
+              {...pinkCaret}
               autoFocus
               value={editing.value}
               onChangeText={(value) => setEditing((e) => (e ? { ...e, value } : e))}
@@ -584,7 +585,6 @@ export default function Draw() {
               placeholder="Write something sweet"
               placeholderTextColor="rgba(255,255,255,0.55)"
               returnKeyType="done"
-              selectionColor={colors.roseSoft}
               style={[s.textInput, { fontSize: typingSize, color: editing.color }]}
             />
           </View>

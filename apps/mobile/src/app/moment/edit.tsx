@@ -25,7 +25,7 @@ import { showOnBoard } from '../../lib/live';
 import { momentImage, putMoment, useMoments } from '../../lib/moments';
 import { pickPhoto } from '../../lib/photo';
 import { downloadMessagePhoto, preparePhoto, type ReadyPhoto } from '../../lib/photo-upload';
-import { colors, radius, shadow, space } from '../../lib/theme';
+import { colors, pinkCaret, radius, shadow, space } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
 import { formatDate } from '../../lib/widget-data';
@@ -157,6 +157,7 @@ export default function EditMoment() {
               ) : null}
             </Pressable>
             <TextInput
+              {...pinkCaret}
               value={title}
               onChangeText={setTitle}
               placeholder="What happened?"

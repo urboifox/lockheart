@@ -31,7 +31,7 @@ import { setChatOpen, useLive } from '../../lib/live';
 import { pickPhoto } from '../../lib/photo';
 import { STATUS_ICONS, statusLabel } from '../../lib/status';
 import { tallText } from '../../lib/tall-text';
-import { colors, space, TAB_BAR_SPACE } from '../../lib/theme';
+import { colors, pinkCaret, space, TAB_BAR_SPACE } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
 import { useChat, type ChatMessage, type Mark } from '../../lib/use-chat';
@@ -397,6 +397,7 @@ export default function Chat() {
             <Icon name="image-outline" size={24} color={colors.rose} />
           </Pressable>
           <TextInput
+            {...pinkCaret}
             ref={input}
             value={text}
             onChangeText={setText}
@@ -423,7 +424,7 @@ function SendButton({ ready, onPress }: { ready: boolean; onPress: () => void })
   useEffect(() => {
     on.set(withTiming(ready ? 1 : 0, { duration: 160 }));
   }, [on, ready]);
-  const style = useAnimatedStyle(() => ({ opacity: 0.35 + on.get() * 0.65, transform: [{ scale: 0.88 + on.get() * 0.12 }] }));
+  const style = useAnimatedStyle(() => ({ opacity: 0.35 + on.get() * 0.65 }));
   return (
     <Pressable onPress={onPress} disabled={!ready} accessibilityLabel="Send">
       <Animated.View style={[s.send, style]}>
@@ -644,8 +645,9 @@ const s = StyleSheet.create({
     maxHeight: 130,
     borderRadius: 23,
     paddingHorizontal: space(4.5),
-    paddingTop: 11,
-    paddingBottom: 11,
+    // Room for one line of Arabic too, so the first letter never changes the height.
+    paddingVertical: 6,
+    textAlignVertical: 'center',
     fontSize: 16,
     color: colors.ink,
     backgroundColor: colors.white,

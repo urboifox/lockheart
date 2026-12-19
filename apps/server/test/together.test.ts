@@ -33,12 +33,17 @@ async function withPush() {
 }
 
 describe('status', () => {
-  it('reaches the partner quietly, can be cleared, and expires after a day', async () => {
+  it('notifies the partner when it changes, can be cleared, and expires after a day', async () => {
     const { a, b, sentToB } = await withPush();
     const r = await t.req('PUT', '/me/status', { token: a.token, json: { status: 'hungry' } });
     expect(r.data.status.id).toBe('hungry');
-    expect(sentToB()).toEqual([expect.objectContaining({ data: { type: 'couple_updated' } })]);
-    expect(sentToB()[0]!.title).toBeUndefined();
+    // A silent refresh for the widgets, and the notification.
+    const visible = () => sentToB().filter((p) => p.title);
+    expect(sentToB()).toHaveLength(2);
+    expect(visible()).toEqual([expect.objectContaining({ data: { type: 'couple_updated' }, title: expect.stringMatching(/ is hungry$/) })]);
+    // Picking the same one again says nothing new.
+    await t.req('PUT', '/me/status', { token: a.token, json: { status: 'hungry' } });
+    expect(visible()).toHaveLength(1);
 
     expect((await t.req('GET', '/couple', { token: b.token })).data.partner.status.id).toBe('hungry');
     expect((await t.req('GET', '/couple', { token: a.token })).data.myStatus.id).toBe('hungry');
@@ -49,6 +54,7 @@ describe('status', () => {
 
     await t.req('PUT', '/me/status', { token: a.token, json: { status: 'sleeping' } });
     await t.req('PUT', '/me/status', { token: a.token, json: { status: null } });
+    expect(visible().map((p) => p.title!.split(' is ')[1])).toEqual(['hungry', 'going to sleep']);
     expect((await t.req('GET', '/couple', { token: b.token })).data.partner.status).toBeNull();
     expect((await t.req('PUT', '/me/status', { token: a.token, json: { status: 'nope' } })).status).toBe(400);
   });

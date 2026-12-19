@@ -8,6 +8,7 @@ import {
   momentFieldsSchema,
   momentUpdateSchema,
   reactionSchema,
+  STATUSES,
   statusSchema,
   todoCreateSchema,
   todoUpdateSchema,
@@ -19,6 +20,7 @@ import {
   type Moment,
   type MomentPushData,
   type Reaction,
+  type StatusId,
   type Todo,
 } from '@lockheart/shared';
 import { freeSpot, randomTilt } from '../board';
@@ -97,13 +99,35 @@ export function togetherRoutes(deps: Deps) {
 
   // ---------- Status ----------
 
+  /** The visible one. The silent refresh goes separately: the app isn't woken by a push that has a title. */
+  async function pushStatus(user: UserRow, status: StatusId) {
+    const { partner } = await requirePaired(deps, user);
+    const tokens = await partnerPushTokens(deps, partner.id);
+    await deps.pusher.send(
+      tokens.map((to) => ({
+        to,
+        data: { type: 'couple_updated' },
+        title: `${nameOf(user)} ${STATUSES.find((s) => s.id === status)!.notice}`,
+        channelId: 'default',
+        priority: 'high' as const,
+        // Old news after a few hours.
+        ttl: 60 * 60 * 4,
+      })),
+    );
+  }
+
   app.put('/me/status', async (c) => {
     const user = c.get('user');
     rateLimit(deps, c, `status:${user.id}`, 60, 60 * 60_000);
     const { status } = await body(c, statusSchema);
     const at = status ? new Date() : null;
+    const [before] = await sql<{ status: string | null; status_at: Date | null }[]>`SELECT status, status_at FROM users WHERE id = ${user.id}`;
+    const changed = status !== (toStatus(before!)?.id ?? null);
     await sql`UPDATE users SET status = ${status}, status_at = ${at} WHERE id = ${user.id}`;
-    if (user.couple_id) await notifyCoupleUpdated(deps, user.couple_id, user.id);
+    if (user.couple_id) {
+      await notifyCoupleUpdated(deps, user.couple_id, user.id);
+      if (status && changed) await pushStatus(user, status);
+    }
     return c.json({ status: toStatus({ status, status_at: at }) });
   });
 

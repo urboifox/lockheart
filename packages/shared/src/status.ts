@@ -1,21 +1,21 @@
-/** "How are you feeling / what are you up to": one at a time, shown to the partner. */
+/** "How are you feeling / what are you up to": one at a time, shown to the partner. `notice` follows their name in the notification. */
 export const STATUSES = [
-  { id: 'happy', label: 'Happy', kind: 'feeling' },
-  { id: 'overjoyed', label: 'Over the moon', kind: 'feeling' },
-  { id: 'missing', label: 'Missing you', kind: 'feeling' },
-  { id: 'sad', label: 'Sad', kind: 'feeling' },
-  { id: 'upset', label: 'Upset', kind: 'feeling' },
-  { id: 'hungry', label: 'Hungry', kind: 'feeling' },
-  { id: 'tired', label: 'Tired', kind: 'feeling' },
-  { id: 'sick', label: 'Sick', kind: 'feeling' },
-  { id: 'eating', label: 'Eating', kind: 'doing' },
-  { id: 'out', label: 'Out', kind: 'doing' },
-  { id: 'sleeping', label: 'Sleeping', kind: 'doing' },
-  { id: 'family', label: 'With family', kind: 'doing' },
-  { id: 'working', label: 'Working', kind: 'doing' },
-  { id: 'studying', label: 'Studying', kind: 'doing' },
-  { id: 'watching', label: 'Watching', kind: 'doing' },
-  { id: 'driving', label: 'On the way', kind: 'doing' },
+  { id: 'happy', label: 'Happy', kind: 'feeling', notice: 'is feeling happy' },
+  { id: 'overjoyed', label: 'Over the moon', kind: 'feeling', notice: 'is over the moon' },
+  { id: 'missing', label: 'Missing you', kind: 'feeling', notice: 'is missing you' },
+  { id: 'sad', label: 'Sad', kind: 'feeling', notice: 'is feeling sad' },
+  { id: 'upset', label: 'Upset', kind: 'feeling', notice: 'is upset' },
+  { id: 'hungry', label: 'Hungry', kind: 'feeling', notice: 'is hungry' },
+  { id: 'tired', label: 'Tired', kind: 'feeling', notice: 'is tired' },
+  { id: 'sick', label: 'Sick', kind: 'feeling', notice: 'is feeling sick' },
+  { id: 'eating', label: 'Eating', kind: 'doing', notice: 'is eating' },
+  { id: 'out', label: 'Out', kind: 'doing', notice: 'is out' },
+  { id: 'sleeping', label: 'Sleeping', kind: 'doing', notice: 'is going to sleep' },
+  { id: 'family', label: 'With family', kind: 'doing', notice: 'is with family' },
+  { id: 'working', label: 'Working', kind: 'doing', notice: 'is working' },
+  { id: 'studying', label: 'Studying', kind: 'doing', notice: 'is studying' },
+  { id: 'watching', label: 'Watching', kind: 'doing', notice: 'is watching something' },
+  { id: 'driving', label: 'On the way', kind: 'doing', notice: 'is on the way' },
 ] as const;
 
 export type StatusId = (typeof STATUSES)[number]['id'];

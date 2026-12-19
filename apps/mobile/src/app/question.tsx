@@ -11,7 +11,7 @@ import { Button, Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { STATUS_ICONS } from '../lib/status';
 import { tallText } from '../lib/tall-text';
-import { colors, radius, shadow, space } from '../lib/theme';
+import { colors, pinkCaret, radius, shadow, space } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
 import { usePoll } from '../lib/use-poll';
@@ -129,6 +129,7 @@ export default function Question() {
           <View style={s.wide}>
             {today.partnerAnswered ? <Locked name={name} /> : null}
             <TextInput
+              {...pinkCaret}
               value={text}
               onChangeText={setText}
               multiline

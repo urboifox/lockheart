@@ -12,7 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radius, shadow, space, TAB_BAR_SPACE } from '../lib/theme';
+import { colors, pinkCaret, radius, shadow, space, TAB_BAR_SPACE } from '../lib/theme';
 import { Icon, type IconName } from './Icon';
 
 /** `tabs`: leave room for the floating tab bar. */
@@ -127,6 +127,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
     <View style={{ marginBottom: space(4) }}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
+        {...pinkCaret}
         placeholderTextColor={colors.muted}
         style={styles.input}
         // Password fields: never auto-capitalize or auto-correct what's typed.

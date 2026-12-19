@@ -26,3 +26,6 @@ export const shadow = {
   card: { elevation: 2, shadowColor: '#C7304F', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   float: { elevation: 6, shadowColor: '#C7304F', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
 } as const;
+
+/** For every text input: a pink caret, and the same pink for selected text. */
+export const pinkCaret = { cursorColor: colors.rose, selectionHandleColor: colors.rose, selectionColor: 'rgba(232,69,107,0.28)' };

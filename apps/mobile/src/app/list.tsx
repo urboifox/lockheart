@@ -21,7 +21,7 @@ import { Icon } from '../components/Icon';
 import { Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { tallText } from '../lib/tall-text';
-import { colors, radius, shadow, space } from '../lib/theme';
+import { colors, pinkCaret, radius, shadow, space } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useKeyboardOpen } from '../lib/use-keyboard-open';
 import { usePoll } from '../lib/use-poll';
@@ -167,6 +167,7 @@ export default function TogetherList() {
 
       <View style={[s.composer, { paddingBottom: (typing ? 0 : insets.bottom) + space(3) }]}>
         <TextInput
+          {...pinkCaret}
           ref={input}
           value={text}
           onChangeText={setText}

@@ -128,6 +128,8 @@ export function useAppSync() {
     if (msg?.type === 'chat') router.navigate('/chat');
     else if (msg?.type === 'love' || msg?.type === 'opened') router.navigate({ pathname: '/drawing/[id]', params: { id: msg.drawingId } });
     else if (msg?.type === 'question') router.navigate('/question');
+    // Their new status: it's at the top of home.
+    else if (msg?.type === 'couple_updated') router.navigate('/');
     else if (msg?.type === 'moment') {
       if (msg.momentId) showOnBoard(msg.momentId);
       router.navigate('/board');
