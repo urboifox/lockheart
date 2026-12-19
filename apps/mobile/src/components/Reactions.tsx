@@ -1,7 +1,7 @@
 import { REACTIONS, type Reaction } from '@lockheart/shared';
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Easing, FadeInDown, ZoomIn } from 'react-native-reanimated';
+import { Pressable, StyleSheet } from 'react-native';
+import Animated, { Easing, FadeIn, FadeInDown, Keyframe, LayoutAnimationConfig, ZoomIn } from 'react-native-reanimated';
 import { STATUS_ICONS } from '../lib/status';
 import { colors, radius, shadow } from '../lib/theme';
 import { Icon } from './Icon';
@@ -14,14 +14,32 @@ export function ReactionIcon({ id, size }: { id: Reaction; size: number }) {
   return <Image source={STATUS_ICONS[id]} style={{ width: size, height: size }} />;
 }
 
-/** The little pill on the corner of a message. */
-export function ReactionPill({ reactions }: { reactions: Reaction[] }) {
+/** A small pop on the spot, for a reaction that was just added or changed. */
+const settle = new Keyframe({
+  0: { opacity: 0, transform: [{ scale: 0.55 }] },
+  60: { opacity: 1, transform: [{ scale: 1.12 }] },
+  100: { opacity: 1, transform: [{ scale: 1 }] },
+}).duration(280);
+
+/** The little pill on the corner of a message. Keep it mounted: what's there from the start doesn't animate. */
+export function ReactionPill({ theirs, mine }: { theirs: Reaction | null; mine: Reaction | null }) {
   return (
-    <View style={s.pill}>
-      {reactions.map((id, i) => (
-        <ReactionIcon key={i} id={id} size={21} />
-      ))}
-    </View>
+    <LayoutAnimationConfig skipEntering>
+      {theirs || mine ? (
+        <Animated.View entering={FadeIn.duration(140)} style={s.pill}>
+          {theirs ? (
+            <Animated.View key={`theirs-${theirs}`} entering={settle}>
+              <ReactionIcon id={theirs} size={21} />
+            </Animated.View>
+          ) : null}
+          {mine ? (
+            <Animated.View key={`mine-${mine}`} entering={settle}>
+              <ReactionIcon id={mine} size={21} />
+            </Animated.View>
+          ) : null}
+        </Animated.View>
+      ) : null}
+    </LayoutAnimationConfig>
   );
 }
 

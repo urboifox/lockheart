@@ -15,7 +15,7 @@ import {
   Vibration,
   View,
 } from 'react-native';
-import Animated, { FadeIn, FadeInDown, FadeOut, ZoomIn, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
@@ -340,7 +340,6 @@ export default function Chat() {
                     animate={item.createdAt > openedAt}
                     onPress={onPress}
                     onHold={onHold}
-                    partnerName={name}
                     onReply={(msg) => {
                       stopEditing();
                       startReply(msg);
@@ -378,7 +377,7 @@ export default function Chat() {
           <Animated.View entering={FadeInDown.duration(180)} style={s.replyBar}>
             <View style={s.replyLine} />
             <View style={{ flex: 1 }}>
-              <Text style={s.replyName}>{replyTo.fromMe ? 'Replying to yourself' : `Replying to ${name}`}</Text>
+              <Text style={s.replyName}>Reply</Text>
               <Text style={s.replyText} numberOfLines={1}>
                 {replyTo.text ?? 'Photo'}
               </Text>
@@ -445,7 +444,6 @@ type BubbleProps = {
   animate: boolean;
   onPress: (m: ChatMessage) => void;
   onHold: (m: ChatMessage, bubble: ViewRef | null) => void;
-  partnerName: string;
   onReply: (m: ChatMessage) => void;
   onQuote: (id: string) => void;
 };
@@ -463,13 +461,11 @@ const Bubble = memo(function Bubble({
   animate,
   onPress,
   onHold,
-  partnerName,
   onReply,
   onQuote,
 }: BubbleProps) {
   const mine = m.fromMe;
   const k = m.photo ? Math.min(PHOTO_MAX.width / m.photo.width, PHOTO_MAX.height / m.photo.height) : 1;
-  const reactions = [m.reactions.theirs, m.reactions.mine].filter((r) => r != null);
   const quote = m.replyTo;
   const box = useRef<ViewRef>(null);
   const hold = () => onHold(m, box.current);
@@ -502,9 +498,6 @@ const Bubble = memo(function Bubble({
                   style={[s.quote, mine ? s.quoteMine : s.quoteTheirs, m.photo && s.quotePhoto]}
                   accessibilityLabel="Go to the message this answers"
                 >
-                  <Text style={s.quoteName} numberOfLines={1}>
-                    {quote.fromMe ? 'You' : partnerName}
-                  </Text>
                   <Text style={[s.quoteText, tallText(quote.text ?? '', 14)]} numberOfLines={2}>
                     {quote.text ?? 'Photo'}
                   </Text>
@@ -532,11 +525,7 @@ const Bubble = memo(function Bubble({
                 <Meta message={m} mark={mark} />
               </View>
             </Pressable>
-            {reactions.length ? (
-              <Animated.View entering={ZoomIn.duration(200)}>
-                <ReactionPill reactions={reactions} />
-              </Animated.View>
-            ) : null}
+            <ReactionPill theirs={m.reactions.theirs} mine={m.reactions.mine} />
           </View>
           {m.state === 'failed' ? (
             <Text style={s.failed} onPress={() => onPress(m)} suppressHighlighting>
@@ -629,7 +618,6 @@ const s = StyleSheet.create({
   quoteMine: { backgroundColor: 'rgba(255,255,255,0.38)', borderLeftColor: colors.roseDark },
   quoteTheirs: { backgroundColor: colors.cream, borderLeftColor: colors.rose },
   quotePhoto: { margin: 6, marginHorizontal: 6, maxWidth: 208 },
-  quoteName: { fontSize: 12, fontWeight: '800', color: colors.roseDark },
   quoteText: { fontSize: 14, lineHeight: 19, color: colors.ink, opacity: 0.9 },
   replyBar: {
     flexDirection: 'row',
