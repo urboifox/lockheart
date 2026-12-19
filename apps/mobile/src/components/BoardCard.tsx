@@ -4,6 +4,7 @@ import { memo, useLayoutEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, ZoomIn, type SharedValue } from 'react-native-reanimated';
 import { momentImage } from '../lib/moments';
+import { tallText } from '../lib/tall-text';
 import { colors } from '../lib/theme';
 import { formatDate } from '../lib/widget-data';
 import { Icon } from './Icon';
@@ -61,7 +62,7 @@ export const BoardCard = memo(function BoardCard({ moment: m, headers, drag, isN
         ) : (
           <DayNote date={m.date} tint={tintFor(m.id)} />
         )}
-        <Text style={s.title} numberOfLines={1}>
+        <Text style={[s.title, tallText(m.title, 18)]} numberOfLines={1}>
           {m.title}
         </Text>
         <Text style={s.date}>{formatDate(m.date)}</Text>

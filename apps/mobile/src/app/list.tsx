@@ -20,6 +20,7 @@ import { useDialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
 import { Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
+import { tallText } from '../lib/tall-text';
 import { colors, radius, shadow, space } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useKeyboardOpen } from '../lib/use-keyboard-open';
@@ -239,7 +240,7 @@ function Row({ todo, onToggle, onOptions }: { todo: Todo; onToggle: () => void; 
         </Animated.View>
         <View style={{ flex: 1 }}>
           <Animated.Text
-            style={[s.rowText, textStyle]}
+            style={[s.rowText, tallText(todo.title, 16), textStyle]}
             onTextLayout={(e) => setLines(e.nativeEvent.lines.map(({ x, y, width, height }) => ({ x, y, width, height })))}
           >
             {todo.title}

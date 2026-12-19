@@ -30,6 +30,7 @@ import { formatAgo, formatDay, formatTime } from '../../lib/format';
 import { setChatOpen, useLive } from '../../lib/live';
 import { pickPhoto } from '../../lib/photo';
 import { STATUS_ICONS, statusLabel } from '../../lib/status';
+import { tallText } from '../../lib/tall-text';
 import { colors, space, TAB_BAR_SPACE } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
@@ -504,7 +505,7 @@ const Bubble = memo(function Bubble({
                   <Text style={s.quoteName} numberOfLines={1}>
                     {quote.fromMe ? 'You' : partnerName}
                   </Text>
-                  <Text style={s.quoteText} numberOfLines={2}>
+                  <Text style={[s.quoteText, tallText(quote.text ?? '', 14)]} numberOfLines={2}>
                     {quote.text ?? 'Photo'}
                   </Text>
                 </Pressable>
@@ -527,7 +528,7 @@ const Bubble = memo(function Bubble({
               ) : null}
               {/* The time sits next to a short text, and on its own line when there's no room. */}
               <View style={m.photo ? s.photoMeta : s.textRow}>
-                {m.photo ? null : <Text style={s.text}>{m.text}</Text>}
+                {m.photo ? null : <Text style={[s.text, tallText(m.text ?? '', 16)]}>{m.text}</Text>}
                 <Meta message={m} mark={mark} />
               </View>
             </Pressable>
@@ -605,7 +606,8 @@ const s = StyleSheet.create({
   theirs: { backgroundColor: colors.white },
   photoBubble: { paddingHorizontal: 0, paddingVertical: 0 },
   textRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'flex-end', columnGap: 10 },
-  text: { flexGrow: 1, flexShrink: 1, fontSize: 16, lineHeight: 22, color: colors.ink },
+  // Never squeezed to fit the time beside it: the height was measured for this width.
+  text: { flexGrow: 1, flexShrink: 0, maxWidth: '100%', fontSize: 16, lineHeight: 22, color: colors.ink },
   photoMeta: {
     position: 'absolute',
     right: 8,

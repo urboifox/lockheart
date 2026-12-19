@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { tallText } from '../lib/tall-text';
 import { colors, radius, space } from '../lib/theme';
 import { CalendarSheet } from './CalendarSheet';
 import { Icon, type IconName } from './Icon';
@@ -126,7 +127,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             ) : (
               <>
                 <Text style={s.title}>{req.title}</Text>
-                {req.message ? <Text style={s.message}>{req.message}</Text> : null}
+                {req.message ? <Text style={[s.message, tallText(req.message, 15)]}>{req.message}</Text> : null}
                 <View style={{ marginTop: space(3), gap: space(2) }}>
                   {req.actions.map((a, i) => (
                     <Pressable

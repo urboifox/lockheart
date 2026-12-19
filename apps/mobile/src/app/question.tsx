@@ -10,6 +10,7 @@ import { Icon } from '../components/Icon';
 import { Button, Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { STATUS_ICONS } from '../lib/status';
+import { tallText } from '../lib/tall-text';
 import { colors, radius, shadow, space } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
@@ -134,7 +135,7 @@ export default function Question() {
               maxLength={ANSWER_MAX}
               placeholder="Your answer"
               placeholderTextColor={colors.muted}
-              style={s.input}
+              style={[s.input, tallText(text, 16)]}
             />
             <Button title={editing ? 'Save' : 'Answer'} icon="heart" onPress={() => void save()} loading={saving} disabled={!text.trim()} />
             {today.partnerAnswered ? null : <Text style={s.hint}>You’ll see each other’s answer once you’ve both written one.</Text>}
@@ -201,7 +202,7 @@ function Answer({ who, text, mine }: { who: string; text: string; mine?: boolean
   return (
     <View style={[s.answerBox, mine ? s.mine : s.theirs]}>
       <Text style={s.who}>{who}</Text>
-      <Text style={s.answer}>{text}</Text>
+      <Text style={[s.answer, tallText(text, 16)]}>{text}</Text>
     </View>
   );
 }

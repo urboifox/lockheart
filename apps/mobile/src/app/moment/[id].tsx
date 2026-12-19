@@ -10,6 +10,7 @@ import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
 import { momentImage, refreshMoments, removeMoment, useMoments } from '../../lib/moments';
+import { tallText } from '../../lib/tall-text';
 import { colors, space } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
@@ -90,7 +91,7 @@ export default function MomentViewer() {
           ) : (
             <DayNote date={moment.date} tint={colors.blush} size={Math.min(maxW, 280)} />
           )}
-          <Text style={[s.title, { maxWidth: Math.max(photoW, 200) }]}>{moment.title}</Text>
+          <Text style={[s.title, tallText(moment.title, 27), { maxWidth: Math.max(photoW, 200) }]}>{moment.title}</Text>
           <View style={s.pin}>
             <Icon name="heart" size={30} color={colors.rose} />
           </View>
