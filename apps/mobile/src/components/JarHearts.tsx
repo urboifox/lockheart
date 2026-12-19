@@ -37,9 +37,10 @@ export function JarHearts({ count, open }: { count: number; open: boolean }) {
     const a = body.get().slice();
     const n = a.length / 4;
     const g = gravity.sensor.get();
+    // Reanimated reports where the pull goes: held upright, y is about -9.8.
     // Lying flat there's hardly any pull to a side; keep a little downwards so they never float.
-    const gx = -g.x * 0.045 * dt * dt;
-    const gy = (g.x === 0 && g.y === 0 ? 9.8 : Math.abs(g.y) < 1.5 && Math.abs(g.x) < 1.5 ? 1.5 : g.y) * 0.045 * dt * dt;
+    const gx = g.x * 0.045 * dt * dt;
+    const gy = (g.x === 0 && g.y === 0 ? 9.8 : Math.abs(g.y) < 1.5 && Math.abs(g.x) < 1.5 ? 1.5 : -g.y) * 0.045 * dt * dt;
     for (let i = 0; i < n; i++) {
       const j = i * 4;
       const x = a[j]!;
