@@ -13,7 +13,7 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
     case 'drawing':
       await recordPushedDrawing(msg.drawingId).catch(() => {});
       try {
-        await syncLatestDrawing(msg.drawingId);
+        await syncLatestDrawing();
       } catch (err) {
         console.warn('[push] could not set lock screen', err);
       }
@@ -25,6 +25,9 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
     case 'paired':
     case 'couple_updated':
       await refreshWidget();
+      break;
+    case 'love':
+      // The notification says it all; the heart shows next time the drawing is opened.
       break;
     case 'tap':
       // The notification channel already buzzed; remember it so the in-app check doesn't buzz again.

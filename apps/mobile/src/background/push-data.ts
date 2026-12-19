@@ -6,6 +6,7 @@
 export type LockheartPush =
   | { type: 'drawing'; drawingId: string }
   | { type: 'tap'; pattern: string; tapId?: string }
+  | { type: 'love'; drawingId: string }
   | { type: 'paired' }
   | { type: 'couple_updated' };
 
@@ -20,8 +21,8 @@ export function parsePushData(input: unknown, depth = 0): LockheartPush | null {
   }
   if (typeof input !== 'object') return null;
   const o = input as Record<string, unknown>;
-  if (typeof o.type === 'string' && ['drawing', 'tap', 'paired', 'couple_updated'].includes(o.type)) {
-    if (o.type === 'drawing' && typeof o.drawingId !== 'string') return null;
+  if (typeof o.type === 'string' && ['drawing', 'love', 'tap', 'paired', 'couple_updated'].includes(o.type)) {
+    if ((o.type === 'drawing' || o.type === 'love') && typeof o.drawingId !== 'string') return null;
     return o as LockheartPush;
   }
   for (const key of ['dataString', 'body', 'data']) {

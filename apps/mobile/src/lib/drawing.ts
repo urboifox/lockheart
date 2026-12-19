@@ -63,6 +63,8 @@ export type TextLayer = {
   id: string;
   text: string;
   color: string;
+  /** A thin contrasting border around the letters. */
+  border: boolean;
   cx: number;
   cy: number;
   /** Size of the text box at scale 1 (measured with TEXT_SIZE). */
@@ -95,7 +97,13 @@ export function textOutline(color: string): string {
 }
 
 /** A new text layer in the middle of the canvas (nudged down for each one already there). */
-export function newTextLayer(text: string, color: string, canvas: { width: number; height: number }, index: number): TextLayer {
+export function newTextLayer(
+  text: string,
+  color: string,
+  border: boolean,
+  canvas: { width: number; height: number },
+  index: number,
+): TextLayer {
   const f = textFont();
   const w = Math.max(f.measureText(text).width, 10) + TEXT_SIZE * 0.4;
   return {
@@ -103,6 +111,7 @@ export function newTextLayer(text: string, color: string, canvas: { width: numbe
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     text,
     color,
+    border,
     cx: canvas.width / 2,
     cy: canvas.height * 0.4 + index * 28,
     w,
@@ -113,10 +122,10 @@ export function newTextLayer(text: string, color: string, canvas: { width: numbe
   };
 }
 
-/** Re-measures a text layer after its words changed. */
-export function retext(l: TextLayer, text: string, color: string): TextLayer {
+/** Re-measures a text layer after its words or look changed. */
+export function retext(l: TextLayer, text: string, color: string, border: boolean): TextLayer {
   const w = Math.max(textFont().measureText(text).width, 10) + TEXT_SIZE * 0.4;
-  return { ...l, text, color, w };
+  return { ...l, text, color, border, w };
 }
 export const MIN_PHOTO_SCALE = 0.15;
 export const MAX_PHOTO_SCALE = 6;
@@ -241,14 +250,16 @@ export function renderPng(opts: {
     const f = textFont();
     const x = -l.w / 2 + TEXT_SIZE * 0.2;
     const y = TEXT_SIZE * 0.36;
-    const outline = Skia.Paint();
-    outline.setAntiAlias(true);
-    outline.setStyle(PaintStyle.Stroke);
-    outline.setStrokeWidth(TEXT_SIZE * 0.14);
-    outline.setStrokeJoin(StrokeJoin.Round);
-    outline.setColor(Skia.Color(textOutline(l.color)));
-    outline.setAlphaf(0.9);
-    canvas.drawText(l.text, x, y, outline, f);
+    if (l.border) {
+      const outline = Skia.Paint();
+      outline.setAntiAlias(true);
+      outline.setStyle(PaintStyle.Stroke);
+      outline.setStrokeWidth(TEXT_SIZE * 0.14);
+      outline.setStrokeJoin(StrokeJoin.Round);
+      outline.setColor(Skia.Color(textOutline(l.color)));
+      outline.setAlphaf(0.9);
+      canvas.drawText(l.text, x, y, outline, f);
+    }
     const fill = Skia.Paint();
     fill.setAntiAlias(true);
     fill.setColor(Skia.Color(l.color));

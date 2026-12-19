@@ -105,6 +105,11 @@ export default function History() {
             transition={150}
             recyclingKey={item.id}
           />
+          {item.loved ? (
+            <View style={s.loved} accessibilityLabel="Loved">
+              <Icon name="heart" size={14} color={colors.rose} />
+            </View>
+          ) : null}
           <View style={s.caption}>
             <Text style={s.who} numberOfLines={1}>
               {item.fromMe ? 'You' : (item.senderName ?? 'Them')}
@@ -122,6 +127,17 @@ const s = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: colors.cream },
   emptyIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   tile: { borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.white },
+  loved: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   caption: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 6, paddingVertical: 4, backgroundColor: 'rgba(58,31,42,0.55)' },
   who: { color: '#fff', fontSize: 12, fontWeight: '700' },
   when: { color: '#fff', fontSize: 11, opacity: 0.9 },

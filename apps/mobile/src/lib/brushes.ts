@@ -102,17 +102,17 @@ export class HeartTrail {
 }
 
 /**
- * Outline of a shape dragged from `a` to `b`. Heart, circle and star keep their proportions
- * (the drag sets the size, from the corner you started at); a line goes exactly from a to b.
+ * Outline of a shape dragged from `a` to `b`. Heart, circle and star stay centered on the point
+ * you first touched and only grow with the drag; a line goes exactly from a to b.
  */
 export function shapePath(kind: ShapeKind, a: Point, b: Point): string {
   if (kind === 'line') return `M${r1(a.x)} ${r1(a.y)} L${r1(b.x)} ${r1(b.y)}`;
-  const side = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 4);
-  const x0 = b.x >= a.x ? a.x : a.x - side;
-  const y0 = b.y >= a.y ? a.y : a.y - side;
-  const cx = x0 + side / 2;
-  const cy = y0 + side / 2;
-  const r = side / 2;
+  const r = Math.max(Math.hypot(b.x - a.x, b.y - a.y), 2);
+  const side = r * 2;
+  const cx = a.x;
+  const cy = a.y;
+  const x0 = cx - r;
+  const y0 = cy - r;
 
   if (kind === 'circle') {
     const k = 0.5523 * r; // cubic approximation of a quarter circle

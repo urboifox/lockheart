@@ -128,6 +128,48 @@ describe('send again', () => {
   });
 });
 
+describe('loving a drawing', () => {
+  it('shows the heart to both and notifies the sender once', async () => {
+    const { a, b } = await t.couple();
+    await t.req('PUT', '/me/push-token', { token: a.token, json: { token: 'ExponentPushToken[love-a]', tapChannel: 'tap_heartbeat_v4' } });
+    const id = (await t.upload(a.token)).data.id as string;
+    const love = (token: string, loved: unknown) => t.req('PUT', `/drawings/${id}/love`, { token, json: { loved } });
+    expect((await t.req('GET', `/drawings/${id}`, { token: b.token })).data.loved).toBe(false);
+
+    t.pusher.sent = [];
+    const r = await love(b.token, true);
+    expect(r.status).toBe(200);
+    expect(r.data).toMatchObject({ id, loved: true, fromMe: false });
+    expect(t.pusher.sent).toEqual([
+      {
+        to: 'ExponentPushToken[love-a]',
+        data: { type: 'love', drawingId: id },
+        title: `${b.username} loved your drawing ♡`,
+        channelId: 'tap_heartbeat_v4',
+        priority: 'high',
+        ttl: 86400,
+      },
+    ]);
+    expect((await t.req('GET', '/drawings', { token: a.token })).data.items[0].loved).toBe(true);
+
+    // Off and on again: the heart follows, without another notification.
+    await love(b.token, false);
+    expect((await t.req('GET', `/drawings/${id}`, { token: a.token })).data.loved).toBe(false);
+    await love(b.token, true);
+    expect((await t.req('GET', `/drawings/${id}`, { token: a.token })).data.loved).toBe(true);
+    expect(t.pusher.sent).toHaveLength(1);
+  });
+
+  it('is only for drawings your partner sent you', async () => {
+    const { a } = await t.couple();
+    const other = await t.couple();
+    const id = (await t.upload(a.token)).data.id as string;
+    expect((await t.req('PUT', `/drawings/${id}/love`, { token: a.token, json: { loved: true } })).status).toBe(403);
+    expect((await t.req('PUT', `/drawings/${id}/love`, { token: other.a.token, json: { loved: true } })).status).toBe(404);
+    expect((await t.req('PUT', `/drawings/${id}/love`, { token: a.token, json: { loved: 'yes' } })).status).toBe(400);
+  });
+});
+
 describe('taps', () => {
   it('sends a visible heartbeat push and shows up as the latest tap for the partner only', async () => {
     const { a, b } = await t.couple();

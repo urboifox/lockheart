@@ -139,3 +139,13 @@ Choices made while building Lockheart overnight, roughly in build order. Anythin
     - All brushes are stored as SVG paths, so the screen and the PNG export draw them identically.
     - No new packages or permissions, so it can ship over the air once the update-enabled build is installed.
 69. **Softer notification sound**: `assets/sounds/notification.wav` is now your new file (converted to 16-bit mono), set to 80 % of the previous sound's level so it stays audible without covering the heartbeat vibration. New channels, since a channel's sound is fixed once created: `tap_heartbeat_v4` and `our_dates_v3`; the old ones are deleted. The sound is bundled natively, so it needs a new build: don't publish this over the air to a build with the old sound, or the new channels would lock in the old one.
+70. **Drawing screen fixes**:
+    - **Back button:** closes the typing prompt, then full screen, then asks before discarding, like the X.
+    - **Shapes:** heart, circle and star stay centered on the first touch and only grow. The shape picker slides open.
+    - **Background:** touches don't draw while the background colors are open.
+    - **Undo and redo:** cover everything (strokes, clear, background, adding, moving, editing and removing photos and text). One drag or pinch is one step.
+    - **Text:** color and a border on/off switch in the typing prompt; both can be changed later with Edit.
+71. **Love a drawing**: a heart on drawings your partner sent (viewer), shown to both in the viewer and history. The sender gets "<name> loved your drawing ♡" the first time only. It uses the heartbeat channel, so older builds show it too. `PUT /drawings/:id/love`, migration 006.
+72. **A lock screen you pick stays**: the phone remembers when the newest drawing it handled was sent, and only something sent later replaces your lock screen. Before, it compared with the last image set, so picking an old drawing got undone within seconds.
+73. **Vibration strength** stays as is: Expo's notification channels only set the timing.
+74. **Store screenshots**: `store/design/render.sh` puts the shots in `store/screenshots-raw` into a designed frame and writes `store/screenshots`. Font: Schibsted Grotesk (OFL).

@@ -20,28 +20,34 @@ export function useBatteryUnrestricted(): boolean | null {
   return value;
 }
 
+/** The sheet that explains how to let Lockheart run in the background. */
+export function useBackgroundHelp() {
+  const dialog = useDialog();
+  return async (why: string, canHide = false) => {
+    const choice = await dialog.choose(
+      'Get drawings while the app is closed',
+      [
+        { label: 'Open settings', value: 'open', icon: 'settings-outline' },
+        ...(canHide ? [{ label: 'Don’t show again', value: 'hide', icon: 'eye-off-outline' } as const] : []),
+      ],
+      `${why}\n\n1. Tap Open settings\n2. Open Battery (or Battery usage)\n3. Choose Unrestricted, or allow background activity and auto launch`,
+    );
+    if (choice === 'open') void Linking.openSettings();
+    if (choice === 'hide') void hideBackgroundNote();
+  };
+}
+
 /**
  * A small pill on home, shown only after a real miss: a drawing's push was held back while the app
  * was closed (see lib/bg-health). Tapping it explains the fix in a sheet.
  */
 export function BatteryNote() {
   const missed = useBackgroundMissed();
-  const dialog = useDialog();
+  const help = useBackgroundHelp();
 
   if (!missed) return null;
 
-  const explain = async () => {
-    const choice = await dialog.choose(
-      'Get drawings while the app is closed',
-      [
-        { label: 'Open settings', value: 'open', icon: 'settings-outline' },
-        { label: 'Don’t show again', value: 'hide', icon: 'eye-off-outline' },
-      ],
-      'Your phone held back a drawing until you opened the app. It’s pausing Lockheart to save battery.\n\n1. Tap Open settings\n2. Open Battery (or Battery usage)\n3. Choose Unrestricted, or allow background activity and auto launch',
-    );
-    if (choice === 'open') void Linking.openSettings();
-    if (choice === 'hide') void hideBackgroundNote();
-  };
+  const explain = () => help('Your phone held back a drawing until you opened the app. It’s pausing Lockheart to save battery.', true);
 
   return (
     <Animated.View entering={FadeInDown.duration(400)} exiting={FadeOut.duration(200)} style={s.wrap}>

@@ -1,15 +1,17 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut, FadeOutDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDialog } from '../components/Dialog';
 import { DrawingCanvas, type CanvasMode, type Tool } from '../components/DrawingCanvas';
 import { Icon, type IconName } from '../components/Icon';
+import { Reveal } from '../components/Reveal';
 import { IconButton } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { SHAPES, type ShapeKind } from '../lib/brushes';
+import { useDrawHistory } from '../lib/draw-history';
 import {
   BACKGROUNDS,
   exportDrawingFile,
@@ -22,6 +24,7 @@ import {
   PALETTE,
   retext,
   SIZES,
+  textOutline,
   type Layer,
   type Stroke,
 } from '../lib/drawing';
@@ -50,29 +53,32 @@ export default function Draw() {
   const insets = useSafeAreaInsets();
   const dialog = useDialog();
   const { couple } = useCouple();
-  const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const [redo, setRedo] = useState<Stroke[]>([]);
+  const { doc, past, future, dispatch } = useDrawHistory(BACKGROUNDS[0]!);
+  const { strokes, layers, background } = doc;
   const [color, setColor] = useState(PALETTE[0]!);
   const [size, setSize] = useState(SIZES[1]!);
   const [tool, setTool] = useState<Tool>('pen');
   const [shape, setShape] = useState<ShapeKind>('heart');
-  const [background, setBackground] = useState(BACKGROUNDS[0]!);
   const [paletteMode, setPaletteMode] = useState<'ink' | 'paper'>('ink');
-  const [layers, setLayers] = useState<Layer[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mode, setMode] = useState<CanvasMode>('draw');
   const [uiHidden, setUiHidden] = useState(false);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [sending, setSending] = useState(false);
+  /** Last border choice, used for the next text. */
+  const [textBorder, setTextBorder] = useState(true);
   /** Text being typed: a new one (id null) or an existing layer being edited. */
-  const [editing, setEditing] = useState<{ id: string | null; value: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string | null; value: string; color: string; border: boolean } | null>(null);
 
   const photos = layers.filter((l) => l.kind === 'photo');
   const texts = layers.filter((l) => l.kind === 'text');
   const hasPhoto = photos.length > 0;
   const selected = layers.find((l) => l.id === selectedId);
   const erase = tool === 'eraser';
+
+  /** One undoable change to the photos and text. */
+  const editLayers = (fn: (prev: Layer[]) => Layer[]) => dispatch({ type: 'edit', fn: (d) => ({ ...d, layers: fn(d.layers) }) });
 
   /** Adds a photo as a new layer on top of the other photos, then switches to arranging it. */
   const addPhoto = async (uri: string) => {
@@ -82,7 +88,7 @@ export default function Draw() {
       const img = await loadSkImage(uri);
       if (!img) return toast('Couldn’t open that photo');
       const layer = newPhotoLayer(img, canvasSize, photos.length);
-      setLayers((prev) => [...prev, layer]);
+      editLayers((prev) => [...prev, layer]);
       setSelectedId(layer.id);
       setMode('arrange');
     } catch {
@@ -114,22 +120,26 @@ export default function Draw() {
 
   const startText = () => {
     if (texts.length >= MAX_TEXTS) return toast(`Up to ${MAX_TEXTS} texts per drawing`);
-    setEditing({ id: null, value: '' });
+    setEditing({ id: null, value: '', color, border: textBorder });
   };
 
   const finishText = () => {
     if (!editing) return;
     const value = editing.value.trim();
+    const { color: ink, border } = editing;
     if (editing.id) {
       // Editing: empty text removes it.
       const id = editing.id;
-      setLayers((prev) =>
-        value ? prev.map((l) => (l.id === id && l.kind === 'text' ? retext(l, value, l.color) : l)) : prev.filter((l) => l.id !== id),
-      );
+      const before = texts.find((l) => l.id === id);
+      if (before && (before.text !== value || before.color !== ink || before.border !== border)) {
+        editLayers((prev) =>
+          value ? prev.map((l) => (l.id === id && l.kind === 'text' ? retext(l, value, ink, border) : l)) : prev.filter((l) => l.id !== id),
+        );
+      }
       if (!value) setSelectedId(null);
     } else if (value) {
-      const layer = newTextLayer(value, color, canvasSize, texts.length);
-      setLayers((prev) => [...prev, layer]);
+      const layer = newTextLayer(value, ink, border, canvasSize, texts.length);
+      editLayers((prev) => [...prev, layer]);
       setSelectedId(layer.id);
       setMode('arrange');
     }
@@ -137,16 +147,14 @@ export default function Draw() {
   };
 
   const removeSelected = () => {
-    setLayers((prev) => {
-      const next = prev.filter((l) => l.id !== selectedId);
-      if (!next.length) setMode('draw');
-      return next;
-    });
+    if (!selected) return;
+    editLayers((prev) => prev.filter((l) => l.id !== selected.id));
+    if (layers.length === 1) setMode('draw');
     setSelectedId(null);
   };
 
   const bringToFront = () => {
-    setLayers((prev) => {
+    editLayers((prev) => {
       const l = prev.find((x) => x.id === selectedId);
       return l ? [...prev.filter((x) => x.id !== selectedId), l] : prev;
     });
@@ -157,35 +165,63 @@ export default function Draw() {
     setSelectedId(null);
   };
 
-  const addStroke = (s: Stroke) => {
-    setStrokes((prev) => [...prev, s]);
-    setRedo([]);
-  };
-  const undo = () => {
-    const last = strokes[strokes.length - 1];
-    if (!last) return;
-    setStrokes(strokes.slice(0, -1));
-    setRedo((r) => [...r, last]);
-  };
-  const redoLast = () => {
-    const next = redo[redo.length - 1];
-    if (!next) return;
-    setRedo(redo.slice(0, -1));
-    setStrokes((p) => [...p, next]);
+  const addStroke = (st: Stroke) => dispatch({ type: 'edit', fn: (d) => ({ ...d, strokes: [...d.strokes, st] }) });
+
+  /** Undo or redo one step. Leaves arranging when no photo or text is left to arrange. */
+  const step = (type: 'undo' | 'redo') => {
+    const target = type === 'undo' ? past[past.length - 1] : future[future.length - 1];
+    if (!target) return;
+    dispatch({ type });
+    if (!target.layers.length) finishArranging();
+    else if (!target.layers.some((l) => l.id === selectedId)) setSelectedId(null);
   };
 
   const clear = async () => {
     if (!strokes.length) return;
     if (await dialog.confirm({ title: 'Clear the drawing?', confirmLabel: 'Clear', destructive: true })) {
-      setStrokes([]);
-      setRedo([]);
+      dispatch({ type: 'edit', fn: (d) => ({ ...d, strokes: [] }) });
     }
   };
 
   const close = async () => {
-    if (!strokes.length && !layers.length) return router.back();
+    if (sending) return;
+    if (!strokes.length && !layers.length && background === BACKGROUNDS[0]) return router.back();
     if (await dialog.confirm({ title: 'Discard this drawing?', confirmLabel: 'Discard', destructive: true })) router.back();
   };
+
+  // The phone's back button: first out of typing, then out of full screen, then the same as the X.
+  const onBack = useRef(() => {});
+  useEffect(() => {
+    onBack.current = () => {
+      if (editing) setEditing(null);
+      else if (uiHidden) setUiHidden(false);
+      else void close();
+    };
+  });
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        onBack.current();
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
+
+  // With the keyboard open, Android uses the first back press to hide it and never tells us, so
+  // hiding the keyboard closes the typing prompt too. (Not when it hides because you left the app.)
+  const typing = editing != null;
+  useEffect(() => {
+    if (!typing) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sub = Keyboard.addListener('keyboardDidHide', () => {
+      timer = setTimeout(() => AppState.currentState === 'active' && setEditing(null), 120);
+    });
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [typing]);
 
   const send = async () => {
     if (!canvasSize.width) return;
@@ -215,6 +251,10 @@ export default function Draw() {
     }
   };
 
+  const pickBackground = (c: string) => {
+    if (c !== background) dispatch({ type: 'edit', fn: (d) => ({ ...d, background: c }) });
+  };
+
   const pickTool = (t: Tool) => {
     setTool(t);
     setPaletteMode('ink');
@@ -225,11 +265,23 @@ export default function Draw() {
   const showUi = !uiHidden && !editing;
   const dotColor = erase ? colors.muted : color === '#FFFFFF' ? colors.line : color;
 
+  const history = (
+    <View style={s.history}>
+      <Pressable onPress={() => step('undo')} disabled={!past.length} accessibilityLabel="Undo" style={s.histBtn} hitSlop={4}>
+        <Icon name="arrow-undo" size={20} color={past.length ? colors.ink : colors.line} />
+      </Pressable>
+      <Pressable onPress={() => step('redo')} disabled={!future.length} accessibilityLabel="Redo" style={s.histBtn} hitSlop={4}>
+        <Icon name="arrow-redo" size={20} color={future.length ? colors.ink : colors.line} />
+      </Pressable>
+    </View>
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: '#fff' }}>
       <StatusBar hidden={uiHidden} />
       <DrawingCanvas
         mode={mode}
+        canDraw={paletteMode === 'ink' && !sending}
         tool={tool}
         shape={shape}
         strokes={strokes}
@@ -240,7 +292,8 @@ export default function Draw() {
         layers={layers}
         selectedId={selectedId}
         onSelect={setSelectedId}
-        onLayersChange={setLayers}
+        onMoveStart={() => dispatch({ type: 'checkpoint' })}
+        onLayersChange={(fn) => dispatch({ type: 'live', fn: (d) => ({ ...d, layers: fn(d.layers) }) })}
         onSize={setCanvasSize}
       />
 
@@ -291,11 +344,11 @@ export default function Draw() {
           style={[s.bottom, { paddingBottom: insets.bottom + 12 }]}
         >
           <Text style={s.arrangeHint}>
-            {selectedId ? 'Drag to move · pinch to resize · twist to rotate' : 'Touch a photo or text to move it'}
+            {selected ? 'Drag to move · pinch to resize · twist to rotate' : 'Touch a photo or text to move it'}
           </Text>
           <View style={s.row}>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <IconButton icon="trash-outline" label="Remove" onPress={removeSelected} disabled={!selectedId} tone="blush" />
+              <IconButton icon="trash-outline" label="Remove" onPress={removeSelected} disabled={!selected} tone="blush" />
               <IconButton
                 icon="layers-outline"
                 label="Bring to front"
@@ -307,11 +360,12 @@ export default function Draw() {
                 <IconButton
                   icon="create-outline"
                   label="Edit text"
-                  onPress={() => setEditing({ id: selected.id, value: selected.text })}
+                  onPress={() => setEditing({ id: selected.id, value: selected.text, color: selected.color, border: selected.border })}
                   tone="blush"
                 />
               )}
             </View>
+            {history}
             <Pressable
               onPress={finishArranging}
               style={({ pressed }) => [s.send, shadow.float, { transform: [{ scale: pressed ? 0.95 : 1 }] }]}
@@ -358,8 +412,8 @@ export default function Draw() {
             </Pressable>
           </View>
 
-          {paletteMode === 'ink' && tool === 'shape' && (
-            <Animated.View entering={FadeIn.duration(160)} style={s.shapes}>
+          <Reveal open={paletteMode === 'ink' && tool === 'shape'} height={42}>
+            <View style={s.shapes}>
               {SHAPES.map((k) => (
                 <Pressable
                   key={k}
@@ -370,8 +424,8 @@ export default function Draw() {
                   <Icon name={SHAPE_ICONS[k]} size={18} color={shape === k ? colors.roseDark : colors.muted} />
                 </Pressable>
               ))}
-            </Animated.View>
-          )}
+            </View>
+          </Reveal>
 
           <Animated.View key={paletteMode} entering={FadeIn.duration(180)} style={s.palette}>
             {(paletteMode === 'ink' ? PALETTE : BACKGROUNDS).map((c) => {
@@ -381,7 +435,7 @@ export default function Draw() {
                   key={c}
                   accessibilityLabel={`${paletteMode === 'ink' ? 'Ink' : 'Background'} color ${c}`}
                   onPress={() => {
-                    if (paletteMode === 'paper') return setBackground(c);
+                    if (paletteMode === 'paper') return pickBackground(c);
                     setColor(c);
                     if (erase) setTool('pen');
                   }}
@@ -407,14 +461,7 @@ export default function Draw() {
                 </Pressable>
               ))}
             </View>
-            <View style={s.history}>
-              <Pressable onPress={undo} disabled={!strokes.length} accessibilityLabel="Undo" style={s.histBtn} hitSlop={4}>
-                <Icon name="arrow-undo" size={20} color={strokes.length ? colors.ink : colors.line} />
-              </Pressable>
-              <Pressable onPress={redoLast} disabled={!redo.length} accessibilityLabel="Redo" style={s.histBtn} hitSlop={4}>
-                <Icon name="arrow-redo" size={20} color={redo.length ? colors.ink : colors.line} />
-              </Pressable>
-            </View>
+            {history}
             <Pressable
               onPress={send}
               disabled={!hasContent || sending}
@@ -445,6 +492,19 @@ export default function Draw() {
             <Pressable onPress={() => setEditing(null)} hitSlop={10}>
               <Text style={s.textCancel}>Cancel</Text>
             </Pressable>
+            <Pressable
+              onPress={() => {
+                setTextBorder(!editing.border);
+                setEditing({ ...editing, border: !editing.border });
+              }}
+              hitSlop={10}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: editing.border }}
+              accessibilityLabel="Text border"
+              style={[s.borderBtn, editing.border && s.borderOn]}
+            >
+              <Text style={[s.borderText, editing.border && { color: colors.ink }]}>Border</Text>
+            </Pressable>
             <Pressable onPress={finishText} hitSlop={10} style={s.textDone}>
               <Text style={s.textDoneText}>Done</Text>
             </Pressable>
@@ -459,15 +519,21 @@ export default function Draw() {
             placeholderTextColor="rgba(255,255,255,0.55)"
             returnKeyType="done"
             selectionColor={colors.roseSoft}
-            style={[
-              s.textInput,
-              {
-                color: editing.id
-                  ? ((layers.find((l) => l.id === editing.id) as { color?: string } | undefined)?.color ?? color)
-                  : color,
-              },
-            ]}
+            style={[s.textInput, { color: editing.color, textShadowColor: editing.border ? textOutline(editing.color) : 'transparent' }]}
           />
+          <View style={s.textColors}>
+            {PALETTE.map((c) => (
+              <Pressable
+                key={c}
+                accessibilityLabel={`Text color ${c}`}
+                onPress={() => setEditing((e) => (e ? { ...e, color: c } : e))}
+                hitSlop={4}
+                style={[s.swatchRing, editing.color === c && { borderColor: colors.white }]}
+              >
+                <View style={[s.swatch, { backgroundColor: c }]} />
+              </Pressable>
+            ))}
+          </View>
         </Animated.View>
       )}
     </View>
@@ -495,7 +561,7 @@ const s = StyleSheet.create({
   toolBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   toolActive: { backgroundColor: colors.blush },
   toolDivider: { width: 1, height: 22, backgroundColor: colors.line },
-  shapes: { flexDirection: 'row', gap: 8, marginBottom: 10, alignSelf: 'center' },
+  shapes: { flexDirection: 'row', gap: 8, alignSelf: 'center' },
   shapeBtn: {
     width: 40,
     height: 32,
@@ -537,7 +603,18 @@ const s = StyleSheet.create({
   textOverlay: { backgroundColor: 'rgba(30,14,22,0.72)', justifyContent: 'center', paddingHorizontal: 24 },
   textBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   textCancel: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  borderBtn: {
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    borderColor: '#fff',
+    paddingHorizontal: 16,
+    height: 34,
+    justifyContent: 'center',
+  },
+  borderOn: { backgroundColor: '#fff' },
+  borderText: { color: '#fff', fontSize: 15, fontWeight: '700' },
   textDone: { backgroundColor: colors.rose, borderRadius: radius.pill, paddingHorizontal: 18, height: 38, justifyContent: 'center' },
   textDoneText: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  textInput: { fontSize: 34, fontWeight: '800', textAlign: 'center', marginBottom: 120 },
+  textInput: { fontSize: 34, fontWeight: '800', textAlign: 'center', textShadowRadius: 4 },
+  textColors: { flexDirection: 'row', justifyContent: 'center', gap: 2, marginTop: 12, marginBottom: 120 },
 });

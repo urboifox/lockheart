@@ -2,7 +2,7 @@ import type { AuthResponse, Me } from '@lockheart/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiRequestError, setUnauthorizedHandler } from './api';
 import { getJson, setJson } from './kv';
-import { setLastAppliedDrawingId } from './prefs';
+import { setHandledSentAt, setLastAppliedDrawingId } from './prefs';
 import { getToken, setToken } from './session';
 import { resetWidgets } from './widget';
 
@@ -33,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await setToken(null);
     await setJson(ME_KEY, null);
     await setLastAppliedDrawingId(null);
+    await setHandledSentAt(null);
     setState({ status: 'signedOut', me: null });
     void resetWidgets();
   }, []);

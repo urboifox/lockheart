@@ -7,6 +7,7 @@ import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDialog } from '../../components/Dialog';
 import { Icon, type IconName } from '../../components/Icon';
+import { LoveButton } from '../../components/LoveButton';
 import { IconButton } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { API_URL } from '../../lib/config';
@@ -51,6 +52,18 @@ export default function Viewer() {
     }
   };
 
+  const toggleLove = async () => {
+    if (!drawing) return;
+    const loved = !drawing.loved;
+    setDrawing({ ...drawing, loved });
+    try {
+      await api.loveDrawing(id, loved);
+    } catch (err) {
+      setDrawing((d) => (d ? { ...d, loved: !loved } : d));
+      toast(errorMessage(err), true);
+    }
+  };
+
   const remove = async () => {
     const ok = await dialog.confirm({
       title: 'Delete this drawing?',
@@ -92,8 +105,15 @@ export default function Viewer() {
             <Text style={s.metaText}>
               {drawing.fromMe ? 'You' : (drawing.senderName ?? 'Them')} · {formatWhen(drawing.createdAt)}
             </Text>
+            {drawing.fromMe && drawing.loved ? (
+              <View style={s.lovedBy} accessibilityLabel={`Loved by ${partnerName ?? 'your love'}`}>
+                <Icon name="heart" size={16} color={colors.rose} />
+              </View>
+            ) : null}
           </View>
         ) : null}
+        <View style={{ flex: 1 }} />
+        {drawing && !drawing.fromMe ? <LoveButton loved={!!drawing.loved} onPress={() => void toggleLove()} /> : null}
       </Animated.View>
 
       <Animated.View entering={FadeInUp.duration(400)} style={[s.actions, { paddingBottom: insets.bottom + 16 }]}>
@@ -125,7 +145,8 @@ function Action({ label, icon, onPress, loading, danger }: { label: string; icon
 
 const s = StyleSheet.create({
   top: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  meta: { backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 9 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 9 },
+  lovedBy: { marginRight: -2 },
   metaText: { color: colors.ink, fontWeight: '600' },
   actions: {
     position: 'absolute',

@@ -23,6 +23,8 @@ export type Tool = 'pen' | 'glow' | 'hearts' | 'shape' | 'eraser';
 
 type Props = {
   mode: CanvasMode;
+  /** False while picking a background: touches don't draw. */
+  canDraw: boolean;
   tool: Tool;
   shape: ShapeKind;
   strokes: Stroke[];
@@ -34,9 +36,14 @@ type Props = {
   layers: Layer[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  /** Called once per gesture, right before its first change (so the whole gesture is one undo step). */
+  onMoveStart: () => void;
   onLayersChange: (update: (prev: Layer[]) => Layer[]) => void;
   onSize: (size: { width: number; height: number }) => void;
 };
+
+/** Finger wobble below this (px) is a tap that picks a layer, not a move. */
+const MOVE_SLOP = 4;
 
 const clampScale = (s: number) => Math.min(MAX_PHOTO_SCALE, Math.max(MIN_PHOTO_SCALE, s));
 
@@ -75,14 +82,15 @@ function StrokeView({ s }: { s: Stroke }) {
  * twist photos and text.
  */
 export function DrawingCanvas(props: Props) {
-  const { mode, tool, shape, strokes, onStrokeEnd, color, size, background, layers, selectedId, onSelect, onLayersChange, onSize } =
-    props;
+  const { mode, canDraw, tool, shape, strokes, onStrokeEnd, color, size, background, layers, selectedId } = props;
+  const { onSelect, onMoveStart, onLayersChange, onSize } = props;
   const [canvas, setCanvas] = useState({ width: 0, height: 0 });
   const [current, setCurrent] = useState<Stroke | null>(null);
   const points = useRef<Point[]>([]);
   const trail = useRef<HeartTrail | null>(null);
   // Which layer the current arrange gesture moves, plus the last pinch/rotation values seen.
   const active = useRef<string | null>(null);
+  const moved = useRef(false);
   const lastPan = useRef({ x: 0, y: 0 });
   const lastScale = useRef(1);
   const lastRotation = useRef(0);
@@ -95,6 +103,10 @@ export function DrawingCanvas(props: Props) {
 
   const update = (id: string | null, fn: (l: Layer) => Layer) => {
     if (!id) return;
+    if (!moved.current) {
+      moved.current = true;
+      onMoveStart();
+    }
     onLayersChange((prev) => prev.map((l) => (l.id === id ? fn(l) : l)));
   };
 
@@ -118,7 +130,7 @@ export function DrawingCanvas(props: Props) {
 
   // ---- Drawing: coordinates come from the gesture system relative to this canvas, so they never jump.
   const drawPan = usePanGesture({
-    enabled: mode === 'draw',
+    enabled: mode === 'draw' && canDraw,
     runOnJS: true,
     minDistance: 0,
     maxPointers: 1,
@@ -158,9 +170,11 @@ export function DrawingCanvas(props: Props) {
       active.current = hit?.id ?? selectedId;
       if (hit) onSelect(hit.id);
       else if (!selectedId) onSelect(null);
+      moved.current = false;
       lastPan.current = { x: 0, y: 0 };
     },
     onUpdate: (e) => {
+      if (!moved.current && Math.hypot(e.translationX, e.translationY) < MOVE_SLOP) return;
       const dx = e.translationX - lastPan.current.x;
       const dy = e.translationY - lastPan.current.y;
       lastPan.current = { x: e.translationX, y: e.translationY };
@@ -218,17 +232,19 @@ export function DrawingCanvas(props: Props) {
           {layers.map((l) =>
             l.kind === 'text' ? (
               <Group key={l.id} transform={transform(l)}>
-                <Text
-                  text={l.text}
-                  font={font}
-                  x={-l.w / 2 + TEXT_SIZE * 0.2}
-                  y={TEXT_SIZE * 0.36}
-                  color={textOutline(l.color)}
-                  opacity={0.9}
-                  style="stroke"
-                  strokeWidth={TEXT_SIZE * 0.14}
-                  strokeJoin="round"
-                />
+                {l.border ? (
+                  <Text
+                    text={l.text}
+                    font={font}
+                    x={-l.w / 2 + TEXT_SIZE * 0.2}
+                    y={TEXT_SIZE * 0.36}
+                    color={textOutline(l.color)}
+                    opacity={0.9}
+                    style="stroke"
+                    strokeWidth={TEXT_SIZE * 0.14}
+                    strokeJoin="round"
+                  />
+                ) : null}
                 <Text text={l.text} font={font} x={-l.w / 2 + TEXT_SIZE * 0.2} y={TEXT_SIZE * 0.36} color={l.color} />
               </Group>
             ) : null,

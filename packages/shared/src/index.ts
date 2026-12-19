@@ -148,7 +148,12 @@ export type Drawing = {
   createdAt: string;
   /** When it was last sent (later than createdAt if it was sent again). */
   sentAt: string;
+  /** The one who received it put a heart on it. */
+  loved: boolean;
 };
+
+export const loveSchema = z.object({ loved: z.boolean() });
+export type LoveInput = z.infer<typeof loveSchema>;
 
 export const drawingsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
@@ -167,6 +172,7 @@ export type TapInput = z.infer<typeof tapSchema>;
 // ---------- Push payloads ----------
 
 export type DrawingPushData = { type: 'drawing'; drawingId: string };
+export type LovePushData = { type: 'love'; drawingId: string };
 export type TapPushData = { type: 'tap'; pattern: string; tapId: string };
 
 export type LatestTap = { tap: { id: string; createdAt: string; senderName: string | null } | null };

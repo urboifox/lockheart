@@ -8,11 +8,13 @@ import {
   drawingUploadFieldsSchema,
   drawingsQuerySchema,
   LEGACY_TAP_CHANNEL_ID,
+  loveSchema,
   tapSchema,
   type Drawing,
   type DrawingPushData,
   type DrawingsPage,
   type LatestTap,
+  type LovePushData,
   type TapPushData,
 } from '@lockheart/shared';
 import type { Deps, HonoEnv, UserRow } from '../context';
@@ -35,6 +37,7 @@ type DrawingRow = {
   has_photo: boolean;
   created_at: Date;
   sent_at: Date;
+  loved: boolean;
 };
 
 const toDrawing = (r: DrawingRow, meId: string): Drawing => ({
@@ -47,6 +50,7 @@ const toDrawing = (r: DrawingRow, meId: string): Drawing => ({
   hasPhoto: r.has_photo,
   createdAt: r.created_at.toISOString(),
   sentAt: (r.sent_at ?? r.created_at).toISOString(),
+  loved: r.loved,
 });
 
 /** Returns the caller's couple and partner, or throws 403 if not paired. */
@@ -209,6 +213,36 @@ export function drawingRoutes(deps: Deps) {
     const tokens = await partnerPushTokens(deps, partner.id);
     await deps.pusher.send(tokens.map((to) => ({ to, data, priority: 'high' as const, ttl: 60 * 60 * 24 })));
     return c.json({ ok: true });
+  });
+
+  /** Puts a heart on (or takes it off) a drawing the partner made. They hear about it the first time only. */
+  app.put('/drawings/:id/love', async (c) => {
+    const user = c.get('user');
+    rateLimit(deps, c, `love:${user.id}`, 120, 60 * 60_000);
+    const { loved } = await body(c, loveSchema);
+    const { partner } = await requirePaired(deps, user);
+    const row = await findOwnDrawing(c);
+    if (row.sender_user_id === user.id) throw new ApiError(403, 'own_drawing');
+    // Only one request can claim the first time, so a double tap never notifies twice.
+    const [first] = loved
+      ? await sql`UPDATE drawings SET loved = true, loved_at = now() WHERE id = ${row.id} AND loved_at IS NULL RETURNING id`
+      : [];
+    if (!first) await sql`UPDATE drawings SET loved = ${loved} WHERE id = ${row.id}`;
+    if (first && row.sender_user_id === partner.id) {
+      const data: LovePushData = { type: 'love', drawingId: row.id };
+      const targets = await partnerTapTargets(deps, partner.id);
+      await deps.pusher.send(
+        targets.map(({ to, channelId }) => ({
+          to,
+          data,
+          title: `${user.display_name ?? user.username} loved your drawing ♡`,
+          channelId,
+          priority: 'high' as const,
+          ttl: 60 * 60 * 24,
+        })),
+      );
+    }
+    return c.json(toDrawing({ ...row, loved }, user.id));
   });
 
   app.delete('/drawings/:id', async (c) => {

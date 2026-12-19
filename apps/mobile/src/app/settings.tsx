@@ -3,7 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { useBatteryUnrestricted } from '../components/BatteryNote';
+import { useBackgroundHelp, useBatteryUnrestricted } from '../components/BatteryNote';
 import { useDialog } from '../components/Dialog';
 import { Icon, type IconName } from '../components/Icon';
 import { Button, Field, Muted, Screen } from '../components/ui';
@@ -24,6 +24,7 @@ export default function Settings() {
   const { couple, reload } = useCouple();
   const dialog = useDialog();
   const unrestricted = useBatteryUnrestricted();
+  const backgroundHelp = useBackgroundHelp();
   const paired = !!me?.paired;
 
   const [date, setDate] = useState<string | null>(null);
@@ -209,8 +210,16 @@ export default function Settings() {
             <Row
               icon="battery-charging-outline"
               title="Background"
-              value={unrestricted ? 'Unrestricted, drawings arrive while closed' : 'Limited by your phone, tap to fix'}
+              value={unrestricted ? 'Unrestricted, drawings arrive while closed' : 'Limited by your phone, drawings may arrive late'}
               onPress={() => void Linking.openSettings()}
+              onInfo={
+                unrestricted
+                  ? undefined
+                  : () =>
+                      void backgroundHelp(
+                        'Your phone limits Lockheart to save battery, so drawings may only show up when you open the app.',
+                      )
+              }
             />
           </>
         )}
@@ -266,12 +275,15 @@ function Row({
   value,
   onPress,
   onClear,
+  onInfo,
 }: {
   icon: IconName;
   title: string;
   value: string;
   onPress: () => void;
   onClear?: () => void;
+  /** Shows an "i" that explains the row instead of the arrow. */
+  onInfo?: () => void;
 }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [s.row, pressed && { opacity: 0.7 }]}>
@@ -285,6 +297,10 @@ function Row({
       {onClear ? (
         <Pressable onPress={onClear} hitSlop={10} accessibilityLabel={`Remove ${title}`}>
           <Icon name="close-circle" size={22} color={colors.line} />
+        </Pressable>
+      ) : onInfo ? (
+        <Pressable onPress={onInfo} hitSlop={12} accessibilityLabel={`How to fix ${title}`}>
+          <Icon name="information-circle-outline" size={24} color={colors.roseDark} />
         </Pressable>
       ) : (
         <Icon name="chevron-forward" size={18} color={colors.muted} />
