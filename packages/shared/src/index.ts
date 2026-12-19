@@ -340,15 +340,16 @@ export type Jar = { hearts: number; opened: number };
 export type JarMemory = { kind: 'moment' | 'drawing'; id: string };
 export type OpenedJar = Jar & { memory: JarMemory | null };
 
-// ---------- Thumb kiss ----------
+// ---------- Touch ----------
 
 /** Height of a phone screen in widths, about: makes up-down and sideways count the same on both phones. */
 export const KISS_ASPECT = 2;
 const fingerSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
-/** From the phone: where the finger is (0 to 1 across the screen), null when it lifts, nothing for "still here". */
-export const touchSchema = z.object({ at: fingerSchema.nullable().optional() });
+/** From the phone: where the finger is (0 to 1 across the screen), null when it lifts, nothing for "still here". `draw`: from now on this finger draws, or not anymore. `hide`: hide and seek, for both phones. */
+export const touchSchema = z.object({ at: fingerSchema.nullable().optional(), draw: z.boolean().optional(), hide: z.boolean().optional() });
 export type Finger = z.infer<typeof fingerSchema>;
-export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'kiss' };
+/** `mode`: whether your partner's finger draws. */
+export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'mode'; draw: boolean } | { type: 'hide'; hide: boolean } | { type: 'kiss' };
 
 // ---------- Push payloads ----------
 

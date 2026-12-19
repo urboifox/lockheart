@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { cancelAnimation, Easing, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 import { HEART, rand, STAR, stamp } from '../lib/hearts';
 
-const PINKS = ['#F48DA4', '#FFFFFF', '#F7A9BA', '#F2708D', '#FFE4EA'];
+const PINKS = ['#F48DA4', '#F9BCCA', '#F7A9BA', '#F2708D', '#FFE4EA'];
 const SECONDS = 2.4;
 
 /** Hearts and sparkles flying out of one spot. Mount it with a new key for every burst. */

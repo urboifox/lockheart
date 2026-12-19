@@ -35,7 +35,7 @@ async function open(token: string) {
 const kisses = (got: TouchEvent[]) => got.filter((e) => e.type === 'kiss').length;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe('thumb kiss', () => {
+describe('touch', () => {
   it('shows each finger on the other phone and kisses when they meet', async () => {
     const { a, b } = await t.couple();
     const one = await open(a.token);
@@ -71,6 +71,57 @@ describe('thumb kiss', () => {
     one.ws.close();
   });
 
+  it('lets one draw while the other keeps a finger down, without kissing', async () => {
+    const { a, b } = await t.couple();
+    const one = await open(a.token);
+    one.say({ draw: true });
+    one.say({ at: { x: 0.5, y: 0.5 } });
+    await wait(60);
+    // Coming in later, you know right away that it's a line.
+    const two = await open(b.token);
+    await vi.waitFor(() =>
+      expect(two.got).toEqual([
+        { type: 'partner', here: true },
+        { type: 'mode', draw: true },
+        { type: 'touch', at: { x: 0.5, y: 0.5 } },
+      ]),
+    );
+    two.say({ at: { x: 0.5, y: 0.5 } });
+    await wait(350);
+    expect(kisses(one.got) + kisses(two.got)).toBe(0);
+    // Only yours changed, not your partner's.
+    expect(one.got.filter((e) => e.type === 'mode')).toEqual([]);
+
+    one.say({ draw: false });
+    await vi.waitFor(() => expect(two.got.at(-1)).toEqual({ type: 'mode', draw: false }));
+    one.say({ at: { x: 0.5, y: 0.5 } });
+    await vi.waitFor(() => expect([kisses(one.got), kisses(two.got)]).toEqual([1, 1]));
+    for (const x of [one, two]) x.ws.close();
+  });
+
+  it('plays hide and seek on both phones, and tells when you found each other', async () => {
+    const { a, b } = await t.couple();
+    const one = await open(a.token);
+    const two = await open(b.token);
+    one.say({ hide: true });
+    await vi.waitFor(() => expect([one.got.at(-1), two.got.at(-1)]).toEqual(Array(2).fill({ type: 'hide', hide: true })));
+    one.say({ at: { x: 0.2, y: 0.2 } });
+    two.say({ at: { x: 0.8, y: 0.8 } });
+    await wait(350);
+    expect(kisses(one.got)).toBe(0);
+    two.say({ at: { x: 0.25, y: 0.2 } });
+    await vi.waitFor(() => expect([kisses(one.got), kisses(two.got)]).toEqual([1, 1]));
+
+    // Whoever comes back later plays along, and either one can end it.
+    two.ws.close();
+    await vi.waitFor(() => expect(one.got.at(-1)).toEqual({ type: 'partner', here: false }));
+    const back = await open(b.token);
+    await vi.waitFor(() => expect(back.got).toContainEqual({ type: 'hide', hide: true }));
+    back.say({ hide: false });
+    await vi.waitFor(() => expect(one.got.at(-1)).toEqual({ type: 'hide', hide: false }));
+    for (const x of [one, back]) x.ws.close();
+  });
+
   it('keeps couples apart, needs a partner, and a newer connection takes over', async () => {
     const first = await t.couple();
     const second = await t.couple();
@@ -96,7 +147,7 @@ describe('thumb kiss', () => {
     await t.req('PUT', '/me/push-token', { token: b.token, json: { token: to } });
     const calls = () => t.pusher.sent.filter((p) => p.to === to && p.data.type === 'kiss');
     expect((await t.req('POST', '/kiss/call', { token: a.token })).status).toBe(200);
-    expect(calls()).toEqual([expect.objectContaining({ title: expect.stringContaining('thumb kiss') })]);
+    expect(calls()).toEqual([expect.objectContaining({ title: expect.stringContaining('is reaching for you') })]);
     const there = await open(b.token);
     await vi.waitFor(() => expect(there.got).toHaveLength(1));
     await t.req('POST', '/kiss/call', { token: a.token });

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatLiquid } from '../components/ChatLiquid';
 import { GlitterPrint, Sparkles, useSparkles } from '../components/GlitterPrint';
 import { HeartBurst } from '../components/HeartBurst';
+import { LiveLines, useLines } from '../components/LiveLines';
 import { Button, IconButton } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { colors, space } from '../lib/theme';
@@ -14,8 +15,12 @@ import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
 import { useTouch } from '../lib/use-touch';
 
-/** You both hold a finger on the screen and see each other's. When they meet, it's a kiss. */
-export default function ThumbKiss() {
+/**
+ * You both hold a finger on the screen and see each other's. When they meet, it's a kiss.
+ * In hide and seek you don't see each other until you touch.
+ * Either of you can also draw: glowing lines, live on both phones, that fade after a few seconds.
+ */
+export default function Touch() {
   const insets = useSafeAreaInsets();
   const { couple } = useCouple();
   const name = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : 'your love';
@@ -27,6 +32,17 @@ export default function ThumbKiss() {
   const me = usePrint();
   const them = usePrint();
   const sparkles = useSparkles(me, them);
+  const [draw, setDraw] = useState(false);
+  const iDraw = useRef(false);
+  // Refs too: the first point can come in before the next render.
+  const theyDraw = useRef(false);
+  const [theyDrawNow, setTheyDrawNow] = useState(false);
+  const lines = useLines();
+
+  // Hide and seek: you don't see or feel your partner's finger until you touch it. It stays found until one of you lifts.
+  const [hide, setHide] = useState(false);
+  const [found, setFound] = useState(false);
+  const hidden = hide && !found;
 
   const kissedAt = useRef(0);
   /** A short buzz, but never over the one of a kiss. */
@@ -34,16 +50,45 @@ export default function ThumbKiss() {
     if (Date.now() - kissedAt.current > 900) Vibration.vibrate(ms);
   };
 
-  const { state, partnerHere, move } = useTouch({
+  const {
+    state,
+    partnerHere,
+    move,
+    setDraw: tellDraw,
+    setHide: tellHide,
+  } = useTouch({
+    // Your partner's finger starts or stops drawing; yours stays what it is.
+    mode: (next) => {
+      theyDraw.current = next;
+      setTheyDrawNow(next);
+      setTheirs(null);
+      them.show(false);
+      lines.lift('theirs');
+    },
+    hide: (next) => {
+      setHide(next);
+      setFound(false);
+      them.show(!next && !!theirs);
+    },
     touch: (at) => {
+      if (theyDraw.current) {
+        if (at) lines.to('theirs', at.x * size.width, at.y * size.height);
+        else lines.lift('theirs');
+        return;
+      }
       setTheirs(at);
-      if (at && !theirs) feel(18);
+      if (at && !theirs && !hidden) feel(18);
       if (at) them.to(at.x * size.width, at.y * size.height, !theirs);
-      them.show(!!at);
+      if (!at) setFound(false);
+      them.show(!!at && !hidden);
     },
     kiss: () => {
       const at = mine ?? theirs;
       if (!at) return;
+      if (hide) {
+        setFound(true);
+        them.show(!!theirs);
+      }
       // A heartbeat: two beats, the second one stronger.
       kissedAt.current = Date.now();
       Vibration.vibrate([0, 45, 90, 110]);
@@ -55,7 +100,7 @@ export default function ThumbKiss() {
 
   // The closer your fingers get, the faster it beats.
   const apart = mine && theirs ? Math.hypot((mine.x - theirs.x) * size.width, (mine.y - theirs.y) * size.height) : Infinity;
-  const beat = apart < 130 ? 260 : apart < 220 ? 430 : apart < 330 ? 700 : 0;
+  const beat = hidden ? 0 : apart < 130 ? 260 : apart < 220 ? 430 : apart < 330 ? 700 : 0;
   useEffect(() => {
     if (!beat) return;
     const timer = setInterval(() => feel(beat < 300 ? 26 : 18), beat);
@@ -65,6 +110,11 @@ export default function ThumbKiss() {
   const onMove = (e: GestureResponderEvent) => {
     const { pageX, pageY } = e.nativeEvent;
     const at = { x: Math.max(0, Math.min(1, pageX / size.width)), y: Math.max(0, Math.min(1, pageY / size.height)) };
+    if (iDraw.current) {
+      lines.to('mine', pageX, pageY);
+      move(at);
+      return;
+    }
     if (!mine) feel(14);
     me.to(pageX, pageY, true);
     me.show(true);
@@ -72,9 +122,21 @@ export default function ThumbKiss() {
     move(at);
   };
   const onLift = () => {
+    lines.lift('mine');
     me.show(false);
     setMine(null);
     move(null);
+    if (found) {
+      setFound(false);
+      them.show(false);
+    }
+  };
+
+  const toggle = () => {
+    onLift();
+    iDraw.current = !iDraw.current;
+    setDraw(iDraw.current);
+    tellDraw(iDraw.current);
   };
 
   const ask = async () => {
@@ -96,13 +158,27 @@ export default function ThumbKiss() {
         ? 'Connecting…'
         : !partnerHere
           ? `Waiting for ${name}`
-          : !mine
-            ? theirs
-              ? `${name} is here. Touch their finger`
-              : 'Hold your finger on the screen'
-            : theirs
-              ? 'Bring your fingers together'
-              : `Waiting for ${name}’s finger`;
+          : draw
+            ? lines.lines.length
+              ? ''
+              : `Draw a little something for ${name}`
+            : theyDrawNow
+              ? `${name} is drawing`
+              : hide
+                ? found
+                  ? 'You found each other'
+                  : !mine
+                    ? `Go and find ${name}`
+                    : theirs
+                      ? `${name} is close by somewhere`
+                      : `Waiting for ${name}’s finger`
+                : !mine
+                  ? theirs
+                    ? `${name} is here, reach for them`
+                    : 'Rest your finger here'
+                  : theirs
+                    ? 'Come a little closer'
+                    : `Waiting for ${name}’s finger`;
 
   return (
     <View
@@ -117,17 +193,32 @@ export default function ThumbKiss() {
     >
       <ChatLiquid here both={partnerHere} splash={burst?.key} />
       <GlitterPrint at={them} clock={sparkles} ink="#FFE9EE" tip={colors.white} glow="#F2708D" />
-      <GlitterPrint at={me} clock={sparkles} ink="#EE5F80" tip="#F78FA7" glow={colors.white} />
+      <GlitterPrint at={me} clock={sparkles} ink="#FDE8F1" tip={colors.white} glow="#EC6AA4" />
       <Sparkles bits={sparkles.bits} />
+      <LiveLines lines={lines.lines} />
       {burst ? <HeartBurst key={burst.key} x={burst.x} y={burst.y} /> : null}
 
       <View style={[s.top, { paddingTop: insets.top + space(3) }]} pointerEvents="box-none">
         <IconButton icon="close" label="Close" onPress={() => router.back()} />
-        <Text style={s.title}>Thumb kiss</Text>
-        <View style={{ width: 44 }} />
+        <Text style={[s.title, { top: insets.top + space(3) }]} pointerEvents="none">
+          {draw ? 'Draw' : hide ? 'Hide and seek' : 'Touch'}
+        </Text>
+        <View style={{ flex: 1 }} />
+        <IconButton
+          icon={hide ? 'eye-outline' : 'eye-off-outline'}
+          label={hide ? 'See each other' : 'Hide and seek'}
+          disabled={state !== 'open'}
+          onPress={() => tellHide(!hide)}
+        />
+        <IconButton
+          icon={draw ? 'finger-print' : 'brush-outline'}
+          label={draw ? 'Back to touch' : 'Draw'}
+          disabled={state !== 'open'}
+          onPress={toggle}
+        />
       </View>
       <View style={[s.bottom, { paddingBottom: insets.bottom + space(8) }]} pointerEvents="box-none">
-        <Animated.Text key={hint} entering={FadeIn.duration(200)} exiting={FadeOut.duration(120)} style={s.hint}>
+        <Animated.Text key={hint} entering={FadeIn.delay(150).duration(450)} exiting={FadeOut.duration(250)} style={s.hint}>
           {hint}
         </Animated.Text>
         {state === 'open' && !partnerHere ? (
@@ -155,6 +246,9 @@ function usePrint() {
   };
 }
 
+/** Quieter than ink, still readable on the pink. */
+const SOFT = '#96485F';
+
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream, overflow: 'hidden' },
   top: {
@@ -164,10 +258,20 @@ const s = StyleSheet.create({
     right: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: space(2),
     paddingHorizontal: space(5),
   },
-  title: { fontSize: 20, fontWeight: '800', color: colors.ink },
+  title: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    lineHeight: 46,
+    fontSize: 18,
+    fontWeight: '500',
+    letterSpacing: 0.3,
+    color: SOFT,
+  },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0, alignItems: 'center', gap: space(4), paddingHorizontal: space(8) },
-  hint: { fontSize: 17, fontWeight: '700', color: colors.ink, textAlign: 'center' },
+  hint: { fontSize: 16, fontWeight: '400', letterSpacing: 0.2, color: SOFT, textAlign: 'center' },
 });

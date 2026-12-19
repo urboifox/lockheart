@@ -6,7 +6,7 @@ import { partnerPushTokens, requirePaired } from '../couples';
 import { rateLimit } from '../http';
 import { TouchRooms, type Line } from '../touch';
 
-/** Thumb kiss: the live line between two phones, and asking the other one to come. */
+/** Touch: the live line between two phones, and asking the other one to come. */
 export function kissRoutes(deps: Deps) {
   const app = new Hono<HonoEnv>();
   const rooms = new TouchRooms();
@@ -45,7 +45,7 @@ export function kissRoutes(deps: Deps) {
         tokens.map((to) => ({
           to,
           data,
-          title: `${user.display_name ?? user.username} wants a thumb kiss`,
+          title: `${user.display_name ?? user.username} is reaching for you`,
           body: 'Tap to put your finger on theirs',
           channelId: 'default',
           priority: 'high' as const,

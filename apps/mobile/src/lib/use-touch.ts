@@ -13,8 +13,13 @@ const REPLACED = 4000;
 /** React Native takes headers as a third argument; the web types don't know it. */
 const Socket = WebSocket as unknown as new (url: string, protocols: string[], options: { headers: Record<string, string> }) => WebSocket;
 
-/** The live line for thumb kiss, open while the screen is on and the app is in front. */
-export function useTouch(on: { touch: (at: Finger | null) => void; kiss: () => void }) {
+/** The live line for Touch, open while the screen is on and the app is in front. */
+export function useTouch(on: {
+  touch: (at: Finger | null) => void;
+  kiss: () => void;
+  mode: (draw: boolean) => void;
+  hide: (hide: boolean) => void;
+}) {
   const [state, setState] = useState<'connecting' | 'open' | 'elsewhere'>('connecting');
   const [partnerHere, setPartnerHere] = useState(false);
   const handlers = useRef(on);
@@ -23,15 +28,18 @@ export function useTouch(on: { touch: (at: Finger | null) => void; kiss: () => v
   });
   const socket = useRef<WebSocket | null>(null);
   const finger = useRef<Finger | null>(null);
+  const drawing = useRef(false);
   const lastSent = useRef(0);
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const say = useCallback((message: { at?: Finger | null }) => {
+  const say = useCallback((message: { at?: Finger | null; draw?: boolean; hide?: boolean }) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));
   }, []);
 
   const move = useCallback(
     (at: Finger | null) => {
+      // A line goes all the way to where you lifted.
+      if (!at && later.current) say({ at: finger.current });
       finger.current = at;
       const flush = () => {
         clearTimeout(later.current);
@@ -56,6 +64,7 @@ export function useTouch(on: { touch: (at: Finger | null) => void; kiss: () => v
 
       const lost = () => {
         setPartnerHere(false);
+        handlers.current.mode(false);
         handlers.current.touch(null);
       };
       const connect = async () => {
@@ -68,6 +77,9 @@ export function useTouch(on: { touch: (at: Finger | null) => void; kiss: () => v
           if (socket.current !== ws) return;
           tries = 0;
           setState('open');
+          // The server says so right after, if you two are still playing.
+          handlers.current.hide(false);
+          if (drawing.current) say({ draw: true });
           if (finger.current) say({ at: finger.current });
         };
         ws.onmessage = (e) => {
@@ -75,8 +87,13 @@ export function useTouch(on: { touch: (at: Finger | null) => void; kiss: () => v
           const event = JSON.parse(String(e.data)) as TouchEvent;
           if (event.type === 'partner') {
             setPartnerHere(event.here);
-            if (!event.here) handlers.current.touch(null);
+            if (!event.here) {
+              handlers.current.mode(false);
+              handlers.current.touch(null);
+            }
           } else if (event.type === 'touch') handlers.current.touch(event.at);
+          else if (event.type === 'mode') handlers.current.mode(event.draw);
+          else if (event.type === 'hide') handlers.current.hide(event.hide);
           else if (event.type === 'kiss') handlers.current.kiss();
         };
         ws.onclose = (e) => {
@@ -121,5 +138,17 @@ export function useTouch(on: { touch: (at: Finger | null) => void; kiss: () => v
     }, [say]),
   );
 
-  return { state, partnerHere, move };
+  /** Whether your own finger draws. Kept for when the line drops and comes back. */
+  const setDraw = useCallback(
+    (draw: boolean) => {
+      drawing.current = draw;
+      say({ draw });
+    },
+    [say],
+  );
+
+  /** Hide and seek, on both phones. It starts when the server tells both of you. */
+  const setHide = useCallback((hide: boolean) => say({ hide }), [say]);
+
+  return { state, partnerHere, move, setDraw, setHide };
 }

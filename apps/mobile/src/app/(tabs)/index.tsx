@@ -1,4 +1,4 @@
-import { JAR_SIZE, type DailyQuestion, type Drawing, type Jar, type Status, type StatusId, type Todo } from '@lockheart/shared';
+import type { DailyQuestion, Drawing, Jar, Status, StatusId, Todo } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -9,6 +9,7 @@ import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
 import { HeartButton } from '../../components/HeartButton';
 import { Icon, type IconName } from '../../components/Icon';
+import { JarButton } from '../../components/JarButton';
 import { StatusCard, StatusPicker } from '../../components/StatusCard';
 import { Button, IconButton, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
@@ -86,7 +87,10 @@ export default function Home() {
             You & {partnerName}
           </Text>
         </View>
-        <IconButton icon="settings-outline" label="Settings" onPress={goSettings} />
+        <View style={s.corner}>
+          {jar ? <JarButton hearts={jar.hearts} onPress={() => router.push('/jar')} /> : null}
+          <IconButton icon="settings-outline" label="Settings" onPress={goSettings} />
+        </View>
       </Animated.View>
 
       <BatteryNote />
@@ -128,19 +132,9 @@ export default function Home() {
         <HeartButton onSend={() => api.tap().then(() => {})} partnerName={partnerName} />
       </Animated.View>
 
-      <Animated.View entering={FadeInDown.delay(260).duration(450)}>
-        <Button title="Draw something" icon="brush" onPress={() => router.push('/draw')} big />
-      </Animated.View>
-
-      <Animated.View entering={FadeInDown.delay(300).duration(450)} style={s.pair}>
-        <Small icon="finger-print" title="Thumb kiss" sub="Touch from afar" onPress={() => router.push('/kiss')} />
-        <Small
-          icon="heart-half"
-          title="Love jar"
-          sub={!jar ? ' ' : jar.hearts >= JAR_SIZE ? 'Full! Open it' : `${jar.hearts} of ${JAR_SIZE} hearts`}
-          strong={!!jar && jar.hearts >= JAR_SIZE}
-          onPress={() => router.push('/jar')}
-        />
+      <Animated.View entering={FadeInDown.delay(260).duration(450)} style={s.pair}>
+        <Button title="Draw" icon="brush" onPress={() => router.push('/draw')} style={s.half} big />
+        <Button title="Touch" icon="finger-print" onPress={() => router.push('/kiss')} variant="secondary" style={s.half} big />
       </Animated.View>
 
       {question ? (
@@ -248,25 +242,6 @@ function countdownSmall(days: number | null, label: string | null): string {
   return label ? `since ${label}` : 'days since';
 }
 
-function Small({ icon, title, sub, strong, onPress }: { icon: IconName; title: string; sub: string; strong?: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [s.small, { transform: [{ scale: pressed ? 0.97 : 1 }] }]}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-    >
-      <View style={s.drawingsIcon}>
-        <Icon name={icon} size={20} color={colors.rose} />
-      </View>
-      <Text style={[s.drawingsTitle, { marginTop: space(2.5) }]}>{title}</Text>
-      <Text style={[s.drawingsSub, strong && s.waiting]} numberOfLines={1}>
-        {sub}
-      </Text>
-    </Pressable>
-  );
-}
-
 function Stat({ i, icon, big, small, onPress }: { i: number; icon: IconName; big: string; small: string; onPress?: () => void }) {
   return (
     <Animated.View entering={FadeInDown.delay(60 + i * 60).duration(400)} style={{ flex: 1 }}>
@@ -292,8 +267,9 @@ const s = StyleSheet.create({
   statBig: { fontSize: 22, fontWeight: '800', color: colors.ink, marginTop: space(1.5) },
   statSmall: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 2, lineHeight: 16 },
   drawings: { marginTop: space(3), backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },
-  pair: { flexDirection: 'row', gap: space(3), marginTop: space(3) },
-  small: { flex: 1, backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },
+  corner: { flexDirection: 'row', gap: space(2.5) },
+  pair: { flexDirection: 'row', gap: space(3) },
+  half: { flex: 1, paddingHorizontal: space(2) },
   drawingsHead: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
   drawingsIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   drawingsTitle: { fontSize: 17, fontWeight: '800', color: colors.ink },
