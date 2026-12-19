@@ -23,7 +23,7 @@ This page explains what the app stores and why.</p>
 <ul>
   <li><b>Account</b>: your username, an optional display name, and your password (stored only as a one-way hash).</li>
   <li><b>Drawings</b>: the drawings and photos you send to your partner, as image files.</li>
-  <li><b>Board, list and chat</b>: the special dates and photos you add to your board, the things you plan to do together, the messages, reactions and photos you send each other, and your answers to the question of the day. Details hidden inside photos, such as where they were taken, are removed.</li>
+  <li><b>Board, list and chat</b>: the special dates and photos you add to your board, the things you plan to do together, the messages, reactions and photos you send each other, whether they arrived and were seen, and your answers to the question of the day. Details hidden inside photos, such as where they were taken, are removed.</li>
   <li><b>Status</b>: the feeling or activity you pick. Your partner stops seeing it after a day.</li>
   <li><b>Location</b> (precise, if you allow it): your phone's last known position, updated when you open the app and sometimes when a drawing arrives. It is stored on our server and used only to show the distance between you and your partner. Your partner sees that distance, never your exact location.</li>
   <li><b>Taps and dates</b>: when you send a "thinking of you" tap, and the dates you set (together since, countdown).</li>

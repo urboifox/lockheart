@@ -13,7 +13,7 @@ import type {
   Moment,
   MomentUpdate,
   PairCreateResponse,
-  PastQuestion,
+  PastQuestionsPage,
   Reaction,
   Status,
   StatusId,
@@ -183,19 +183,24 @@ export const api = {
   removeMomentPhoto: (id: string) => request<Moment>(`/moments/${id}/photo`, { method: 'DELETE' }),
   deleteMoment: (id: string) => request(`/moments/${id}`, { method: 'DELETE' }),
 
-  messages: (before?: string) => request<MessagesPage>(`/messages${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+  messages: (opts: { before?: string; here?: boolean } = {}) =>
+    request<MessagesPage>(`/messages${opts.before ? `?before=${encodeURIComponent(opts.before)}` : opts.here ? '?here=1' : ''}`),
   sendMessage: (id: string, text: string, replyTo?: string) =>
     request<Message>('/messages', { method: 'POST', json: { id, text, replyTo } }),
   sendPhoto: (id: string, uri: string, replyTo?: string) =>
     upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id, ...(replyTo ? { replyTo } : {}) }),
   react: (id: string, reaction: Reaction | null) => request<Message>(`/messages/${id}/reaction`, { method: 'PUT', json: { reaction } }),
+  messagesArrived: () => request('/messages/arrived', { method: 'PUT' }),
+  leaveChat: () => request('/messages/away', { method: 'PUT' }),
   readMessages: () => request('/messages/read', { method: 'PUT' }),
   editMessage: (id: string, text: string) => request<Message>(`/messages/${id}`, { method: 'PUT', json: { text } }),
   deleteMessage: (id: string) => request(`/messages/${id}`, { method: 'DELETE' }),
 
   question: (day: string) => request<DailyQuestion>(`/question?day=${day}`),
   answerQuestion: (day: string, answer: string) => request<DailyQuestion>('/question', { method: 'PUT', json: { day, answer } }),
-  pastQuestions: () => request<{ items: PastQuestion[] }>('/question/past'),
+  pastQuestions: ({ saved, before }: { saved: boolean; before?: string }) =>
+    request<PastQuestionsPage>(`/question/past?limit=30${saved ? '&saved=1' : ''}${before ? `&before=${before}` : ''}`),
+  saveAnswers: (day: string, saved: boolean) => request(`/question/${day}/saved`, { method: 'PUT', json: { saved } }),
 };
 
 /** Multipart upload of an image file already on disk, plus text fields. */

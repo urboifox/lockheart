@@ -2,12 +2,12 @@ import { LEGACY_TAP_CHANNEL_ID, STATUS_IDS, STATUS_TTL_MS, type Status, type Sta
 import type { Deps, UserRow } from './context';
 import { ApiError } from './http';
 
-export type MemberRow = UserRow & { status: string | null; status_at: Date | null; chat_read_at: Date | null };
+export type MemberRow = UserRow & { status: string | null; status_at: Date | null; chat_read_at: Date | null; chat_delivered_at: Date | null };
 export type StoredFiles = { storage_key: string | null; thumb_key: string | null };
 
 export async function coupleMembers(deps: Deps, coupleId: string) {
   return deps.sql<MemberRow[]>`
-    SELECT id, username, display_name, couple_id, last_lat, last_lng, location_updated_at, status, status_at, chat_read_at
+    SELECT id, username, display_name, couple_id, last_lat, last_lng, location_updated_at, status, status_at, chat_read_at, chat_delivered_at
     FROM users WHERE couple_id = ${coupleId} ORDER BY created_at`;
 }
 

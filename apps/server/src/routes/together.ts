@@ -11,6 +11,7 @@ import {
   statusSchema,
   todoCreateSchema,
   todoUpdateSchema,
+  type ArrivedPushData,
   type ChatPushData,
   type Live,
   type Message,
@@ -74,6 +75,9 @@ const toMessage = (r: FullMessageRow, meId: string): Message => ({
   reactions: { mine: r.my_reaction, theirs: r.their_reaction },
 });
 
+/** The chat says it's open every 3 seconds; after this long without it, they left. */
+const HERE_MS = 10_000;
+
 const nameOf = (u: UserRow) => u.display_name ?? u.username;
 const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -115,6 +119,7 @@ export function togetherRoutes(deps: Deps) {
         SELECT count(*)::int AS n FROM messages m JOIN users me ON me.id = ${user.id}
         WHERE m.couple_id = ${coupleId} AND m.sender_user_id = ${partner.id}
           AND (me.chat_read_at IS NULL OR m.created_at > me.chat_read_at)`,
+      markDelivered(user.id, coupleId),
     ]);
     const live: Live = {
       tap: tap ? { id: tap.id, createdAt: tap.created_at.toISOString(), senderName: partner.display_name } : null,
@@ -284,6 +289,16 @@ export function togetherRoutes(deps: Deps) {
     return row;
   }
 
+  /** Who has the chat on screen, by when they last said so. Kept in memory: it's only true for seconds. */
+  const inChat = new Map<string, number>();
+  const isInChat = (id: string) => Date.now() - (inChat.get(id) ?? 0) < HERE_MS;
+
+  /** This user's phone has everything their partner sent so far. */
+  const markDelivered = (userId: string, coupleId: string) => sql`
+    UPDATE users u SET chat_delivered_at = newest.at
+    FROM (SELECT max(created_at) AS at FROM messages WHERE couple_id = ${coupleId} AND sender_user_id <> ${userId}) newest
+    WHERE u.id = ${userId} AND newest.at IS NOT NULL AND (u.chat_delivered_at IS NULL OR u.chat_delivered_at < newest.at)`;
+
   const fullMessages = (meId: string) => sql`
     SELECT m.*, r.id AS reply_id, r.sender_user_id AS reply_sender, left(r.body, 160) AS reply_body,
       (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id = ${meId}) AS my_reaction,
@@ -308,11 +323,14 @@ export function togetherRoutes(deps: Deps) {
     return row;
   }
 
-  async function pushMessage(user: UserRow, partnerId: string, id: string, text: string) {
+  async function pushMessage(user: UserRow, partnerId: string, id: string, text: string, isNew = true) {
     const data: ChatPushData = { type: 'chat', messageId: id };
+    const arrived: ArrivedPushData = { type: 'arrived' };
     const tokens = await partnerPushTokens(deps, partnerId);
-    await deps.pusher.send(
-      tokens.map((to) => ({
+    // Not high priority: Android limits silent high ones, and drawings need those.
+    const silent = isNew && !isInChat(partnerId) ? tokens.map((to) => ({ to, data: arrived, priority: 'normal' as const, ttl: 60 * 60 * 24 })) : [];
+    await deps.pusher.send([
+      ...tokens.map((to) => ({
         to,
         data,
         title: nameOf(user),
@@ -321,7 +339,8 @@ export function togetherRoutes(deps: Deps) {
         priority: 'high' as const,
         ttl: 60 * 60 * 24,
       })),
-    );
+      ...silent,
+    ]);
   }
 
   app.get('/messages', async (c) => {
@@ -329,7 +348,8 @@ export function togetherRoutes(deps: Deps) {
     const { coupleId, partner } = await requirePaired(deps, user);
     const q = messagesQuerySchema.safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, 'validation_failed', q.error.issues);
-    const { limit, before } = q.data;
+    const { limit, before, here } = q.data;
+    if (here) inChat.set(user.id, Date.now());
     const rows = await sql<FullMessageRow[]>`
       ${fullMessages(user.id)} WHERE m.couple_id = ${coupleId}
       ${
@@ -339,10 +359,13 @@ export function togetherRoutes(deps: Deps) {
       }
       ORDER BY m.created_at DESC, m.id DESC LIMIT ${limit + 1}`;
     const items = rows.slice(0, limit).map((r) => toMessage(r, user.id));
+    if (!before) await markDelivered(user.id, coupleId);
     const page: MessagesPage = {
       items,
       nextCursor: rows.length > limit ? items[items.length - 1]!.id : null,
       partnerReadAt: partner.chat_read_at?.toISOString() ?? null,
+      partnerDeliveredAt: partner.chat_delivered_at?.toISOString() ?? null,
+      partnerHere: isInChat(partner.id),
     };
     return c.json(page);
   });
@@ -394,6 +417,19 @@ export function togetherRoutes(deps: Deps) {
     return c.json({ ok: true });
   });
 
+  /** The phone got the push, even with the app closed. */
+  app.put('/messages/arrived', async (c) => {
+    const user = c.get('user');
+    const { coupleId } = await requirePaired(deps, user);
+    await markDelivered(user.id, coupleId);
+    return c.json({ ok: true });
+  });
+
+  app.put('/messages/away', (c) => {
+    inChat.delete(c.get('user').id);
+    return c.json({ ok: true });
+  });
+
   /** One reaction each per message; null takes it off. They hear about a new one on their own message. */
   app.put('/messages/:id/reaction', async (c) => {
     const user = c.get('user');
@@ -407,7 +443,7 @@ export function togetherRoutes(deps: Deps) {
         ON CONFLICT (message_id, user_id) DO UPDATE SET reaction = EXCLUDED.reaction
         RETURNING (xmax = 0) AS is_new`;
       if (r!.is_new && row.sender_user_id === partner.id) {
-        await pushMessage(user, partner.id, row.id, row.body ? `Reacted to “${shorten(row.body, 60)}”` : 'Reacted to your photo');
+        await pushMessage(user, partner.id, row.id, row.body ? `Reacted to “${shorten(row.body, 60)}”` : 'Reacted to your photo', false);
       }
     } else {
       await sql`DELETE FROM message_reactions WHERE message_id = ${row.id} AND user_id = ${user.id}`;

@@ -1,3 +1,4 @@
+import { api } from '../lib/api';
 import { recordPushedDrawing } from '../lib/bg-health';
 import { pingChat } from '../lib/live';
 import { syncLatestDrawing } from '../lib/lockscreen';
@@ -32,6 +33,10 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
       break;
     case 'chat':
       pingChat();
+      break;
+    case 'arrived':
+      // Turns one check into two on the other phone.
+      await api.messagesArrived().catch(() => {});
       break;
     case 'moment':
       // The board refreshes itself when it's on screen.

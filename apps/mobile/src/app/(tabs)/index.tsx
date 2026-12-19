@@ -140,7 +140,7 @@ export default function Home() {
                 <Icon name="chatbubble-ellipses" size={20} color={colors.rose} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={s.drawingsTitle}>{question.question}</Text>
+                <Text style={s.drawingsTitle}>Question of the day</Text>
                 <Text style={[s.drawingsSub, question.partnerAnswered && question.mine == null && s.waiting]} numberOfLines={1}>
                   {question.mine != null
                     ? question.partnerAnswered
@@ -148,7 +148,7 @@ export default function Home() {
                       : `Waiting for ${partnerName}`
                     : question.partnerAnswered
                       ? `${partnerName} answered, your turn`
-                      : 'Question of the day'}
+                      : 'Tap to answer'}
                 </Text>
               </View>
               <Icon name="chevron-forward" size={20} color={colors.muted} />

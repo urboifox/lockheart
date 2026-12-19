@@ -11,10 +11,11 @@ export type LockheartPush =
   | { type: 'moment'; momentId?: string }
   | { type: 'opened'; drawingId: string }
   | { type: 'question' }
+  | { type: 'arrived' }
   | { type: 'paired' }
   | { type: 'couple_updated' };
 
-const TYPES = ['drawing', 'love', 'opened', 'question', 'tap', 'chat', 'moment', 'paired', 'couple_updated'];
+const TYPES = ['drawing', 'love', 'opened', 'question', 'tap', 'chat', 'arrived', 'moment', 'paired', 'couple_updated'];
 
 export function parsePushData(input: unknown, depth = 0): LockheartPush | null {
   if (depth > 3 || input == null) return null;

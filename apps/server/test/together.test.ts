@@ -140,7 +140,7 @@ describe('chat', () => {
     const id = randomUUID();
     expect((await t.req('POST', '/messages', { token: a.token, json: { id, text: 'وحشتيني' } })).status).toBe(201);
     expect((await t.req('POST', '/messages', { token: a.token, json: { id, text: 'وحشتيني' } })).status).toBe(200);
-    expect(sentToB()).toHaveLength(1);
+    expect(sentToB().filter((p) => p.title)).toHaveLength(1);
     expect(sentToB()[0]).toMatchObject({ body: 'وحشتيني', channelId: 'chat_v1', data: { type: 'chat', messageId: id } });
 
     expect((await t.req('GET', '/live', { token: b.token })).data.unread).toBe(1);

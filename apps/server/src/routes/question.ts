@@ -1,5 +1,15 @@
 import { Hono } from 'hono';
-import { answerSchema, questionQuerySchema, type DailyQuestion, type PastQuestion, type QuestionPushData } from '@lockheart/shared';
+import {
+  answerSchema,
+  isoDateSchema,
+  pastQuestionsQuerySchema,
+  questionQuerySchema,
+  saveAnswersSchema,
+  type DailyQuestion,
+  type PastQuestion,
+  type PastQuestionsPage,
+  type QuestionPushData,
+} from '@lockheart/shared';
 import type { Deps, HonoEnv, UserRow } from '../context';
 import { partnerPushTokens, requirePaired } from '../couples';
 import { ApiError, body, rateLimit } from '../http';
@@ -22,6 +32,7 @@ export function questionRoutes(deps: Deps) {
   async function load(user: UserRow, coupleId: string, partnerId: string, day: string): Promise<DailyQuestion> {
     const rows = await sql<AnswerRow[]>`
       SELECT user_id, day, question, body FROM answers WHERE couple_id = ${coupleId} AND day = ${day}`;
+    const [kept] = await sql`SELECT 1 FROM saved_answers WHERE couple_id = ${coupleId} AND day = ${day}`;
     const mine = rows.find((r) => r.user_id === user.id)?.body ?? null;
     const theirs = rows.find((r) => r.user_id === partnerId)?.body ?? null;
     return {
@@ -30,6 +41,7 @@ export function questionRoutes(deps: Deps) {
       mine,
       theirs: mine == null ? null : theirs,
       partnerAnswered: theirs != null,
+      saved: !!kept,
     };
   }
 
@@ -82,16 +94,51 @@ export function questionRoutes(deps: Deps) {
     return c.json(result);
   });
 
-  /** Earlier days you both answered, newest first. */
+  /** Days you both answered, newest first. A day only one of you (or nobody) answered never shows up. */
   app.get('/question/past', async (c) => {
     const user = c.get('user');
     const { coupleId, partner } = await requirePaired(deps, user);
-    const items = await sql<PastQuestion[]>`
-      SELECT m.day, m.question, m.body AS mine, t.body AS theirs
-      FROM answers m JOIN answers t ON t.couple_id = m.couple_id AND t.day = m.day AND t.user_id = ${partner.id}
-      WHERE m.couple_id = ${coupleId} AND m.user_id = ${user.id}
-      ORDER BY m.day DESC LIMIT 100`;
-    return c.json({ items });
+    const q = pastQuestionsQuerySchema.safeParse(c.req.query());
+    if (!q.success) throw new ApiError(400, 'validation_failed', q.error.issues);
+    const { before, saved, limit } = q.data;
+    const both = sql`
+      SELECT m.day, m.question, m.body AS mine, t.body AS theirs, s.day IS NOT NULL AS saved
+      FROM answers m
+      JOIN answers t ON t.couple_id = m.couple_id AND t.day = m.day AND t.user_id = ${partner.id}
+      LEFT JOIN saved_answers s ON s.couple_id = m.couple_id AND s.day = m.day
+      WHERE m.couple_id = ${coupleId} AND m.user_id = ${user.id}`;
+    const [rows, [count]] = await Promise.all([
+      sql<PastQuestion[]>`
+        SELECT * FROM (${both}) b
+        WHERE true ${before ? sql`AND day < ${before}` : sql``} ${saved ? sql`AND saved` : sql``}
+        ORDER BY day DESC LIMIT ${limit + 1}`,
+      sql<{ total: number; saved: number }[]>`SELECT count(*)::int AS total, count(*) FILTER (WHERE saved)::int AS saved FROM (${both}) b`,
+    ]);
+    const items = rows.slice(0, limit);
+    const page: PastQuestionsPage = {
+      items,
+      nextBefore: rows.length > limit ? items[items.length - 1]!.day : null,
+      total: count!.total,
+      savedTotal: count!.saved,
+    };
+    return c.json(page);
+  });
+
+  /** Keeps a day's answers as a favorite, for both of you. */
+  app.put('/question/:day/saved', async (c) => {
+    const user = c.get('user');
+    const { coupleId } = await requirePaired(deps, user);
+    const day = isoDateSchema.safeParse(c.req.param('day'));
+    if (!day.success) throw new ApiError(404, 'not_found');
+    const { saved } = await body(c, saveAnswersSchema);
+    if (saved) {
+      const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM answers WHERE couple_id = ${coupleId} AND day = ${day.data}`;
+      if (row!.n < 2) throw new ApiError(404, 'not_found');
+      await sql`INSERT INTO saved_answers (couple_id, day) VALUES (${coupleId}, ${day.data}) ON CONFLICT DO NOTHING`;
+    } else {
+      await sql`DELETE FROM saved_answers WHERE couple_id = ${coupleId} AND day = ${day.data}`;
+    }
+    return c.json({ ok: true });
   });
 
   return app;

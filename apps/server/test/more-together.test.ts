@@ -173,6 +173,46 @@ it('a board photo can be added, replaced and removed, and old files go away', as
   expect((await t.req('GET', `/moments/${card.id}/image`, { token: b.token })).status).toBe(404);
 });
 
+describe('chat marks and presence', () => {
+  it('goes from sent to arrived to seen', async () => {
+    const { a, b, sentToB } = await withPush();
+    const id = randomUUID();
+    const { createdAt } = (await t.req('POST', '/messages', { token: a.token, json: { id, text: 'Hi' } })).data;
+    expect(sentToB().map((p) => [p.data.type, p.priority, !!p.title])).toEqual([['chat', 'high', true], ['arrived', 'normal', false]]);
+    const marks = async () => {
+      const { partnerDeliveredAt, partnerReadAt } = (await t.req('GET', '/messages', { token: a.token })).data;
+      return [!!partnerDeliveredAt && partnerDeliveredAt >= createdAt, !!partnerReadAt && partnerReadAt >= createdAt];
+    };
+    expect(await marks()).toEqual([false, false]);
+    expect((await t.req('PUT', '/messages/arrived', { token: b.token })).status).toBe(200);
+    expect(await marks()).toEqual([true, false]);
+    await t.req('PUT', '/messages/read', { token: b.token });
+    expect(await marks()).toEqual([true, true]);
+
+    // A newer one hasn't arrived yet; the open app reports it by itself.
+    const next = (await t.req('POST', '/messages', { token: a.token, json: { id: randomUUID(), text: 'There?' } })).data;
+    const delivered = async () => (await t.req('GET', '/messages', { token: a.token })).data.partnerDeliveredAt;
+    expect((await delivered()) >= next.createdAt).toBe(false);
+    await t.req('GET', '/live', { token: b.token });
+    expect((await delivered()) >= next.createdAt).toBe(true);
+  });
+
+  it('knows when you are both in the chat', async () => {
+    const { a, b, sentToB } = await withPush();
+    const here = async (token: string, q = '?here=1') => (await t.req('GET', `/messages${q}`, { token })).data.partnerHere;
+    expect(await here(a.token)).toBe(false);
+    expect(await here(b.token)).toBe(true);
+    expect(await here(a.token)).toBe(true);
+    // No need to ask a phone that's looking at the chat.
+    await t.req('POST', '/messages', { token: a.token, json: { id: randomUUID(), text: 'Hi' } });
+    expect(sentToB().map((p) => p.data.type)).toEqual(['chat']);
+    await t.req('PUT', '/messages/away', { token: b.token });
+    expect(await here(a.token)).toBe(false);
+    expect(await here(b.token, '')).toBe(true); // looking without being in the chat
+    expect(await here(a.token)).toBe(false);
+  });
+});
+
 describe('question of the day', () => {
   it('shows the other answer only after yours, then locks both', async () => {
     const { a, b, sentToB } = await withPush();
@@ -197,13 +237,41 @@ describe('question of the day', () => {
     expect((await answer(a.token, 'Something else')).status).toBe(409);
     expect((await answer(a.token, 'Coffee with you')).status).toBe(200); // a retry
     expect((await t.req('GET', '/question/past', { token: a.token })).data.items).toEqual([
-      { day: today, question: start.question, mine: 'Coffee with you', theirs: 'The rain' },
+      { day: today, question: start.question, mine: 'Coffee with you', theirs: 'The rain', saved: false },
     ]);
+
 
     expect((await answer(a.token, 'x', day(5))).status).toBe(400);
     expect((await answer(a.token, '  ')).status).toBe(400);
     const loner = await t.signup();
     expect((await t.req('GET', `/question?day=${today}`, { token: loner.token })).status).toBe(403);
+  });
+
+  it('keeps every day you both answered, page by page, and your favorites', async () => {
+    const { a, b } = await t.couple();
+    const coupleId = (await t.req('GET', '/me', { token: a.token })).data.coupleId;
+    const add = (d: string, userId: string, text: string) =>
+      t.sql`INSERT INTO answers (couple_id, user_id, day, question, body) VALUES (${coupleId}, ${userId}, ${d}, 'Q', ${text})`;
+    for (let i = 1; i <= 5; i++) {
+      await add(`2026-01-0${i}`, a.user.id, `a${i}`);
+      if (i !== 3) await add(`2026-01-0${i}`, b.user.id, `b${i}`); // the 3rd was ignored
+    }
+    const past = async (q = '') => (await t.req('GET', `/question/past${q}`, { token: b.token })).data;
+    const save = (token: string, d: string, saved: boolean) => t.req('PUT', `/question/${d}/saved`, { token, json: { saved } });
+    const one = await past('?limit=3');
+    expect(one).toMatchObject({ total: 4, savedTotal: 0, nextBefore: '2026-01-02' });
+    expect(one.items.map((x: any) => x.mine)).toEqual(['b5', 'b4', 'b2']);
+    const two = await past(`?limit=3&before=${one.nextBefore}`);
+    expect(two.items.map((x: any) => x.day)).toEqual(['2026-01-01']);
+    expect(two.nextBefore).toBeNull();
+
+    expect((await save(a.token, '2026-01-02', true)).status).toBe(200);
+    expect((await save(a.token, '2026-01-02', true)).status).toBe(200);
+    expect((await save(a.token, '2026-01-03', true)).status).toBe(404);
+    for (const d of ['nope', '2026-02-31', '2026-13-01']) expect((await save(a.token, d, true)).status).toBe(404);
+    expect(await past('?saved=1')).toMatchObject({ savedTotal: 1, items: [{ day: '2026-01-02', saved: true }] });
+    await save(b.token, '2026-01-02', false);
+    expect((await past('?saved=1')).items).toEqual([]);
   });
 
   it('brings a new one every day until the list is through', () => {

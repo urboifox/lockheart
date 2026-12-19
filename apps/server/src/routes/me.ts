@@ -163,7 +163,7 @@ export function meRoutes(deps: Deps) {
   app.post('/pair/leave', async (c) => {
     const user = c.get('user');
     if (!user.couple_id) return c.json(toMe(user, false));
-    await sql`UPDATE users SET couple_id = NULL, status = NULL, status_at = NULL, chat_read_at = NULL WHERE id = ${user.id}`;
+    await sql`UPDATE users SET couple_id = NULL, status = NULL, status_at = NULL, chat_read_at = NULL, chat_delivered_at = NULL WHERE id = ${user.id}`;
     await deleteCoupleIfEmpty(deps, user.couple_id);
     return c.json(toMe({ ...user, couple_id: null }, false));
   });

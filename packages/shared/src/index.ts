@@ -100,7 +100,14 @@ export const pairCreateResponseSchema = z.object({ code: z.string() });
 export type PairCreateResponse = z.infer<typeof pairCreateResponseSchema>;
 
 /** YYYY-MM-DD */
-export const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+export const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+  // No 31st of February.
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
+  }, 'Use a real date');
 
 export const countdownSchema = z.object({
   date: isoDateSchema.nullable(),
@@ -248,6 +255,8 @@ export const REACTIONS = ['heart', 'overjoyed', 'missing', 'sad', 'upset'] as co
 export type Reaction = (typeof REACTIONS)[number];
 export const reactionSchema = z.object({ reaction: z.enum(REACTIONS).nullable() });
 export const messagesQuerySchema = z.object({
+  /** Sent while the chat is on screen, so your partner can see you're there. */
+  here: z.literal('1').optional(),
   limit: z.coerce.number().int().min(1).max(100).default(40),
   before: z.uuid().optional(),
 });
@@ -270,6 +279,10 @@ export type MessagesPage = {
   nextCursor: string | null;
   /** When the partner last had the chat open, for "Seen". */
   partnerReadAt: string | null;
+  /** The newest of your messages that reached your partner's phone was sent then. */
+  partnerDeliveredAt: string | null;
+  /** Your partner has the chat open right now. */
+  partnerHere: boolean;
 };
 
 // ---------- Question of the day ----------
@@ -286,8 +299,24 @@ export type DailyQuestion = {
   /** Your partner's answer, once you have answered too. */
   theirs: string | null;
   partnerAnswered: boolean;
+  /** One of you kept this one as a favorite. */
+  saved: boolean;
 };
-export type PastQuestion = { day: string; question: string; mine: string; theirs: string };
+export type PastQuestion = { day: string; question: string; mine: string; theirs: string; saved: boolean };
+export const pastQuestionsQuerySchema = z.object({
+  before: isoDateSchema.optional(),
+  saved: z.literal('1').optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+export const saveAnswersSchema = z.object({ saved: z.boolean() });
+export type PastQuestionsPage = {
+  /** Days you both answered, newest first. */
+  items: PastQuestion[];
+  /** Pass as `before` for older ones. */
+  nextBefore: string | null;
+  total: number;
+  savedTotal: number;
+};
 
 // ---------- Live check (polled while the app is open) ----------
 
@@ -298,6 +327,8 @@ export type Live = LatestTap & { unread: number; partnerStatus: Status | null };
 /** Notification channel for chat messages (created by the app). */
 export const CHAT_CHANNEL_ID = 'chat_v1';
 export type ChatPushData = { type: 'chat'; messageId: string };
+/** Silent, next to a chat notification: asks the phone to report that messages arrived. */
+export type ArrivedPushData = { type: 'arrived' };
 export type MomentPushData = { type: 'moment'; momentId: string };
 
 export type DrawingPushData = { type: 'drawing'; drawingId: string };

@@ -1,9 +1,10 @@
 import { REACTIONS, type Reaction } from '@lockheart/shared';
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { ZoomIn } from 'react-native-reanimated';
 import { STATUS_ICONS } from '../lib/status';
-import { colors, radius, shadow, space } from '../lib/theme';
-import { Icon, type IconName } from './Icon';
+import { colors, radius, shadow } from '../lib/theme';
+import { Icon } from './Icon';
 
 const NAMES: Record<Reaction, string> = { heart: 'Love', overjoyed: 'So happy', missing: 'Missing you', sad: 'Sad', upset: 'Upset' };
 
@@ -24,69 +25,37 @@ export function ReactionPill({ reactions }: { reactions: Reaction[] }) {
   );
 }
 
-export type MessageAction = { react: Reaction | null } | 'reply' | 'pin' | 'edit' | 'delete';
-
-/** What you can do with a message: react, reply, put its photo on the board, delete your own. */
-export function MessageMenu({
-  mine,
-  canPin,
-  canEdit,
-  canDelete,
-  done,
-}: {
-  mine: Reaction | null;
-  canPin: boolean;
-  canEdit: boolean;
-  canDelete: boolean;
-  done: (a: MessageAction) => void;
-}) {
+/** Floats over the message you're holding. */
+export function ReactionBar({ mine, onPick }: { mine: Reaction | null; onPick: (r: Reaction | null) => void }) {
   return (
-    <View>
-      <View style={s.row}>
-        {REACTIONS.map((id) => {
-          const on = id === mine;
-          return (
-            <Pressable
-              key={id}
-              onPress={() => done({ react: on ? null : id })}
-              style={({ pressed }) => [s.choice, on && s.chosen, { transform: [{ scale: pressed ? 0.88 : 1 }] }]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={NAMES[id]}
-            >
-              <ReactionIcon id={id} size={id === 'heart' ? 34 : 40} />
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={{ gap: space(2), marginTop: space(4) }}>
-        <Row icon="arrow-undo-outline" label="Reply" onPress={() => done('reply')} />
-        {canPin ? <Row icon="images-outline" label="Pin to our board" onPress={() => done('pin')} /> : null}
-        {canEdit ? <Row icon="pencil" label="Edit" onPress={() => done('edit')} /> : null}
-        {canDelete ? <Row icon="trash-outline" label="Delete for both of you" onPress={() => done('delete')} danger /> : null}
-      </View>
-    </View>
+    <Animated.View entering={ZoomIn.duration(160)} style={s.bar}>
+      {REACTIONS.map((id) => {
+        const on = id === mine;
+        return (
+          <Pressable
+            key={id}
+            onPress={() => onPick(on ? null : id)}
+            style={({ pressed }) => [s.choice, on && s.chosen, { transform: [{ scale: pressed ? 0.85 : 1 }] }]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={NAMES[id]}
+          >
+            <ReactionIcon id={id} size={id === 'heart' ? 30 : 36} />
+          </Pressable>
+        );
+      })}
+    </Animated.View>
   );
 }
 
-function Row({ icon, label, onPress, danger }: { icon: IconName; label: string; onPress: () => void; danger?: boolean }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [s.action, danger && { backgroundColor: colors.dangerSoft }, pressed && { opacity: 0.7 }]}
-      accessibilityRole="button"
-    >
-      <Icon name={icon} size={22} color={danger ? colors.danger : colors.roseDark} />
-      <Text style={[s.actionText, danger && { color: colors.danger }]}>{label}</Text>
-    </Pressable>
-  );
-}
+export const REACTION_BAR = { width: 266, height: 58 };
 
 const s = StyleSheet.create({
   pill: {
     flexDirection: 'row',
     gap: 3,
-    marginTop: -9,
+    alignSelf: 'flex-start',
+    marginTop: -7,
     marginHorizontal: 10,
     paddingHorizontal: 6,
     paddingVertical: 3,
@@ -96,17 +65,18 @@ const s = StyleSheet.create({
     borderColor: colors.cream,
     ...shadow.card,
   },
-  row: { flexDirection: 'row', justifyContent: 'space-between' },
-  choice: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  chosen: { backgroundColor: colors.blush, borderWidth: 2, borderColor: colors.rose },
-  action: {
+  bar: {
+    width: REACTION_BAR.width,
+    height: REACTION_BAR.height,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space(3),
+    justifyContent: 'space-between',
+    paddingHorizontal: 7,
+    borderRadius: radius.pill,
     backgroundColor: colors.white,
-    borderRadius: radius.md,
-    paddingHorizontal: space(4),
-    minHeight: 56,
+    ...shadow.card,
+    elevation: 8,
   },
-  actionText: { fontSize: 17, fontWeight: '700', color: colors.ink },
+  choice: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  chosen: { backgroundColor: colors.blush },
 });
