@@ -1,11 +1,15 @@
 import { MAX_DRAWING_BYTES } from '@lockheart/shared';
 import {
   BlendMode,
+  BlurStyle,
   ImageFormat,
+  matchFont,
   PaintStyle,
   Skia,
   StrokeCap,
   StrokeJoin,
+  type SkCanvas,
+  type SkFont,
   type SkImage,
 } from '@shopify/react-native-skia';
 import { File, Paths } from 'expo-file-system';
@@ -18,13 +22,31 @@ export type Stroke = {
   erase: boolean;
   /** SVG path data in canvas (layout) coordinates. */
   d: string;
+  /** pen: a plain line (also shapes) · glow: neon line · fill: filled shapes (the heart brush). Default pen. */
+  style?: 'pen' | 'glow' | 'fill';
 };
+
+/** Glow brush: a blurred halo in the color plus a lighter core line. Used on screen and in the export. */
+export function glowParts(color: string, width: number) {
+  return {
+    halo: { color, width: width * 1.8, blur: Math.max(3, width * 0.8), opacity: 0.9 },
+    core: { color: mix(color, '#FFFFFF', 0.6), width: Math.max(1.5, width * 0.55) },
+  };
+}
+
+function mix(a: string, b: string, t: number): string {
+  const pa = parseInt(a.slice(1, 7), 16);
+  const pb = parseInt(b.slice(1, 7), 16);
+  const ch = (shift: number) => Math.round(((pa >> shift) & 255) * (1 - t) + ((pb >> shift) & 255) * t);
+  return `#${[16, 8, 0].map((sh) => ch(sh).toString(16).padStart(2, '0')).join('')}`;
+}
 
 /**
  * A photo on the canvas. Sits above the background color and under the ink. `cx`/`cy` is its
  * center in canvas (layout) coordinates; `w`×`h` its size at scale 1; `rotation` in radians.
  */
 export type PhotoLayer = {
+  kind: 'photo';
   id: string;
   image: SkImage;
   cx: number;
@@ -35,7 +57,67 @@ export type PhotoLayer = {
   rotation: number;
 };
 
+/** A line of text on the canvas, above the ink. Moves, resizes and rotates like a photo. */
+export type TextLayer = {
+  kind: 'text';
+  id: string;
+  text: string;
+  color: string;
+  cx: number;
+  cy: number;
+  /** Size of the text box at scale 1 (measured with TEXT_SIZE). */
+  w: number;
+  h: number;
+  scale: number;
+  rotation: number;
+};
+
+export type Layer = PhotoLayer | TextLayer;
+
 export const MAX_PHOTOS = 4;
+export const MAX_TEXTS = 6;
+export const MAX_TEXT_LENGTH = 60;
+/** Font size of text at scale 1, in canvas units. */
+export const TEXT_SIZE = 40;
+
+let font: SkFont | null = null;
+/** The text font (system sans-serif, bold), created once. */
+export function textFont(): SkFont {
+  font ??= matchFont({ fontFamily: 'sans-serif', fontSize: TEXT_SIZE, fontWeight: 'bold' });
+  return font;
+}
+
+/** Outline color that keeps text readable on any photo: dark around light text, white around dark. */
+export function textOutline(color: string): string {
+  const n = parseInt(color.slice(1, 7), 16);
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.6 ? '#3A1F2A' : '#FFFFFF';
+}
+
+/** A new text layer in the middle of the canvas (nudged down for each one already there). */
+export function newTextLayer(text: string, color: string, canvas: { width: number; height: number }, index: number): TextLayer {
+  const f = textFont();
+  const w = Math.max(f.measureText(text).width, 10) + TEXT_SIZE * 0.4;
+  return {
+    kind: 'text',
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    text,
+    color,
+    cx: canvas.width / 2,
+    cy: canvas.height * 0.4 + index * 28,
+    w,
+    h: TEXT_SIZE * 1.35,
+    // Long lines start smaller so they fit the screen.
+    scale: Math.min(1.2, (canvas.width * 0.86) / w),
+    rotation: 0,
+  };
+}
+
+/** Re-measures a text layer after its words changed. */
+export function retext(l: TextLayer, text: string, color: string): TextLayer {
+  const w = Math.max(textFont().measureText(text).width, 10) + TEXT_SIZE * 0.4;
+  return { ...l, text, color, w };
+}
 export const MIN_PHOTO_SCALE = 0.15;
 export const MAX_PHOTO_SCALE = 6;
 
@@ -44,6 +126,7 @@ export function newPhotoLayer(image: SkImage, canvas: { width: number; height: n
   const fit = Math.min(canvas.width / image.width(), canvas.height / image.height());
   const shrink = index === 0 ? 1 : 0.7;
   return {
+    kind: 'photo',
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     image,
     cx: canvas.width / 2 + index * 18,
@@ -56,7 +139,7 @@ export function newPhotoLayer(image: SkImage, canvas: { width: number; height: n
 }
 
 /** True if canvas point (x, y) lands on the layer (accounts for its move, scale and rotation). */
-export function hitsLayer(l: PhotoLayer, x: number, y: number): boolean {
+export function hitsLayer(l: Layer, x: number, y: number): boolean {
   const dx = x - l.cx;
   const dy = y - l.cy;
   const cos = Math.cos(-l.rotation);
@@ -66,9 +149,14 @@ export function hitsLayer(l: PhotoLayer, x: number, y: number): boolean {
   return Math.abs(lx) <= l.w / 2 && Math.abs(ly) <= l.h / 2;
 }
 
-/** Topmost layer under the point, if any. */
-export function layerAt(layers: PhotoLayer[], x: number, y: number): PhotoLayer | null {
-  for (let i = layers.length - 1; i >= 0; i--) if (hitsLayer(layers[i]!, x, y)) return layers[i]!;
+/** Topmost layer under the point, if any. Text sits above photos, so it's checked first. */
+export function layerAt(layers: Layer[], x: number, y: number): Layer | null {
+  for (const kind of ['text', 'photo'] as const) {
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const l = layers[i]!;
+      if (l.kind === kind && hitsLayer(l, x, y)) return l;
+    }
+  }
   return null;
 }
 
@@ -104,11 +192,11 @@ export function renderPng(opts: {
   strokes: Stroke[];
   canvasWidth: number;
   canvasHeight: number;
-  photos: PhotoLayer[];
+  layers: Layer[];
   background: string;
   outWidth: number;
 }): { bytes: Uint8Array; width: number; height: number } {
-  const { strokes, canvasWidth, canvasHeight, photos, background, outWidth } = opts;
+  const { strokes, canvasWidth, canvasHeight, layers, background, outWidth } = opts;
   const scale = outWidth / canvasWidth;
   const W = Math.round(outWidth);
   const H = Math.round(canvasHeight * scale);
@@ -120,7 +208,8 @@ export function renderPng(opts: {
   // Photos in order (first = bottom), each with its own move/scale/rotation, in canvas coordinates.
   const photoPaint = Skia.Paint();
   photoPaint.setAntiAlias(true);
-  for (const l of photos) {
+  for (const l of layers) {
+    if (l.kind !== 'photo') continue;
     canvas.save();
     canvas.scale(scale, scale);
     canvas.translate(l.cx, l.cy);
@@ -138,24 +227,74 @@ export function renderPng(opts: {
   // Strokes go on their own layer so the eraser clears ink but never the photo/background.
   canvas.saveLayer();
   canvas.scale(scale, scale);
-  for (const s of strokes) {
-    const path = Skia.Path.MakeFromSVGString(s.d);
-    if (!path) continue;
-    const paint = Skia.Paint();
-    paint.setAntiAlias(true);
-    paint.setStyle(PaintStyle.Stroke);
-    paint.setStrokeWidth(s.width);
-    paint.setStrokeCap(StrokeCap.Round);
-    paint.setStrokeJoin(StrokeJoin.Round);
-    paint.setColor(Skia.Color(s.erase ? '#000000' : s.color));
-    if (s.erase) paint.setBlendMode(BlendMode.Clear);
-    canvas.drawPath(path, paint);
-  }
+  for (const s of strokes) drawStroke(canvas, s);
   canvas.restore();
+
+  // Text on top of everything.
+  for (const l of layers) {
+    if (l.kind !== 'text') continue;
+    canvas.save();
+    canvas.scale(scale, scale);
+    canvas.translate(l.cx, l.cy);
+    canvas.rotate((l.rotation * 180) / Math.PI, 0, 0);
+    canvas.scale(l.scale, l.scale);
+    const f = textFont();
+    const x = -l.w / 2 + TEXT_SIZE * 0.2;
+    const y = TEXT_SIZE * 0.36;
+    const outline = Skia.Paint();
+    outline.setAntiAlias(true);
+    outline.setStyle(PaintStyle.Stroke);
+    outline.setStrokeWidth(TEXT_SIZE * 0.14);
+    outline.setStrokeJoin(StrokeJoin.Round);
+    outline.setColor(Skia.Color(textOutline(l.color)));
+    outline.setAlphaf(0.9);
+    canvas.drawText(l.text, x, y, outline, f);
+    const fill = Skia.Paint();
+    fill.setAntiAlias(true);
+    fill.setColor(Skia.Color(l.color));
+    canvas.drawText(l.text, x, y, fill, f);
+    canvas.restore();
+  }
   surface.flush();
 
   const image = surface.makeImageSnapshot();
   return { bytes: image.encodeToBytes(ImageFormat.PNG, 100), width: W, height: H };
+}
+
+function strokePaint(color: string, width: number): ReturnType<typeof Skia.Paint> {
+  const paint = Skia.Paint();
+  paint.setAntiAlias(true);
+  paint.setStyle(PaintStyle.Stroke);
+  paint.setStrokeWidth(width);
+  paint.setStrokeCap(StrokeCap.Round);
+  paint.setStrokeJoin(StrokeJoin.Round);
+  paint.setColor(Skia.Color(color));
+  return paint;
+}
+
+/** One stroke onto the ink layer, in canvas coordinates (same look as on screen). */
+function drawStroke(canvas: SkCanvas, s: Stroke) {
+  const path = Skia.Path.MakeFromSVGString(s.d);
+  if (!path) return;
+  if (s.erase) {
+    const paint = strokePaint('#000000', s.width);
+    paint.setBlendMode(BlendMode.Clear);
+    canvas.drawPath(path, paint);
+  } else if (s.style === 'fill') {
+    const paint = Skia.Paint();
+    paint.setAntiAlias(true);
+    paint.setColor(Skia.Color(s.color));
+    canvas.drawPath(path, paint);
+  } else if (s.style === 'glow') {
+    const { halo, core } = glowParts(s.color, s.width);
+    const h = strokePaint(halo.color, halo.width);
+    h.setAlphaf(halo.opacity);
+    h.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, halo.blur, true));
+    canvas.drawPath(path, h);
+    canvas.drawPath(path, strokePaint(core.color, core.width));
+  } else {
+    canvas.drawPath(path, strokePaint(s.color, s.width));
+  }
 }
 
 /**
@@ -166,7 +305,7 @@ export async function exportDrawingFile(opts: {
   strokes: Stroke[];
   canvasWidth: number;
   canvasHeight: number;
-  photos: PhotoLayer[];
+  layers: Layer[];
   background: string;
 }): Promise<{ file: File; width: number; height: number }> {
   const limit = MAX_DRAWING_BYTES - 64 * 1024;

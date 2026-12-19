@@ -1,23 +1,28 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut, FadeOutDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDialog } from '../components/Dialog';
-import { DrawingCanvas, type CanvasMode } from '../components/DrawingCanvas';
-import { Icon } from '../components/Icon';
+import { DrawingCanvas, type CanvasMode, type Tool } from '../components/DrawingCanvas';
+import { Icon, type IconName } from '../components/Icon';
 import { IconButton } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
+import { SHAPES, type ShapeKind } from '../lib/brushes';
 import {
   BACKGROUNDS,
   exportDrawingFile,
   loadSkImage,
   MAX_PHOTOS,
+  MAX_TEXT_LENGTH,
+  MAX_TEXTS,
   newPhotoLayer,
+  newTextLayer,
   PALETTE,
+  retext,
   SIZES,
-  type PhotoLayer,
+  type Layer,
   type Stroke,
 } from '../lib/drawing';
 import { pickPhoto } from '../lib/photo';
@@ -25,27 +30,51 @@ import { colors, radius, shadow } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
 
+const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
+  { tool: 'pen', icon: 'brush-outline', label: 'Pen' },
+  { tool: 'glow', icon: 'sparkles-outline', label: 'Glow brush' },
+  { tool: 'hearts', icon: 'heart-outline', label: 'Heart brush' },
+  { tool: 'shape', icon: 'shapes-outline', label: 'Shapes' },
+  { tool: 'eraser', icon: 'eraser', label: 'Eraser' },
+];
+
+const SHAPE_ICONS: Record<ShapeKind, IconName> = {
+  heart: 'heart-outline',
+  circle: 'ellipse-outline',
+  star: 'star-outline',
+  line: 'remove-outline',
+};
+
 export default function Draw() {
   const params = useLocalSearchParams<{ photo?: string }>();
   const insets = useSafeAreaInsets();
   const dialog = useDialog();
   const { couple } = useCouple();
   const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [redo, setRedo] = useState<Stroke[]>([]);
   const [color, setColor] = useState(PALETTE[0]!);
   const [size, setSize] = useState(SIZES[1]!);
-  const [erase, setErase] = useState(false);
+  const [tool, setTool] = useState<Tool>('pen');
+  const [shape, setShape] = useState<ShapeKind>('heart');
   const [background, setBackground] = useState(BACKGROUNDS[0]!);
   const [paletteMode, setPaletteMode] = useState<'ink' | 'paper'>('ink');
-  const [photos, setPhotos] = useState<PhotoLayer[]>([]);
+  const [layers, setLayers] = useState<Layer[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mode, setMode] = useState<CanvasMode>('draw');
   const [uiHidden, setUiHidden] = useState(false);
   const [photoLoading, setPhotoLoading] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [sending, setSending] = useState(false);
-  const photo = photos.length > 0;
+  /** Text being typed: a new one (id null) or an existing layer being edited. */
+  const [editing, setEditing] = useState<{ id: string | null; value: string } | null>(null);
 
-  /** Adds a photo as a new layer on top of the others, then switches to arranging it. */
+  const photos = layers.filter((l) => l.kind === 'photo');
+  const texts = layers.filter((l) => l.kind === 'text');
+  const hasPhoto = photos.length > 0;
+  const selected = layers.find((l) => l.id === selectedId);
+  const erase = tool === 'eraser';
+
+  /** Adds a photo as a new layer on top of the other photos, then switches to arranging it. */
   const addPhoto = async (uri: string) => {
     if (!canvasSize.width) return;
     setPhotoLoading(true);
@@ -53,7 +82,7 @@ export default function Draw() {
       const img = await loadSkImage(uri);
       if (!img) return toast('Couldn’t open that photo');
       const layer = newPhotoLayer(img, canvasSize, photos.length);
-      setPhotos((prev) => [...prev, layer]);
+      setLayers((prev) => [...prev, layer]);
       setSelectedId(layer.id);
       setMode('arrange');
     } catch {
@@ -74,12 +103,8 @@ export default function Draw() {
 
   const choosePhoto = async () => {
     if (photos.length >= MAX_PHOTOS) return toast(`Up to ${MAX_PHOTOS} photos per drawing`);
-    const choice = await dialog.choose<'camera' | 'library'>(photo ? 'Add another photo' : 'Add a photo', [
-      {
-        label: 'Choose from gallery',
-        value: 'library',
-        icon: 'images-outline',
-      },
+    const choice = await dialog.choose<'camera' | 'library'>(hasPhoto ? 'Add another photo' : 'Add a photo', [
+      { label: 'Choose from gallery', value: 'library', icon: 'images-outline' },
       { label: 'Take a photo', value: 'camera', icon: 'camera-outline' },
     ]);
     if (!choice) return;
@@ -87,8 +112,32 @@ export default function Draw() {
     if (uri) await addPhoto(uri);
   };
 
+  const startText = () => {
+    if (texts.length >= MAX_TEXTS) return toast(`Up to ${MAX_TEXTS} texts per drawing`);
+    setEditing({ id: null, value: '' });
+  };
+
+  const finishText = () => {
+    if (!editing) return;
+    const value = editing.value.trim();
+    if (editing.id) {
+      // Editing: empty text removes it.
+      const id = editing.id;
+      setLayers((prev) =>
+        value ? prev.map((l) => (l.id === id && l.kind === 'text' ? retext(l, value, l.color) : l)) : prev.filter((l) => l.id !== id),
+      );
+      if (!value) setSelectedId(null);
+    } else if (value) {
+      const layer = newTextLayer(value, color, canvasSize, texts.length);
+      setLayers((prev) => [...prev, layer]);
+      setSelectedId(layer.id);
+      setMode('arrange');
+    }
+    setEditing(null);
+  };
+
   const removeSelected = () => {
-    setPhotos((prev) => {
+    setLayers((prev) => {
       const next = prev.filter((l) => l.id !== selectedId);
       if (!next.length) setMode('draw');
       return next;
@@ -97,7 +146,7 @@ export default function Draw() {
   };
 
   const bringToFront = () => {
-    setPhotos((prev) => {
+    setLayers((prev) => {
       const l = prev.find((x) => x.id === selectedId);
       return l ? [...prev.filter((x) => x.id !== selectedId), l] : prev;
     });
@@ -108,28 +157,34 @@ export default function Draw() {
     setSelectedId(null);
   };
 
+  const addStroke = (s: Stroke) => {
+    setStrokes((prev) => [...prev, s]);
+    setRedo([]);
+  };
+  const undo = () => {
+    const last = strokes[strokes.length - 1];
+    if (!last) return;
+    setStrokes(strokes.slice(0, -1));
+    setRedo((r) => [...r, last]);
+  };
+  const redoLast = () => {
+    const next = redo[redo.length - 1];
+    if (!next) return;
+    setRedo(redo.slice(0, -1));
+    setStrokes((p) => [...p, next]);
+  };
+
   const clear = async () => {
     if (!strokes.length) return;
-    if (
-      await dialog.confirm({
-        title: 'Clear the drawing?',
-        confirmLabel: 'Clear',
-        destructive: true,
-      })
-    )
+    if (await dialog.confirm({ title: 'Clear the drawing?', confirmLabel: 'Clear', destructive: true })) {
       setStrokes([]);
+      setRedo([]);
+    }
   };
 
   const close = async () => {
-    if (!strokes.length && !photo) return router.back();
-    if (
-      await dialog.confirm({
-        title: 'Discard this drawing?',
-        confirmLabel: 'Discard',
-        destructive: true,
-      })
-    )
-      router.back();
+    if (!strokes.length && !layers.length) return router.back();
+    if (await dialog.confirm({ title: 'Discard this drawing?', confirmLabel: 'Discard', destructive: true })) router.back();
   };
 
   const send = async () => {
@@ -140,11 +195,11 @@ export default function Draw() {
         strokes,
         canvasWidth: canvasSize.width,
         canvasHeight: canvasSize.height,
-        photos,
+        layers,
         background,
       });
       try {
-        await api.uploadDrawing(file, { width, height, hasPhoto: !!photo });
+        await api.uploadDrawing(file, { width, height, hasPhoto });
       } finally {
         try {
           file.delete();
@@ -160,25 +215,32 @@ export default function Draw() {
     }
   };
 
-  const hasContent = strokes.some((s) => !s.erase) || photo || background !== BACKGROUNDS[0];
+  const pickTool = (t: Tool) => {
+    setTool(t);
+    setPaletteMode('ink');
+  };
+
+  const hasContent = strokes.some((s) => !s.erase) || layers.length > 0 || background !== BACKGROUNDS[0];
   const arranging = mode === 'arrange';
-  const showUi = !uiHidden;
+  const showUi = !uiHidden && !editing;
+  const dotColor = erase ? colors.muted : color === '#FFFFFF' ? colors.line : color;
 
   return (
     <View style={{ flex: 1, backgroundColor: '#fff' }}>
       <StatusBar hidden={uiHidden} />
       <DrawingCanvas
         mode={mode}
+        tool={tool}
+        shape={shape}
         strokes={strokes}
-        onStrokeEnd={(s) => setStrokes((prev) => [...prev, s])}
+        onStrokeEnd={addStroke}
         color={color}
-        width={erase ? size * 2 : size}
-        erase={erase}
+        size={size}
         background={background}
-        photos={photos}
+        layers={layers}
         selectedId={selectedId}
         onSelect={setSelectedId}
-        onPhotosChange={setPhotos}
+        onLayersChange={setLayers}
         onSize={setCanvasSize}
       />
 
@@ -206,46 +268,49 @@ export default function Draw() {
           <IconButton icon="close" label="Close" onPress={close} tone="glass" />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <IconButton icon="expand-outline" label="Full screen" onPress={() => setUiHidden(true)} tone="glass" />
-            <IconButton icon={photo ? 'images' : 'image-outline'} label="Add photo" onPress={choosePhoto} tone="glass" />
-            {photo && (
+            <IconButton icon={hasPhoto ? 'images' : 'image-outline'} label="Add photo" onPress={choosePhoto} tone="glass" />
+            <IconButton icon="text" label="Add text" onPress={startText} tone="glass" />
+            {layers.length > 0 && (
               <IconButton
                 icon="move-outline"
-                label="Move and resize photos"
+                label="Move and resize photos and text"
                 onPress={() => (arranging ? finishArranging() : setMode('arrange'))}
                 tone={arranging ? 'blush' : 'glass'}
               />
             )}
-            <IconButton
-              icon="arrow-undo"
-              label="Undo"
-              onPress={() => setStrokes((p) => p.slice(0, -1))}
-              disabled={!strokes.length}
-              tone="glass"
-            />
             <IconButton icon="trash-outline" label="Clear" onPress={clear} disabled={!strokes.length} tone="glass" />
           </View>
         </Animated.View>
       )}
 
-      {/* Arranging photos: replaces the drawing tools until "Done". */}
+      {/* Arranging photos and text: replaces the drawing tools until "Done". */}
       {showUi && arranging && (
         <Animated.View
           entering={FadeInUp.duration(260)}
           exiting={FadeOutDown.duration(160)}
           style={[s.bottom, { paddingBottom: insets.bottom + 12 }]}
         >
-          <Text style={s.arrangeHint}>{selectedId ? 'Drag to move · pinch to resize · twist to rotate' : 'Touch a photo to move it'}</Text>
+          <Text style={s.arrangeHint}>
+            {selectedId ? 'Drag to move · pinch to resize · twist to rotate' : 'Touch a photo or text to move it'}
+          </Text>
           <View style={s.row}>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <IconButton icon="trash-outline" label="Remove photo" onPress={removeSelected} disabled={!selectedId} tone="blush" />
+              <IconButton icon="trash-outline" label="Remove" onPress={removeSelected} disabled={!selectedId} tone="blush" />
               <IconButton
                 icon="layers-outline"
                 label="Bring to front"
                 onPress={bringToFront}
-                disabled={!selectedId || photos.length < 2}
+                disabled={!selected || layers.filter((l) => l.kind === selected.kind).length < 2}
                 tone="blush"
               />
-              <IconButton icon="add" label="Add photo" onPress={choosePhoto} disabled={photos.length >= MAX_PHOTOS} tone="blush" />
+              {selected?.kind === 'text' && (
+                <IconButton
+                  icon="create-outline"
+                  label="Edit text"
+                  onPress={() => setEditing({ id: selected.id, value: selected.text })}
+                  tone="blush"
+                />
+              )}
             </View>
             <Pressable
               onPress={finishArranging}
@@ -267,21 +332,47 @@ export default function Draw() {
           exiting={FadeOutDown.duration(180)}
           style={[s.bottom, { paddingBottom: insets.bottom + 12 }]}
         >
-          <View style={s.tabs}>
-            {(
-              [
-                ['ink', 'Ink', 'brush-outline'],
-                ['paper', photo ? 'Background (under photos)' : 'Background', 'color-fill-outline'],
-              ] as const
-            ).map(([mode, label, icon]) => (
-              <Pressable key={mode} onPress={() => setPaletteMode(mode)} style={[s.tab, paletteMode === mode && s.tabActive]}>
-                <Icon name={icon} size={16} color={paletteMode === mode ? colors.roseDark : colors.muted} />
-                <Text style={[s.tabText, paletteMode === mode && { color: colors.roseDark }]} numberOfLines={1}>
-                  {label}
-                </Text>
-              </Pressable>
-            ))}
+          <View style={s.tools}>
+            {TOOLS.map((t) => {
+              const on = paletteMode === 'ink' && tool === t.tool;
+              return (
+                <Pressable
+                  key={t.tool}
+                  onPress={() => pickTool(t.tool)}
+                  accessibilityLabel={t.label}
+                  style={[s.toolBtn, on && s.toolActive]}
+                  hitSlop={2}
+                >
+                  <Icon name={t.icon} size={21} color={on ? colors.roseDark : colors.ink} />
+                </Pressable>
+              );
+            })}
+            <View style={s.toolDivider} />
+            <Pressable
+              onPress={() => setPaletteMode((m) => (m === 'paper' ? 'ink' : 'paper'))}
+              accessibilityLabel={hasPhoto ? 'Background (under photos)' : 'Background'}
+              style={[s.toolBtn, paletteMode === 'paper' && s.toolActive]}
+              hitSlop={2}
+            >
+              <Icon name="color-fill-outline" size={21} color={paletteMode === 'paper' ? colors.roseDark : colors.ink} />
+            </Pressable>
           </View>
+
+          {paletteMode === 'ink' && tool === 'shape' && (
+            <Animated.View entering={FadeIn.duration(160)} style={s.shapes}>
+              {SHAPES.map((k) => (
+                <Pressable
+                  key={k}
+                  onPress={() => setShape(k)}
+                  accessibilityLabel={`${k} shape`}
+                  style={[s.shapeBtn, shape === k && s.shapeActive]}
+                >
+                  <Icon name={SHAPE_ICONS[k]} size={18} color={shape === k ? colors.roseDark : colors.muted} />
+                </Pressable>
+              ))}
+            </Animated.View>
+          )}
+
           <Animated.View key={paletteMode} entering={FadeIn.duration(180)} style={s.palette}>
             {(paletteMode === 'ink' ? PALETTE : BACKGROUNDS).map((c) => {
               const active = paletteMode === 'ink' ? !erase && color === c : background === c;
@@ -292,21 +383,17 @@ export default function Draw() {
                   onPress={() => {
                     if (paletteMode === 'paper') return setBackground(c);
                     setColor(c);
-                    setErase(false);
+                    if (erase) setTool('pen');
                   }}
                   hitSlop={4}
-                  style={[
-                    s.swatchRing,
-                    active && {
-                      borderColor: c === '#FFFFFF' || c === '#FFE4EA' ? colors.roseSoft : c,
-                    },
-                  ]}
+                  style={[s.swatchRing, active && { borderColor: c === '#FFFFFF' || c === '#FFE4EA' ? colors.roseSoft : c }]}
                 >
                   <View style={[s.swatch, { backgroundColor: c }, paletteMode === 'paper' && { borderRadius: 8 }]} />
                 </Pressable>
               );
             })}
           </Animated.View>
+
           <View style={s.row}>
             <View style={s.sizes}>
               {SIZES.map((w) => (
@@ -316,18 +403,16 @@ export default function Draw() {
                   style={[s.sizeBtn, size === w && s.sizeActive]}
                   accessibilityLabel={`Brush size ${w}`}
                 >
-                  <View
-                    style={{
-                      width: w,
-                      height: w,
-                      borderRadius: w,
-                      backgroundColor: erase ? colors.muted : color === '#FFFFFF' ? colors.line : color,
-                    }}
-                  />
+                  <View style={{ width: w, height: w, borderRadius: w, backgroundColor: dotColor }} />
                 </Pressable>
               ))}
-              <Pressable onPress={() => setErase((e) => !e)} style={[s.sizeBtn, erase && s.sizeActive]} accessibilityLabel="Eraser">
-                <Icon name="eraser" size={22} color={erase ? colors.roseDark : colors.ink} />
+            </View>
+            <View style={s.history}>
+              <Pressable onPress={undo} disabled={!strokes.length} accessibilityLabel="Undo" style={s.histBtn} hitSlop={4}>
+                <Icon name="arrow-undo" size={20} color={strokes.length ? colors.ink : colors.line} />
+              </Pressable>
+              <Pressable onPress={redoLast} disabled={!redo.length} accessibilityLabel="Redo" style={s.histBtn} hitSlop={4}>
+                <Icon name="arrow-redo" size={20} color={redo.length ? colors.ink : colors.line} />
               </Pressable>
             </View>
             <Pressable
@@ -352,61 +437,76 @@ export default function Draw() {
           </View>
         </Animated.View>
       )}
+
+      {/* Typing text: a calm overlay with a big preview in the chosen color. */}
+      {editing && (
+        <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(140)} style={[StyleSheet.absoluteFill, s.textOverlay]}>
+          <View style={[s.textBar, { top: insets.top + 8 }]}>
+            <Pressable onPress={() => setEditing(null)} hitSlop={10}>
+              <Text style={s.textCancel}>Cancel</Text>
+            </Pressable>
+            <Pressable onPress={finishText} hitSlop={10} style={s.textDone}>
+              <Text style={s.textDoneText}>Done</Text>
+            </Pressable>
+          </View>
+          <TextInput
+            autoFocus
+            value={editing.value}
+            onChangeText={(value) => setEditing((e) => (e ? { ...e, value } : e))}
+            onSubmitEditing={finishText}
+            maxLength={MAX_TEXT_LENGTH}
+            placeholder="Write something sweet"
+            placeholderTextColor="rgba(255,255,255,0.55)"
+            returnKeyType="done"
+            selectionColor={colors.roseSoft}
+            style={[
+              s.textInput,
+              {
+                color: editing.id
+                  ? ((layers.find((l) => l.id === editing.id) as { color?: string } | undefined)?.color ?? color)
+                  : color,
+              },
+            ]}
+          />
+        </Animated.View>
+      )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center' },
-  topBar: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
+  topBar: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
   restore: { position: 'absolute', right: 12, opacity: 0.85 },
-  arrangeHint: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.muted,
-    textAlign: 'center',
-    marginBottom: 12,
-  },
+  arrangeHint: { fontSize: 14, fontWeight: '600', color: colors.muted, textAlign: 'center', marginBottom: 12 },
   bottom: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
     paddingHorizontal: 14,
-    paddingTop: 14,
+    paddingTop: 12,
     backgroundColor: 'rgba(255,255,255,0.96)',
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     ...shadow.float,
   },
-  tabs: { flexDirection: 'row', gap: 6, marginBottom: 10 },
-  tab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
+  tools: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  toolBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  toolActive: { backgroundColor: colors.blush },
+  toolDivider: { width: 1, height: 22, backgroundColor: colors.line },
+  shapes: { flexDirection: 'row', gap: 8, marginBottom: 10, alignSelf: 'center' },
+  shapeBtn: {
+    width: 40,
     height: 32,
     borderRadius: radius.pill,
-    flexShrink: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.line,
   },
-  tabActive: { backgroundColor: colors.blush },
-  tabText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.muted,
-    flexShrink: 1,
-  },
-  palette: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
+  shapeActive: { backgroundColor: colors.blush, borderColor: colors.blush },
+  palette: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
   swatchRing: {
     width: 38,
     height: 38,
@@ -416,36 +516,28 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  swatch: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#0001',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sizes: { flexDirection: 'row', gap: 4 },
-  sizeBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  swatch: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: '#0001' },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sizes: { flexDirection: 'row', gap: 2 },
+  sizeBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   sizeActive: { backgroundColor: colors.blush },
+  history: { flexDirection: 'row' },
+  histBtn: { width: 38, height: 42, alignItems: 'center', justifyContent: 'center' },
   send: {
     backgroundColor: colors.rose,
     borderRadius: radius.pill,
-    paddingHorizontal: 22,
+    paddingHorizontal: 20,
     height: 50,
     justifyContent: 'center',
-    minWidth: 112,
+    minWidth: 104,
     alignItems: 'center',
   },
   sendRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sendText: { color: '#fff', fontWeight: '800', fontSize: 17 },
+  textOverlay: { backgroundColor: 'rgba(30,14,22,0.72)', justifyContent: 'center', paddingHorizontal: 24 },
+  textBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  textCancel: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  textDone: { backgroundColor: colors.rose, borderRadius: radius.pill, paddingHorizontal: 18, height: 38, justifyContent: 'center' },
+  textDoneText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  textInput: { fontSize: 34, fontWeight: '800', textAlign: 'center', marginBottom: 120 },
 });

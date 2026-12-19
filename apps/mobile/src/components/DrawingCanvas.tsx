@@ -1,48 +1,87 @@
-import { Canvas, Group, Image, Path, Rect } from '@shopify/react-native-skia';
+import { BlurMask, Canvas, Group, Image, Path, Rect, Text } from '@shopify/react-native-skia';
 import { useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useRotationGesture, useSimultaneousGestures } from 'react-native-gesture-handler';
+import { HeartTrail, heartSizeFor, shapePath, type ShapeKind } from '../lib/brushes';
 import {
+  glowParts,
   layerAt,
   MAX_PHOTO_SCALE,
   MIN_PHOTO_SCALE,
   pointsToPath,
-  type PhotoLayer,
+  TEXT_SIZE,
+  textFont,
+  textOutline,
+  type Layer,
   type Point,
   type Stroke,
 } from '../lib/drawing';
 import { colors } from '../lib/theme';
 
 export type CanvasMode = 'draw' | 'arrange';
+export type Tool = 'pen' | 'glow' | 'hearts' | 'shape' | 'eraser';
 
 type Props = {
   mode: CanvasMode;
+  tool: Tool;
+  shape: ShapeKind;
   strokes: Stroke[];
   onStrokeEnd: (stroke: Stroke) => void;
   color: string;
-  width: number;
-  erase: boolean;
+  /** Brush size (the eraser uses double). */
+  size: number;
   background: string;
-  photos: PhotoLayer[];
+  layers: Layer[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onPhotosChange: (update: (prev: PhotoLayer[]) => PhotoLayer[]) => void;
+  onLayersChange: (update: (prev: Layer[]) => Layer[]) => void;
   onSize: (size: { width: number; height: number }) => void;
 };
 
 const clampScale = (s: number) => Math.min(MAX_PHOTO_SCALE, Math.max(MIN_PHOTO_SCALE, s));
 
+/** One stroke as Skia elements, matching the PNG export in lib/drawing. */
+function StrokeView({ s }: { s: Stroke }) {
+  if (s.erase) {
+    return <Path path={s.d} style="stroke" strokeWidth={s.width} strokeCap="round" strokeJoin="round" color="#000000" blendMode="clear" />;
+  }
+  if (s.style === 'fill') return <Path path={s.d} color={s.color} />;
+  if (s.style === 'glow') {
+    const { halo, core } = glowParts(s.color, s.width);
+    return (
+      <Group>
+        <Path
+          path={s.d}
+          style="stroke"
+          strokeWidth={halo.width}
+          strokeCap="round"
+          strokeJoin="round"
+          color={halo.color}
+          opacity={halo.opacity}
+        >
+          <BlurMask blur={halo.blur} style="normal" respectCTM />
+        </Path>
+        <Path path={s.d} style="stroke" strokeWidth={core.width} strokeCap="round" strokeJoin="round" color={core.color} />
+      </Group>
+    );
+  }
+  return <Path path={s.d} style="stroke" strokeWidth={s.width} strokeCap="round" strokeJoin="round" color={s.color} />;
+}
+
 /**
- * Full-size Skia canvas, bottom to top: background color, photos (each movable/resizable), ink.
+ * Full-size Skia canvas, bottom to top: background color, photos, ink, text.
  * Ink is on its own layer so the eraser only removes ink.
- * In "draw" mode one finger draws; in "arrange" mode you drag, pinch and twist the photos.
+ * In "draw" mode one finger draws with the current tool; in "arrange" mode you drag, pinch and
+ * twist photos and text.
  */
 export function DrawingCanvas(props: Props) {
-  const { mode, strokes, onStrokeEnd, color, width, erase, background, photos, selectedId, onSelect, onPhotosChange, onSize } = props;
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const [current, setCurrent] = useState<string | null>(null);
+  const { mode, tool, shape, strokes, onStrokeEnd, color, size, background, layers, selectedId, onSelect, onLayersChange, onSize } =
+    props;
+  const [canvas, setCanvas] = useState({ width: 0, height: 0 });
+  const [current, setCurrent] = useState<Stroke | null>(null);
   const points = useRef<Point[]>([]);
-  // Which photo the current arrange gesture moves, plus the last pinch/rotation values seen.
+  const trail = useRef<HeartTrail | null>(null);
+  // Which layer the current arrange gesture moves, plus the last pinch/rotation values seen.
   const active = useRef<string | null>(null);
   const lastPan = useRef({ x: 0, y: 0 });
   const lastScale = useRef(1);
@@ -50,13 +89,31 @@ export function DrawingCanvas(props: Props) {
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width: w, height: h } = e.nativeEvent.layout;
-    setSize({ width: w, height: h });
+    setCanvas({ width: w, height: h });
     onSize({ width: w, height: h });
   };
 
-  const update = (id: string | null, fn: (l: PhotoLayer) => PhotoLayer) => {
+  const update = (id: string | null, fn: (l: Layer) => Layer) => {
     if (!id) return;
-    onPhotosChange((prev) => prev.map((l) => (l.id === id ? fn(l) : l)));
+    onLayersChange((prev) => prev.map((l) => (l.id === id ? fn(l) : l)));
+  };
+
+  /** The stroke being drawn, from the points so far. */
+  const build = (): Stroke | null => {
+    const pts = points.current;
+    if (!pts.length) return null;
+    switch (tool) {
+      case 'hearts':
+        return trail.current?.d ? { color, width: size, erase: false, style: 'fill', d: trail.current.d } : null;
+      case 'shape':
+        return { color, width: size, erase: false, d: shapePath(shape, pts[0]!, pts[pts.length - 1]!) };
+      case 'glow':
+        return { color, width: size, erase: false, style: 'glow', d: pointsToPath(pts) };
+      case 'eraser':
+        return { color, width: size * 2, erase: true, d: pointsToPath(pts) };
+      default:
+        return { color, width: size, erase: false, d: pointsToPath(pts) };
+    }
   };
 
   // ---- Drawing: coordinates come from the gesture system relative to this canvas, so they never jump.
@@ -67,28 +124,37 @@ export function DrawingCanvas(props: Props) {
     maxPointers: 1,
     onBegin: (e) => {
       points.current = [{ x: e.x, y: e.y }];
-      setCurrent(pointsToPath(points.current));
+      trail.current = tool === 'hearts' ? new HeartTrail(heartSizeFor(size)) : null;
+      trail.current?.add({ x: e.x, y: e.y });
+      setCurrent(tool === 'shape' ? null : build());
     },
     onUpdate: (e) => {
       const last = points.current[points.current.length - 1];
       if (last && Math.abs(last.x - e.x) < 1.5 && Math.abs(last.y - e.y) < 1.5) return;
-      points.current.push({ x: e.x, y: e.y });
-      setCurrent(pointsToPath(points.current));
+      const p = { x: e.x, y: e.y };
+      if (tool === 'shape') points.current = [points.current[0]!, p];
+      else points.current.push(p);
+      // Hearts only redraw when a new heart was dropped.
+      if (tool === 'hearts' && !trail.current?.add(p)) return;
+      setCurrent(build());
     },
     onFinalize: () => {
-      if (points.current.length) onStrokeEnd({ color, width, erase, d: pointsToPath(points.current) });
+      // A tap with the shape tool isn't a shape.
+      const s = tool === 'shape' && points.current.length < 2 ? null : build();
+      if (s) onStrokeEnd(s);
       points.current = [];
+      trail.current = null;
       setCurrent(null);
     },
   });
 
-  // ---- Arranging photos: touch one to pick it, drag to move, pinch to resize, twist to rotate.
+  // ---- Arranging: touch a photo or text to pick it, drag to move, pinch to resize, twist to rotate.
   const movePan = usePanGesture({
     enabled: mode === 'arrange',
     runOnJS: true,
     minDistance: 0,
     onBegin: (e) => {
-      const hit = layerAt(photos, e.x, e.y);
+      const hit = layerAt(layers, e.x, e.y);
       active.current = hit?.id ?? selectedId;
       if (hit) onSelect(hit.id);
       else if (!selectedId) onSelect(null);
@@ -127,48 +193,49 @@ export function DrawingCanvas(props: Props) {
   });
   const gesture = useSimultaneousGestures(drawPan, movePan, pinch, rotate);
 
-  const selected = mode === 'arrange' ? photos.find((l) => l.id === selectedId) : undefined;
+  const selected = mode === 'arrange' ? layers.find((l) => l.id === selectedId) : undefined;
+  const font = textFont();
+  const transform = (l: Layer) => [{ translateX: l.cx }, { translateY: l.cy }, { rotate: l.rotation }, { scale: l.scale }];
 
   return (
     <GestureDetector gesture={gesture}>
       <View style={StyleSheet.absoluteFill} onLayout={onLayout} collapsable={false}>
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Rect x={0} y={0} width={size.width} height={size.height} color={background} />
-          {photos.map((l) => (
-            <Group key={l.id} transform={[{ translateX: l.cx }, { translateY: l.cy }, { rotate: l.rotation }, { scale: l.scale }]}>
-              <Image image={l.image} x={-l.w / 2} y={-l.h / 2} width={l.w} height={l.h} fit="fill" />
-            </Group>
-          ))}
+          <Rect x={0} y={0} width={canvas.width} height={canvas.height} color={background} />
+          {layers.map((l) =>
+            l.kind === 'photo' ? (
+              <Group key={l.id} transform={transform(l)}>
+                <Image image={l.image} x={-l.w / 2} y={-l.h / 2} width={l.w} height={l.h} fit="fill" />
+              </Group>
+            ) : null,
+          )}
           <Group layer>
             {strokes.map((s, i) => (
-              <Path
-                key={i}
-                path={s.d}
-                style="stroke"
-                strokeWidth={s.width}
-                strokeCap="round"
-                strokeJoin="round"
-                color={s.erase ? '#000000' : s.color}
-                blendMode={s.erase ? 'clear' : 'srcOver'}
-              />
+              <StrokeView key={i} s={s} />
             ))}
-            {current ? (
-              <Path
-                path={current}
-                style="stroke"
-                strokeWidth={width}
-                strokeCap="round"
-                strokeJoin="round"
-                color={erase ? '#000000' : color}
-                blendMode={erase ? 'clear' : 'srcOver'}
-              />
-            ) : null}
+            {current ? <StrokeView s={current} /> : null}
           </Group>
-          {/* Outline of the photo being arranged (on screen only, never in the sent image). */}
+          {layers.map((l) =>
+            l.kind === 'text' ? (
+              <Group key={l.id} transform={transform(l)}>
+                <Text
+                  text={l.text}
+                  font={font}
+                  x={-l.w / 2 + TEXT_SIZE * 0.2}
+                  y={TEXT_SIZE * 0.36}
+                  color={textOutline(l.color)}
+                  opacity={0.9}
+                  style="stroke"
+                  strokeWidth={TEXT_SIZE * 0.14}
+                  strokeJoin="round"
+                />
+                <Text text={l.text} font={font} x={-l.w / 2 + TEXT_SIZE * 0.2} y={TEXT_SIZE * 0.36} color={l.color} />
+              </Group>
+            ) : null,
+          )}
+          {/* Outline of the layer being arranged (on screen only, never in the sent image). */}
           {selected ? (
-            <Group
-              transform={[{ translateX: selected.cx }, { translateY: selected.cy }, { rotate: selected.rotation }, { scale: selected.scale }]}
-            >
+            <Group transform={transform(selected)}>
               <Rect
                 x={-selected.w / 2}
                 y={-selected.h / 2}
