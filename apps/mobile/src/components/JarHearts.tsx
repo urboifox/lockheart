@@ -1,4 +1,5 @@
 import { Canvas, createPicture, Picture, Skia, PaintStyle, StrokeCap, StrokeJoin } from '@shopify/react-native-skia';
+import { JAR_SHAKE_MS } from '@lockheart/shared';
 import { useEffect, useMemo } from 'react';
 import { SensorType, useAnimatedSensor, useDerivedValue, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 import { HEART, rand, stamp } from '../lib/hearts';
@@ -46,8 +47,11 @@ const fly = (a: number[]) => {
   }
 };
 
-/** A glass jar of hearts that roll when you tilt the phone. `open`: the lid flies off and they jump out. */
-export function JarHearts({ count, open }: { count: number; open: boolean }) {
+/**
+ * A glass jar of hearts that roll when you tilt the phone. `open`: the lid flies off and they jump out.
+ * `shake`: a little while one of you waits, or harder and harder until it pops.
+ */
+export function JarHearts({ count, open, shake = 'no' }: { count: number; open: boolean; shake?: 'no' | 'little' | 'harder' }) {
   const gravity = useAnimatedSensor(SensorType.GRAVITY, { interval: 32 });
   // x, y and the place a moment before (its speed), four numbers per heart.
   const start = useMemo(() => {
@@ -62,13 +66,23 @@ export function JarHearts({ count, open }: { count: number; open: boolean }) {
   }, [count]);
   const body = useSharedValue<number[]>(start);
   const popped = useSharedValue(0);
+  // How hard it shakes, 0 to 1, and how the jar stands because of it.
+  const force = useSharedValue(0);
+  const clock = useSharedValue(0);
 
   const loop = useFrameCallback((frame) => {
     'worklet';
     const dt = Math.min(frame.timeSincePreviousFrame ?? 16, 32) / 16;
     if (open) popped.set(popped.get() + dt / 60);
+    // All gone: nothing left to move.
+    if (open && popped.get() > 2) return;
     const a = body.get().slice();
     const n = a.length / 4;
+    clock.set(clock.get() + dt / 60);
+    const now = force.get();
+    if (open || shake === 'no') force.set(Math.max(0, now - dt * 0.06));
+    else if (shake === 'little') force.set(now + (0.16 - now) * Math.min(1, dt * 0.05));
+    else force.set(Math.min(1, now + (dt * 16) / JAR_SHAKE_MS));
     if (open) {
       for (let step = Math.max(1, Math.round(dt)); step > 0; step--) fly(a);
       body.set(a);
@@ -83,8 +97,10 @@ export function JarHearts({ count, open }: { count: number; open: boolean }) {
       const j = i * 4;
       const x = a[j]!;
       const y = a[j + 1]!;
-      a[j] = x + (x - a[j + 2]!) * 0.965 + gx;
-      a[j + 1] = y + (y - a[j + 3]!) * 0.965 + gy;
+      // Shaking throws them around a bit, all differently.
+      const kick = now * now * dt;
+      a[j] = x + (x - a[j + 2]!) * 0.965 + gx + kick * 1.5 * Math.sin(clock.get() * 34 + rand(i) * 2);
+      a[j + 1] = y + (y - a[j + 3]!) * 0.965 + gy - kick * 1.9 * Math.max(0, Math.sin(clock.get() * 27 + rand(i + 4) * 7));
       a[j + 2] = x;
       a[j + 3] = y;
     }
@@ -147,13 +163,18 @@ export function JarHearts({ count, open }: { count: number; open: boolean }) {
   const picture = useDerivedValue(() => {
     const a = body.get();
     const out = popped.get();
+    const f = force.get();
+    const time = clock.get();
+    // Waiting it wiggles now and then, like it wants to open.
+    const now = f > 0.2 ? 1 : Math.max(0, Math.sin(time * 2.6));
     return createPicture((canvas) => {
       'worklet';
       const paint = Skia.Paint();
       paint.setAntiAlias(true);
       paint.setColor(Skia.Color('#FFFFFF'));
       paint.setAlphaf(0.62);
-      canvas.translate(PAD.x, PAD.y);
+      canvas.translate(PAD.x + 5 * f * f * Math.sin(time * 61), PAD.y);
+      canvas.rotate(f * now * (f > 0.2 ? 5 : 9) * Math.sin(time * (22 + 16 * f)), MIDDLE, 360);
       canvas.drawPath(glass, paint);
       for (let i = 0; i < a.length / 4; i++) {
         paint.setColor(Skia.Color(PINKS[i % PINKS.length]!));

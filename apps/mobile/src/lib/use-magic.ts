@@ -40,16 +40,15 @@ export function useMagic(messages: ChatMessage[] | null, focused: boolean) {
     if (!show) return;
     const end = SECONDS[show.magic] * 1000;
     const timers = [setTimeout(() => setShow(null), end + 80)];
+    // Right after the night: the header turns back while the liquid is getting lighter, not before.
+    if (show.magic !== 'night') timers.push(setTimeout(() => setDark(false), 700));
     if (show.magic === 'night')
       timers.push(
         setTimeout(() => setDark(true), 1300),
         setTimeout(() => setDark(false), end - 1200),
       );
     if (show.magic === 'kiss') timers.push(...KISS_AT.map((at) => setTimeout(() => setSplash((n) => n + 1), at * 1000)));
-    return () => {
-      timers.forEach(clearTimeout);
-      setDark(false);
-    };
+    return () => timers.forEach(clearTimeout);
   }, [show]);
 
   const newest = messages?.find((m) => !m.fromMe)?.createdAt;

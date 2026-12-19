@@ -339,11 +339,19 @@ export const JAR_SIZE = 100;
 export type Jar = { hearts: number; opened: number };
 export type JarMemory = { kind: 'moment' | 'drawing'; id: string };
 export type OpenedJar = Jar & { memory: JarMemory | null };
+/** How long you both have to hold it before it pops. */
+export const JAR_SHAKE_MS = 3000;
+/** From the phone: you're holding it (or not anymore), nothing for "still here". */
+export const jarReadySchema = z.object({ ready: z.boolean().optional() });
+/** `state`: is your partner looking at the jar too, are they holding it, is it shaking. `pop`: it's open. */
+export type JarEvent = { type: 'state'; here: boolean; ready: boolean; shaking: boolean } | ({ type: 'pop' } & OpenedJar);
 
 // ---------- Touch ----------
 
 /** Height of a phone screen in widths, about: makes up-down and sideways count the same on both phones. */
 export const KISS_ASPECT = 2;
+/** Once your fingers touch, they stay together until they're this far apart. */
+export const KISS_APART = 0.3;
 const fingerSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
 /**
  * A piece of a line: `n` is which line, `a` the sender's screen height in widths, `p` its next points as x, y, t.
@@ -376,6 +384,8 @@ export type DrawingPushData = { type: 'drawing'; drawingId: string };
 export type OpenedPushData = { type: 'opened'; drawingId: string };
 export type QuestionPushData = { type: 'question' };
 export type KissPushData = { type: 'kiss' };
+/** Your partner wants to open the full love jar with you. */
+export type JarPushData = { type: 'jar' };
 export type LovePushData = { type: 'love'; drawingId: string };
 export type TapPushData = { type: 'tap'; pattern: string; tapId: string };
 

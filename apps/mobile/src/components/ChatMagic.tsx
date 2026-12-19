@@ -1,7 +1,7 @@
 import { Canvas, createPicture, Picture, Skia, type SkCanvas, type SkPaint } from '@shopify/react-native-skia';
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { cancelAnimation, Easing, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useCallback, useEffect, useState } from 'react';
+import { StyleSheet } from 'react-native';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 import { DROP, HEART, rand, stamp } from '../lib/hearts';
 import { KISS_AT, SECONDS, type Magic } from '../lib/magic';
 import type { Show } from '../lib/use-magic';
@@ -161,14 +161,27 @@ function draw(canvas: SkCanvas, magic: Magic, t: number, end: number, w: number,
   }
 }
 
+/** An effect that another one takes over from melts away this slowly, while the new one comes in. */
+const MELT_MS = 1400;
+
 /** What an effect adds around the chat's own liquid, behind the messages so you can still read. */
 export function ChatMagic({ show }: { show: Show }) {
-  // These are only the liquid.
-  if (!show || show.magic === 'night' || show.magic === 'morning' || show.magic === 'laugh') return null;
-  return <Effect key={show.key} magic={show.magic} />;
+  const [last, setLast] = useState<Show>(show);
+  const [melting, setMelting] = useState<NonNullable<Show>[]>([]);
+  if (show !== last) {
+    setLast(show);
+    // At its own end there's nothing left to melt.
+    if (show && last) setMelting((all) => [...all, last]);
+  }
+  const gone = useCallback((key: number) => setMelting((all) => all.filter((m) => m.key !== key)), []);
+  return (show ? [...melting, show] : melting).map((m) => (
+    <Effect key={m.key} id={m.key} magic={m.magic} melting={m !== show} onGone={gone} />
+  ));
 }
 
-function Effect({ magic }: { magic: Magic }) {
+type EffectProps = { id: number; magic: Magic; melting: boolean; onGone: (id: number) => void };
+
+function Effect({ id, magic, melting, onGone }: EffectProps) {
   const end = SECONDS[magic];
   const t = useSharedValue(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -176,6 +189,14 @@ function Effect({ magic }: { magic: Magic }) {
     t.set(withTiming(end, { duration: end * 1000, easing: Easing.linear }));
     return () => cancelAnimation(t);
   }, [t, end]);
+  const seen = useSharedValue(1);
+  useEffect(() => {
+    if (!melting) return;
+    seen.set(withTiming(0, { duration: MELT_MS, easing: Easing.inOut(Easing.quad) }));
+    const timer = setTimeout(() => onGone(id), MELT_MS + 50);
+    return () => clearTimeout(timer);
+  }, [melting, seen, onGone, id]);
+  const style = useAnimatedStyle(() => ({ opacity: seen.get() }));
   const picture = useDerivedValue(() => {
     const now = t.get();
     return createPicture((canvas) => {
@@ -183,15 +204,17 @@ function Effect({ magic }: { magic: Magic }) {
       if (size.width) draw(canvas, magic, now, end, size.width, size.height);
     });
   });
+  // These are only the liquid.
+  if (magic === 'night' || magic === 'morning' || magic === 'laugh') return null;
   return (
-    <View
-      style={StyleSheet.absoluteFill}
+    <Animated.View
+      style={[StyleSheet.absoluteFill, style]}
       pointerEvents="none"
       onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
     >
       <Canvas style={StyleSheet.absoluteFill}>
         <Picture picture={picture} />
       </Canvas>
-    </View>
+    </Animated.View>
   );
 }

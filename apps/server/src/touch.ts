@@ -1,15 +1,14 @@
-import { KISS_ASPECT, touchSchema, type TouchEvent } from '@lockheart/shared';
+import { KISS_APART, KISS_ASPECT, touchSchema, type TouchEvent } from '@lockheart/shared';
 
 /** Close code for a connection replaced by a newer one of the same person: don't come back. */
 export const REPLACED = 4000;
 /** The app says something at least every 4 seconds; after this long without it, they're gone. */
-const GONE_MS = 12_000;
+export const GONE_MS = 12_000;
 const HOLD_MS = 250;
 /** Shorter when you can't see each other: you're moving around and would slide past. */
 const FIND_MS = 80;
 /** In screen widths. A bit further to let go than to touch, so it doesn't flicker at the edge. */
 const TOUCHING = 0.2;
-const APART = 0.3;
 
 export type Line = { send: (data: string) => void; close: (code?: number, reason?: string) => void };
 type Person = { line: Line; at: { x: number; y: number } | null; draw: boolean; seen: number };
@@ -108,16 +107,19 @@ export class TouchRooms {
     // A finger that draws doesn't kiss.
     const [a, b] = [...room.people.values()].map((p) => (p.draw ? null : p.at));
     const far = a && b ? Math.hypot(a.x - b.x, (a.y - b.y) * KISS_ASPECT) : Infinity;
-    if (far > APART) {
+    if (far > KISS_APART) {
       clearTimeout(room.hold);
       room.hold = undefined;
       room.kissed = false;
     } else if (far < TOUCHING && !room.kissed && !room.hold) {
-      room.hold = setTimeout(() => {
-        room.hold = undefined;
-        room.kissed = true;
-        for (const p of room.people.values()) this.tell(p.line, { type: 'kiss' });
-      }, room.hide ? FIND_MS : HOLD_MS);
+      room.hold = setTimeout(
+        () => {
+          room.hold = undefined;
+          room.kissed = true;
+          for (const p of room.people.values()) this.tell(p.line, { type: 'kiss' });
+        },
+        room.hide ? FIND_MS : HOLD_MS,
+      );
     }
   }
 

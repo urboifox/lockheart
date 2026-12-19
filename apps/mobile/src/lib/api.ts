@@ -13,7 +13,6 @@ import type {
   MessagesPage,
   Moment,
   MomentUpdate,
-  OpenedJar,
   PairCreateResponse,
   PastQuestionsPage,
   Reaction,
@@ -113,7 +112,6 @@ export function errorMessage(err: unknown): string {
     not_found: 'That’s not there anymore.',
     wrong_time: 'Pick a time that’s still ahead.',
     wrong_date: 'Your phone’s date looks wrong.',
-    jar_not_full: 'It isn’t full yet.',
     already_open: 'You’ve both answered, so it can’t change anymore.',
   };
   return map[err.code] ?? `Something went wrong (${err.code}).`;
@@ -203,7 +201,7 @@ export const api = {
   deleteMessage: (id: string) => request(`/messages/${id}`, { method: 'DELETE' }),
 
   jar: () => request<Jar>('/jar'),
-  openJar: () => request<OpenedJar>('/jar/open', { method: 'POST' }),
+  callForJar: () => request('/jar/call', { method: 'POST' }),
   callForKiss: () => request('/kiss/call', { method: 'POST' }),
 
   question: (day: string) => request<DailyQuestion>(`/question?day=${day}`),

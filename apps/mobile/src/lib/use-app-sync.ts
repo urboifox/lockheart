@@ -22,6 +22,17 @@ const POLL_MS = 4000;
 /** Taps older than this when first seen are not buzzed (e.g. sent hours ago while the app was closed). */
 const TAP_FRESH_MS = 2 * 60_000;
 
+let lastBuzzed: string | null = null;
+/**
+ * Their heartbeat while the app is open. Android keeps notifications silent then (see setNotificationHandler),
+ * so the app vibrates itself. The push and the live check can both bring the same tap: it buzzes once.
+ */
+function buzzTap(id: string) {
+  if (id === lastBuzzed) return;
+  lastBuzzed = id;
+  Vibration.vibrate([...HEARTBEAT.vibration]);
+}
+
 /**
  * Everything that should happen when the app is opened (or comes back to the foreground):
  * register for push, report location, catch up on a drawing whose push was missed (Doze),
@@ -73,18 +84,23 @@ export function useAppSync() {
     if (!paired) return;
     let timer: ReturnType<typeof setInterval> | null = null;
     let busy = false;
+    /** Nothing checked yet since the app came to the front. */
+    let first = true;
     const check = async () => {
       if (busy) return;
       busy = true;
+      const justOpened = first;
+      first = false;
       try {
         const { tap, unread, partnerStatus } = await api.live();
         setLive({ unread, partnerStatus });
         if (tap && tap.id !== (await getLastSeenTap())) {
           await markTapSeen(tap.id);
-          // With push working, the heartbeat notification already buzzed (even when the app was closed),
-          // so opening the app doesn't buzz again. Without push, the app buzzes for fresh taps itself.
-          if (!isPushReady() && Date.now() - new Date(tap.createdAt).getTime() < TAP_FRESH_MS) {
-            Vibration.vibrate([...HEARTBEAT.vibration]);
+          // One from before you opened the app already buzzed as a notification, if push works.
+          const fresh = Date.now() - new Date(tap.createdAt).getTime() < TAP_FRESH_MS;
+          if (fresh && (!justOpened || !isPushReady())) buzzTap(tap.id);
+          // With push there's a banner already.
+          if (fresh && !isPushReady()) {
             toast(`${tap.senderName ?? 'Your love'} is thinking of you`);
           }
         }
@@ -103,6 +119,7 @@ export function useAppSync() {
     };
     const start = () => {
       if (timer) return;
+      first = true;
       void check();
       timer = setInterval(check, POLL_MS);
     };
@@ -129,6 +146,7 @@ export function useAppSync() {
     else if (msg?.type === 'love' || msg?.type === 'opened') router.navigate({ pathname: '/drawing/[id]', params: { id: msg.drawingId } });
     else if (msg?.type === 'question') router.navigate('/question');
     else if (msg?.type === 'kiss') router.navigate('/kiss');
+    else if (msg?.type === 'jar') router.navigate('/jar');
     // Their new status: it's at the top of home.
     else if (msg?.type === 'couple_updated') router.navigate('/');
     else if (msg?.type === 'moment') {
@@ -143,6 +161,7 @@ export function useAppSync() {
       const msg = parsePushData(n.request.content.data) ?? parsePushData(n.request.trigger);
       if (!msg) return;
       if (msg.type === 'paired') void refreshMe();
+      if (msg.type === 'tap' && AppState.currentState === 'active') buzzTap(msg.tapId ?? n.request.identifier);
       void handlePush(msg);
     });
     return () => sub.remove();

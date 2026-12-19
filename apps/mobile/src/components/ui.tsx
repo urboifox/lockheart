@@ -45,16 +45,20 @@ export function Title({ children, sub }: { children: ReactNode; sub?: ReactNode 
 
 type ButtonProps = {
   title: string;
-  onPress: () => void;
+  onPress?: () => void;
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   icon?: IconName;
   loading?: boolean;
   disabled?: boolean;
   style?: ViewStyle;
   big?: boolean;
+  /** For a button you keep pressed: true when the finger goes down, false when it lifts. */
+  onHold?: (down: boolean) => void;
+  /** Drawn inside the button, under its text. */
+  behind?: ReactNode;
 };
 
-export function Button({ title, onPress, variant = 'primary', icon, loading, disabled, style, big }: ButtonProps) {
+export function Button({ title, onPress, variant = 'primary', icon, loading, disabled, style, big, onHold, behind }: ButtonProps) {
   const isDisabled = disabled || loading;
   const bg =
     variant === 'primary' ? colors.rose : variant === 'secondary' ? colors.blush : variant === 'danger' ? colors.dangerSoft : 'transparent';
@@ -63,6 +67,9 @@ export function Button({ title, onPress, variant = 'primary', icon, loading, dis
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
+      onPressIn={onHold ? () => onHold(true) : undefined}
+      onPressOut={onHold ? () => onHold(false) : undefined}
+      pressRetentionOffset={onHold ? 120 : undefined}
       disabled={isDisabled}
       style={({ pressed }) => [
         styles.button,
@@ -72,6 +79,7 @@ export function Button({ title, onPress, variant = 'primary', icon, loading, dis
         style,
       ]}
     >
+      {behind ? <View style={styles.buttonBehind}>{behind}</View> : null}
       {loading ? (
         <ActivityIndicator color={fg} />
       ) : (
@@ -165,6 +173,7 @@ export const styles = StyleSheet.create({
     marginVertical: space(1.5),
   },
   buttonBig: { minHeight: 64 },
+  buttonBehind: { ...StyleSheet.absoluteFill, borderRadius: 999, overflow: 'hidden' },
   buttonRow: { flexDirection: 'row', alignItems: 'center', gap: space(2.5) },
   buttonText: { fontSize: 17, fontWeight: '700' },
   card: { backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },

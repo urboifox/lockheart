@@ -155,7 +155,7 @@ export function ChatLiquid({ here, both, splash = 0, show = null }: Props) {
     if (!show) return;
     const next = numbers(MOODS[show.magic]);
     // Straight from one effect into another: the colors flow over too.
-    look.set(mood.get() < 0.02 ? next : withTiming(next, { duration: 1200 }));
+    look.set(mood.get() < 0.02 ? next : withTiming(next, { duration: 1800, easing: Easing.inOut(Easing.quad) }));
     const { rise, fall } = TIDE[show.magic];
     const hold = SECONDS[show.magic] - rise - fall;
     const ease = Easing.inOut(Easing.cubic);

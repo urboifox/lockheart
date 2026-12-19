@@ -1,4 +1,4 @@
-import type { Finger } from '@lockheart/shared';
+import { KISS_APART, KISS_ASPECT, type Finger } from '@lockheart/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Vibration, View, type GestureResponderEvent } from 'react-native';
@@ -43,6 +43,20 @@ export default function Touch() {
   const [hide, setHide] = useState(false);
   const [found, setFound] = useState(false);
   const hidden = hide && !found;
+
+  /** From the kiss until your fingers come apart (the server goes by the same distance). */
+  const [kissed, setKissed] = useState(false);
+  const touching = kissed && !!mine && !!theirs && Math.hypot(mine.x - theirs.x, (mine.y - theirs.y) * KISS_ASPECT) <= KISS_APART;
+  if (kissed && !touching) setKissed(false);
+  // As long as they touch, a soft hum, right after the big buzz of the kiss.
+  useEffect(() => {
+    if (!touching) return;
+    const timer = setTimeout(() => Vibration.vibrate(HUM, true), KISS_BUZZ.reduce((a, b) => a + b) + 120);
+    return () => {
+      clearTimeout(timer);
+      Vibration.cancel();
+    };
+  }, [touching]);
 
   const kissedAt = useRef(0);
   /** A short buzz, but never over the one of a kiss. */
@@ -89,7 +103,8 @@ export default function Touch() {
       }
       // A heartbeat: two beats, the second one stronger.
       kissedAt.current = Date.now();
-      Vibration.vibrate([0, 45, 90, 110]);
+      Vibration.vibrate(KISS_BUZZ);
+      setKissed(!!mine && !!theirs);
       // Between the two fingers.
       const other = theirs ?? at;
       setBurst((b) => ({ key: (b?.key ?? 0) + 1, x: ((at.x + other.x) / 2) * size.width, y: ((at.y + other.y) / 2) * size.height }));
@@ -100,7 +115,7 @@ export default function Touch() {
 
   // The closer your fingers get, the faster it beats.
   const apart = mine && theirs ? Math.hypot((mine.x - theirs.x) * size.width, (mine.y - theirs.y) * size.height) : Infinity;
-  const beat = hidden ? 0 : apart < 130 ? 260 : apart < 220 ? 430 : apart < 330 ? 700 : 0;
+  const beat = hidden || touching ? 0 : apart < 130 ? 260 : apart < 220 ? 430 : apart < 330 ? 700 : 0;
   useEffect(() => {
     if (!beat) return;
     const timer = setInterval(() => feel(beat < 300 ? 26 : 18), beat);
@@ -236,6 +251,10 @@ function usePrint() {
     show: (yes: boolean) => on.set(yes ? withSpring(1, { damping: 13, stiffness: 190 }) : withTiming(0, { duration: 220 })),
   };
 }
+
+const KISS_BUZZ = [0, 60, 80, 180];
+/** Blips this short and close feel like one gentle hum. */
+const HUM = [0, 12, 40];
 
 /** Quieter than ink, still readable on the pink. */
 const SOFT = '#96485F';

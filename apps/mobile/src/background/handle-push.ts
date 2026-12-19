@@ -45,6 +45,7 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
       // The silent 'drawing' push sent with it does the work.
     case 'question':
     case 'kiss':
+    case 'jar':
       break;
     case 'tap':
       // The notification channel already buzzed; remember it so the in-app check doesn't buzz again.

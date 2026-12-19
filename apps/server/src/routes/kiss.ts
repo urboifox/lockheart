@@ -4,12 +4,13 @@ import { Hono } from 'hono';
 import type { Deps, HonoEnv } from '../context';
 import { partnerPushTokens, requirePaired } from '../couples';
 import { rateLimit } from '../http';
+import type { JarRooms } from '../jar-rooms';
 import { TouchRooms, type Line } from '../touch';
 
-/** Touch: the live line between two phones, and asking the other one to come. */
-export function kissRoutes(deps: Deps) {
+/** Touch: the live line between two phones, and asking the other one to come. With `?room=jar` the line is for opening the love jar. */
+export function kissRoutes(deps: Deps, jar: JarRooms) {
   const app = new Hono<HonoEnv>();
-  const rooms = new TouchRooms();
+  const touch = new TouchRooms();
 
   app.get(
     '/touch',
@@ -20,6 +21,8 @@ export function kissRoutes(deps: Deps) {
     },
     upgradeWebSocket((c) => {
       const { id, couple_id: coupleId } = (c as unknown as { get: (k: 'user') => HonoEnv['Variables']['user'] }).get('user');
+      // The same address, because nginx only lets this one through.
+      const rooms = c.req.query('room') === 'jar' ? jar : touch;
       let line: Line;
       return {
         onOpen: (_e, ws) => {
@@ -38,7 +41,7 @@ export function kissRoutes(deps: Deps) {
     const user = c.get('user');
     rateLimit(deps, c, `kiss-call:${user.id}`, 12, 60 * 60_000);
     const { coupleId, partner } = await requirePaired(deps, user);
-    if (!rooms.isHere(coupleId, partner.id)) {
+    if (!touch.isHere(coupleId, partner.id)) {
       const data: KissPushData = { type: 'kiss' };
       const tokens = await partnerPushTokens(deps, partner.id);
       await deps.pusher.send(

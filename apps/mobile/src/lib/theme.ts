@@ -2,8 +2,8 @@ export const colors = {
   rose: '#E8456B',
   roseDark: '#C7304F',
   roseSoft: '#F7A9BA',
-  /** Your own messages: halfway between rose and your partner's white. */
-  mine: '#F5A9BA',
+  /** Your own messages: light enough for dark text, still clear on the pink liquid. */
+  mine: '#F9C3CF',
   blush: '#FFE4EA',
   cream: '#FFF7F8',
   ink: '#3A1F2A',

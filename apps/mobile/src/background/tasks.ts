@@ -32,7 +32,8 @@ Notifications.registerTaskAsync(BACKGROUND_NOTIFICATION_TASK).catch((err) =>
   console.warn('[task] register failed', err),
 );
 
-// Foreground presentation: show tap notifications (their channel vibrates); never show data-only ones.
+// Foreground presentation: show the banner, silently (no sound also means no vibration: use-app-sync buzzes taps itself);
+// never show data-only ones.
 Notifications.setNotificationHandler({
   handleNotification: async (n) => {
     // No banner for a message you're already looking at.
