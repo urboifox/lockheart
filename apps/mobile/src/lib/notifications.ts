@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { api } from './api';
+import { mayAsk, withPopup } from './ask-once';
 import { ensureReminderChannel, NOTIFICATION_SOUND } from './reminders';
 
 /**
@@ -53,7 +54,9 @@ export async function registerForPush(): Promise<string | null> {
   try {
     await ensureNotificationChannels();
     let perm = await Notifications.getPermissionsAsync();
-    if (!perm.granted && perm.canAskAgain) perm = await Notifications.requestPermissionsAsync();
+    if (!perm.granted && perm.canAskAgain && mayAsk('notifications')) {
+      perm = await withPopup(() => Notifications.requestPermissionsAsync());
+    }
     if (!perm.granted) return null;
     const projectId = getProjectId();
     if (!projectId) {

@@ -149,3 +149,4 @@ Choices made while building Lockheart overnight, roughly in build order. Anythin
 72. **A lock screen you pick stays**: the phone remembers when the newest drawing it handled was sent, and only something sent later replaces your lock screen. Before, it compared with the last image set, so picking an old drawing got undone within seconds.
 73. **Vibration strength** stays as is: Expo's notification channels only set the timing.
 74. **Store screenshots**: `store/design/render.sh` puts the shots in `store/screenshots-raw` into a designed frame and writes `store/screenshots`. Font: Schibsted Grotesk (OFL).
+75. **System popups once per visit** (`lib/ask-once.ts`): Android's permission and "turn on location" popups send the app to the background and back, so "No thanks" looked like reopening the app and asked again, forever. Each popup now comes at most once per time you open the app; closing one of our own popups doesn't count as opening it.
