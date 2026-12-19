@@ -122,6 +122,25 @@ describe('touch', () => {
     for (const x of [one, back]) x.ws.close();
   });
 
+  it('passes lines on point by point, only to the partner, and drops broken ones', async () => {
+    const { a, b } = await t.couple();
+    const one = await open(a.token);
+    const two = await open(b.token);
+    const ink = { n: 7, a: 2.1, p: Array.from({ length: 80 }, (_, i) => [-5000 + i, 9000 - i, i * 8]).flat() };
+    one.say({ ink: { ...ink, p: [...ink.p, 1, 2, 3] } });
+    one.say({ ink: { ...ink, a: 0 } });
+    one.say({ ink });
+    one.say({ ink: { n: 7, a: 2.1, p: [], end: true } });
+    await vi.waitFor(() =>
+      expect(two.got.filter((e) => e.type === 'ink')).toEqual([
+        { type: 'ink', ink },
+        { type: 'ink', ink: { n: 7, a: 2.1, p: [], end: true } },
+      ]),
+    );
+    expect(one.got.filter((e) => e.type === 'ink')).toEqual([]);
+    for (const x of [one, two]) x.ws.close();
+  });
+
   it('keeps couples apart, needs a partner, and a newer connection takes over', async () => {
     const first = await t.couple();
     const second = await t.couple();

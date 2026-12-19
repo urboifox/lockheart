@@ -77,6 +77,8 @@ export class TouchRooms {
       for (const p of room.people.values()) this.tell(p.line, { type: 'hide', hide: room.hide });
       this.judge(room);
     }
+    // Passed on as it is: the other phone plays the line back.
+    if (input.data.ink && other) this.tell(other.line, { type: 'ink', ink: input.data.ink });
     // Without `at` it only says "still here".
     if (input.data.at === undefined) return;
     me.at = input.data.at;

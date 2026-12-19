@@ -27,7 +27,7 @@ export function kissRoutes(deps: Deps) {
           rooms.join(coupleId!, id, line);
         },
         onMessage: (e) => {
-          if (typeof e.data === 'string' && e.data.length < 200) rooms.receive(coupleId!, id, line, e.data);
+          if (typeof e.data === 'string' && e.data.length < 4000) rooms.receive(coupleId!, id, line, e.data);
         },
         onClose: () => rooms.leave(coupleId!, id, line),
       };

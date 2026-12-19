@@ -1,4 +1,4 @@
-import type { Finger, TouchEvent } from '@lockheart/shared';
+import type { Finger, Ink, TouchEvent } from '@lockheart/shared';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -19,6 +19,7 @@ export function useTouch(on: {
   kiss: () => void;
   mode: (draw: boolean) => void;
   hide: (hide: boolean) => void;
+  ink: (ink: Ink) => void;
 }) {
   const [state, setState] = useState<'connecting' | 'open' | 'elsewhere'>('connecting');
   const [partnerHere, setPartnerHere] = useState(false);
@@ -32,14 +33,12 @@ export function useTouch(on: {
   const lastSent = useRef(0);
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const say = useCallback((message: { at?: Finger | null; draw?: boolean; hide?: boolean }) => {
+  const say = useCallback((message: { at?: Finger | null; draw?: boolean; hide?: boolean; ink?: Ink }) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));
   }, []);
 
   const move = useCallback(
     (at: Finger | null) => {
-      // A line goes all the way to where you lifted.
-      if (!at && later.current) say({ at: finger.current });
       finger.current = at;
       const flush = () => {
         clearTimeout(later.current);
@@ -94,6 +93,7 @@ export function useTouch(on: {
           } else if (event.type === 'touch') handlers.current.touch(event.at);
           else if (event.type === 'mode') handlers.current.mode(event.draw);
           else if (event.type === 'hide') handlers.current.hide(event.hide);
+          else if (event.type === 'ink') handlers.current.ink(event.ink);
           else if (event.type === 'kiss') handlers.current.kiss();
         };
         ws.onclose = (e) => {
@@ -150,5 +150,8 @@ export function useTouch(on: {
   /** Hide and seek, on both phones. It starts when the server tells both of you. */
   const setHide = useCallback((hide: boolean) => say({ hide }), [say]);
 
-  return { state, partnerHere, move, setDraw, setHide };
+  /** The next piece of the line you're drawing. */
+  const sendInk = useCallback((ink: Ink) => say({ ink }), [say]);
+
+  return { state, partnerHere, move, setDraw, setHide, sendInk };
 }

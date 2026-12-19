@@ -1,92 +1,304 @@
-import { BlurMask, Canvas, Group, Path, Skia, type SkPath } from '@shopify/react-native-skia';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
-import { makeMutable, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
+import type { Ink } from '@lockheart/shared';
+import { Canvas, createPicture, Picture, Skia, type SkPicture, type SkVertices } from '@shopify/react-native-skia';
+import { useCallback, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { useDerivedValue, useFrameCallback, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
+import { drawRibbon, extend, loose, newRibbon, type Ribbon } from '../lib/ribbon';
 
 /** A line is gone this long after the finger lifted; the last second it fades. */
 const GONE_MS = 5000;
 const FADE_MS = 1000;
 /** A very long line goes on as a new one, so its start can fade too. */
-const MAX_POINTS = 700;
+const MAX_POINTS = 900;
+const SEND_MS = 40;
+/** Numbers in one message at most, three per point. */
+const MAX_SEND = 240;
+/** Your partner's lines run this far behind, so a short hiccup on the way doesn't show. */
+const BEHIND_MS = 90;
+/** Positions travel as whole numbers: this many to the width of the sender's screen. */
+const UNIT = 10_000;
 
-type Line = { key: number; mine: boolean; path: SharedValue<SkPath>; seen: SharedValue<number> };
-/** `d`: the smooth part so far, up to halfway the last two points. */
-type Pen = { line: Line; d: string; x: number; y: number; points: number };
+type Stroke = {
+  n: number;
+  mine: boolean;
+  /** The smooth part, up to halfway the last two points. */
+  body: Ribbon;
+  midX: number;
+  midY: number;
+  /** The last bit, once it's finished. */
+  end: SkVertices[] | null;
+  points: number;
+  /** The last point, and where the line ends right now. */
+  x: number;
+  y: number;
+  tipX: number;
+  tipY: number;
+  /** Your partner's points that still have to be drawn (x, y, t), and how far it has played. */
+  queue: number[];
+  clock: number;
+  lastT: number;
+  playing: boolean;
+  over: boolean;
+  endedAt: number;
+};
+/** Your line on its way to your partner: the points not sent yet. */
+type Out = { n: number; p: number[]; from: number; sent: number; over: boolean };
+type Board = { strokes: Stroke[]; out: Out[]; next: number };
 
-const toPath = (d: string) => Skia.Path.MakeFromSVGString(d) ?? Skia.Path.Make();
-const n = (v: number) => v.toFixed(1);
+/** Yours are a slightly cooler pink, like your fingerprint. */
+const MINE: [number, number, number] = [0.957, 0.408, 0.651];
+const THEIRS: [number, number, number] = [0.961, 0.353, 0.514];
 
-/** The lines of both of you. `to` starts or continues one, `lift` ends it. */
-export function useLines() {
-  const [lines, setLines] = useState<Line[]>([]);
-  const pens = useRef<{ mine: Pen | null; theirs: Pen | null }>({ mine: null, theirs: null });
-  const key = useRef(0);
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  useEffect(() => {
-    const all = timers.current;
-    return () => all.forEach(clearTimeout);
-  }, []);
+const begin = (n: number, mine: boolean, x: number, y: number, t: number): Stroke => {
+  'worklet';
+  return {
+    n,
+    mine,
+    body: newRibbon(x, y),
+    midX: x,
+    midY: y,
+    end: null,
+    points: 1,
+    x,
+    y,
+    tipX: x + 0.1,
+    tipY: y,
+    queue: [],
+    clock: t,
+    lastT: t,
+    playing: false,
+    over: false,
+    endedAt: 0,
+  };
+};
 
-  const lift = useCallback((who: 'mine' | 'theirs') => {
-    const pen = pens.current[who];
-    if (!pen) return;
-    pens.current[who] = null;
-    pen.line.seen.set(withDelay(GONE_MS - FADE_MS, withTiming(0, { duration: FADE_MS })));
-    const timer = setTimeout(() => {
-      timers.current.delete(timer);
-      setLines((all) => all.filter((l) => l !== pen.line));
-    }, GONE_MS + 100);
-    timers.current.add(timer);
-  }, []);
+const add = (s: Stroke, x: number, y: number) => {
+  'worklet';
+  const midX = (s.x + x) / 2;
+  const midY = (s.y + y) / 2;
+  extend(s.body, s.midX, s.midY, s.x, s.y, midX, midY, s.mine ? MINE : THEIRS);
+  s.midX = midX;
+  s.midY = midY;
+  s.x = x;
+  s.y = y;
+  s.tipX = x;
+  s.tipY = y;
+  s.points++;
+};
 
-  const to = useCallback(
-    (who: 'mine' | 'theirs', x: number, y: number) => {
-      let pen = pens.current[who];
-      const from = pen && pen.points >= MAX_POINTS ? pen : null;
-      if (from) lift(who);
-      if (!pen || from) {
-        const d = `M${n(from?.x ?? x)} ${n(from?.y ?? y)}`;
-        const line: Line = {
-          key: key.current++,
-          mine: who === 'mine',
-          path: makeMutable(toPath(`${d}L${n(x + 0.1)} ${n(y)}`)),
-          seen: makeMutable(1),
-        };
-        pen = { line, d, x, y, points: 1 };
-        pens.current[who] = pen;
-        setLines((all) => [...all, line]);
-        return;
-      }
-      if (Math.hypot(x - pen.x, y - pen.y) < 1.5) return;
-      pen.d += `Q${n(pen.x)} ${n(pen.y)} ${n((pen.x + x) / 2)} ${n((pen.y + y) / 2)}`;
-      pen.x = x;
-      pen.y = y;
-      pen.points++;
-      pen.line.path.set(toPath(`${pen.d}L${n(x)} ${n(y)}`));
+const lastBit = (s: Stroke) => {
+  'worklet';
+  return loose(s.body, s.midX, s.midY, s.x, s.y, s.tipX, s.tipY, s.mine ? MINE : THEIRS);
+};
+
+const finish = (s: Stroke) => {
+  'worklet';
+  s.end = lastBit(s);
+  s.endedAt = Date.now();
+};
+
+/** Draws what your partner sent at the speed they drew it, a moment later. */
+const play = (s: Stroke, dt: number) => {
+  'worklet';
+  const q = s.queue;
+  const last = q.length ? q[q.length - 1]! : s.clock;
+  const lag = last - s.clock;
+  if (!s.playing && !s.over && lag < BEHIND_MS) return;
+  s.playing = true;
+  // Too far behind: a bit faster until it has caught up, never a jump.
+  s.clock = Math.min(last, s.clock + dt * (1 + Math.min(2, Math.max(0, lag - BEHIND_MS * 1.6) / 250)));
+  let done = 0;
+  while (done < q.length && q[done + 2]! <= s.clock) {
+    add(s, q[done]!, q[done + 1]!);
+    s.lastT = q[done + 2]!;
+    done += 3;
+  }
+  if (done) q.splice(0, done);
+  if (q.length) {
+    const k = (s.clock - s.lastT) / Math.max(1, q[2]! - s.lastT);
+    s.tipX = s.x + (q[0]! - s.x) * k;
+    s.tipY = s.y + (q[1]! - s.y) * k;
+  } else if (s.over) finish(s);
+};
+
+// These stay outside the hook: inside, React Compiler pulls small callbacks out of the worklets, and they break.
+
+/** The line you're drawing right now. */
+const current = (b: Board) => {
+  'worklet';
+  return b.strokes.findLast((s) => s.mine && !s.endedAt);
+};
+const theirs = (b: Board, n: number) => {
+  'worklet';
+  return b.strokes.find((s) => !s.mine && s.n === n);
+};
+
+/** What goes out now: every line's new points, at most every SEND_MS, and its end right away. */
+const collect = (b: Board, a: number) => {
+  'worklet';
+  const now = Date.now();
+  const inks: Ink[] = [];
+  for (const o of b.out) {
+    if (!o.over && (!o.p.length || now - o.sent < SEND_MS)) continue;
+    const p = o.p.splice(0, MAX_SEND);
+    o.sent = now;
+    const ink: Ink = { n: o.n, a, p };
+    if (o.over && !o.p.length) {
+      ink.end = true;
+      o.n = -1;
+    }
+    inks.push(ink);
+  }
+  if (inks.length) b.out = b.out.filter((o) => o.n >= 0);
+  return inks;
+};
+
+const advance = (b: Board, dt: number) => {
+  'worklet';
+  const now = Date.now();
+  for (const s of b.strokes) if (!s.mine && !s.endedAt) play(s, dt);
+  b.strokes = b.strokes.filter((s) => !s.endedAt || now - s.endedAt < GONE_MS);
+};
+
+/**
+ * The lines of both of you. They're drawn apart from the rest of the app, so nothing else going on
+ * can hold them up. `send` gets your points in small batches; your partner's go into `receive`.
+ */
+export function useLines(size: { width: number; height: number }, drawing: boolean, send: (ink: Ink) => void, onBegin: () => void) {
+  const { width, height } = size;
+  // A new start every visit, so your partner never mixes up two lines.
+  const [start] = useState<Board>(() => ({ strokes: [], out: [], next: Math.floor(Math.random() * 1e9) }));
+  // Changed in place, only on the UI thread; `tick` says when to draw again.
+  const board = useSharedValue<Board>(start);
+  const tick = useSharedValue(0);
+
+  useFrameCallback((frame) => {
+    'worklet';
+    const b = board.get();
+    for (const ink of collect(b, height / width)) scheduleOnRN(send, ink);
+    if (!b.strokes.length) return;
+    advance(b, Math.min(frame.timeSincePreviousFrame ?? 16, 100));
+    tick.set(tick.get() + 1);
+  });
+
+  const pan = usePanGesture({
+    enabled: drawing,
+    minDistance: 0,
+    maxPointers: 1,
+    shouldCancelWhenOutside: false,
+    onBegin: (e) => {
+      'worklet';
+      const b = board.get();
+      const now = Date.now();
+      b.strokes.push(begin(b.next, true, e.x, e.y, 0));
+      b.out.push({ n: b.next++, p: toSend(e.x, e.y, 0, width, height), from: now, sent: 0, over: false });
+      scheduleOnRN(onBegin);
     },
-    [lift],
+    onUpdate: (e) => {
+      'worklet';
+      const b = board.get();
+      const now = Date.now();
+      let s = current(b);
+      let o = b.out[b.out.length - 1];
+      if (!s || !o || Math.hypot(e.x - s.x, e.y - s.y) < 1) return;
+      if (s.points >= MAX_POINTS) {
+        finish(s);
+        o.over = true;
+        s = begin(b.next, true, s.x, s.y, 0);
+        o = { n: b.next++, p: toSend(s.x, s.y, 0, width, height), from: now, sent: 0, over: false };
+        b.strokes.push(s);
+        b.out.push(o);
+      }
+      add(s, e.x, e.y);
+      o.p.push(...toSend(e.x, e.y, now - o.from, width, height));
+    },
+    onFinalize: () => {
+      'worklet';
+      const b = board.get();
+      const s = current(b);
+      if (s) finish(s);
+      for (const o of b.out) o.over = true;
+    },
+  });
+
+  /** The same shape on any screen: in the middle, as big as fits. */
+  const receive = useCallback(
+    (ink: Ink) => {
+      scheduleOnUI(() => {
+        'worklet';
+        const k = Math.min(width, height / ink.a);
+        const points: number[] = [];
+        for (let i = 0; i + 2 < ink.p.length; i += 3) {
+          points.push(width / 2 + (ink.p[i]! / UNIT) * k, height / 2 + (ink.p[i + 1]! / UNIT) * k, ink.p[i + 2]!);
+        }
+        const b = board.get();
+        let s = theirs(b, ink.n);
+        if (s?.endedAt) return;
+        if (!s) {
+          if (!points.length) return;
+          s = begin(ink.n, false, points[0]!, points[1]!, points[2]!);
+          points.splice(0, 3);
+          b.strokes.push(s);
+        }
+        s.queue.push(...points);
+        if (ink.end) s.over = true;
+      });
+    },
+    [board, width, height],
   );
-  return { lines, to, lift };
+
+  /** Your partner stopped drawing or left: what they have drawn still plays to its end. */
+  const endTheirs = useCallback(() => {
+    scheduleOnUI(() => {
+      'worklet';
+      for (const s of board.get().strokes) if (!s.mine) s.over = true;
+    });
+  }, [board]);
+
+  const picture = useDerivedValue(() => {
+    tick.get();
+    const { strokes } = board.get();
+    const now = Date.now();
+    return createPicture((canvas) => {
+      'worklet';
+      if (!strokes.length) return;
+      const paint = Skia.Paint();
+      paint.setAntiAlias(true);
+      paint.setColor(Skia.Color('#FFFFFF'));
+      for (const s of strokes) {
+        paint.setAlphaf(s.endedAt ? Math.max(0, Math.min(1, (GONE_MS - (now - s.endedAt)) / FADE_MS)) : 1);
+        drawRibbon(canvas, paint, [...s.body.baked, s.end ?? lastBit(s)]);
+      }
+    });
+  });
+
+  return { pan, picture, receive, endTheirs };
 }
 
-/** Glowing pink lines: a wide soft glow, the color, and a bright middle. Yours are a slightly cooler pink, like your fingerprint. */
-export function LiveLines({ lines }: { lines: Line[] }) {
+const toSend = (x: number, y: number, t: number, width: number, height: number) => {
+  'worklet';
+  return [Math.round(((x - width / 2) / width) * UNIT), Math.round(((y - height / 2) / width) * UNIT), t];
+};
+
+/** Put it over the screen: while you draw it takes the touches, otherwise they go through. */
+export function LiveLines({
+  pan,
+  picture,
+  drawing,
+}: {
+  pan: ReturnType<typeof usePanGesture>;
+  picture: SharedValue<SkPicture>;
+  drawing: boolean;
+}) {
   return (
-    <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-      {lines.map(({ key, mine, path, seen }) => {
-        const stroke = { path, style: 'stroke', strokeCap: 'round', strokeJoin: 'round' } as const;
-        return (
-          <Group key={key} opacity={seen}>
-            <Path {...stroke} strokeWidth={22} color={mine ? 'rgba(238,80,150,0.55)' : 'rgba(240,70,115,0.55)'}>
-              <BlurMask blur={13} style="normal" />
-            </Path>
-            <Path {...stroke} strokeWidth={9} color={mine ? '#F468A6' : '#F55A83'} />
-            <Path {...stroke} strokeWidth={3.4} color="#FFF3F7">
-              <BlurMask blur={1} style="normal" />
-            </Path>
-          </Group>
-        );
-      })}
-    </Canvas>
+    <GestureDetector gesture={pan}>
+      <View style={StyleSheet.absoluteFill} collapsable={false} pointerEvents={drawing ? 'auto' : 'none'}>
+        <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Picture picture={picture} />
+        </Canvas>
+      </View>
+    </GestureDetector>
   );
 }

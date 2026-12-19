@@ -68,15 +68,19 @@ export default function LoveJar() {
   }
   const full = jar.hearts >= JAR_SIZE;
   return (
-    <View style={[s.screen, { paddingBottom: insets.bottom + space(6) }]}>
+    <View style={[s.screen, { paddingTop: insets.top + HEADER, paddingBottom: insets.bottom + space(6) }]}>
       <View style={s.stage}>
         {/* Not running behind another screen; new hearts or an emptied jar start it fresh. */}
-        {focused ? <JarHearts key={`${jar.hearts}`} count={jar.hearts} open={open} /> : null}
+        {focused ? <JarHearts key={`${jar.opened}-${jar.hearts}`} count={jar.hearts} open={open} /> : null}
       </View>
       <Animated.View entering={FadeIn.duration(300)} style={s.texts}>
-        <Text style={s.count}>{full ? 'It’s full!' : `${jar.hearts} of ${JAR_SIZE} hearts`}</Text>
+        <Text style={s.count}>{open ? 'Here it comes' : full ? 'It’s full!' : `${jar.hearts} of ${JAR_SIZE} hearts`}</Text>
         <Muted style={{ textAlign: 'center' }}>
-          {full ? 'There’s an old memory of you two inside.' : 'Every message, drawing and heart tap drops one in.'}
+          {open
+            ? 'An old memory of you two.'
+            : full
+              ? 'There’s an old memory of you two inside.'
+              : 'Every message, drawing and heart tap drops one in.'}
         </Muted>
         {jar.opened ? (
           <View style={s.opened}>
@@ -85,14 +89,29 @@ export default function LoveJar() {
           </View>
         ) : null}
       </Animated.View>
-      {full ? <Button title="Open it" icon="heart" onPress={() => void pop()} loading={opening && !open} disabled={open} big /> : null}
+      {full ? (
+        <Button
+          title="Open it"
+          icon="heart"
+          onPress={() => void pop()}
+          loading={opening && !open}
+          disabled={open}
+          style={open ? s.gone : undefined}
+          big
+        />
+      ) : null}
     </View>
   );
 }
 
+/** The header lies over the screen, so the hearts can fly past it. */
+const HEADER = 56;
+
 const s = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space(8), backgroundColor: colors.cream },
   screen: { flex: 1, backgroundColor: colors.cream, paddingHorizontal: space(6), gap: space(6) },
+  // Still takes its place, so nothing jumps.
+  gone: { opacity: 0 },
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   texts: { alignItems: 'center', gap: space(1) },
   opened: {

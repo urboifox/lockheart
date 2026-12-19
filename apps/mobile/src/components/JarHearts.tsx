@@ -13,6 +13,39 @@ const glass = Skia.Path.MakeFromSVGString(
   'M62 44C62 58 14 66 14 104V312C14 342 32 360 62 360H218C248 360 266 342 266 312V104C266 66 218 58 218 44Z',
 )!;
 
+const MIDDLE = 140;
+/** The top of the glass: above it they're out. */
+const MOUTH = 44;
+/** How far from the middle a heart may be at this height, on its way out: it gets narrower to the mouth. */
+const room = (y: number) => {
+  'worklet';
+  const k = Math.max(0, Math.min(1, (y - MOUTH) / 170));
+  return 60 + 47 * k * k * (3 - 2 * k);
+};
+
+/** One moment of flying out: together through the mouth, then each its own way, and down. */
+const fly = (a: number[]) => {
+  'worklet';
+  for (let j = 0; j < a.length; j += 4) {
+    const x = a[j]!;
+    const y = a[j + 1]!;
+    let vy = (y - a[j + 3]!) * 0.965 + 0.44;
+    let vx = (x - a[j + 2]!) * 0.985;
+    if (y > MOUTH && vy < 0) {
+      vx = (x - MIDDLE) * (room(y + vy) / room(y) - 1);
+      // Out: now it spreads, and slows down enough to stay on the screen.
+      if (y + vy <= MOUTH) {
+        vx = (x - MIDDLE) * 0.06 + (rand(j + 3) - 0.5) * 11;
+        vy = -8 - 11 * rand(j + 6);
+      }
+    }
+    a[j] = x + vx;
+    a[j + 1] = y + vy;
+    a[j + 2] = x;
+    a[j + 3] = y;
+  }
+};
+
 /** A glass jar of hearts that roll when you tilt the phone. `open`: the lid flies off and they jump out. */
 export function JarHearts({ count, open }: { count: number; open: boolean }) {
   const gravity = useAnimatedSensor(SensorType.GRAVITY, { interval: 32 });
@@ -36,6 +69,11 @@ export function JarHearts({ count, open }: { count: number; open: boolean }) {
     if (open) popped.set(popped.get() + dt / 60);
     const a = body.get().slice();
     const n = a.length / 4;
+    if (open) {
+      for (let step = Math.max(1, Math.round(dt)); step > 0; step--) fly(a);
+      body.set(a);
+      return;
+    }
     const g = gravity.sensor.get();
     // Reanimated reports where the pull goes: held upright, y is about -9.8.
     // Lying flat there's hardly any pull to a side; keep a little downwards so they never float.
@@ -50,44 +88,42 @@ export function JarHearts({ count, open }: { count: number; open: boolean }) {
       a[j + 2] = x;
       a[j + 3] = y;
     }
-    if (!open) {
-      // Only neighbours from top to bottom are compared, so 100 hearts stay light.
-      const order: number[] = [];
-      for (let i = 0; i < n; i++) order.push(i);
-      order.sort((p, q) => a[p * 4 + 1]! - a[q * 4 + 1]!);
-      for (let round = 0; round < 3; round++) {
-        for (let p = 0; p < n; p++) {
-          const i = order[p]! * 4;
-          for (let q = p + 1; q < n; q++) {
-            const k = order[q]! * 4;
-            const dy = a[k + 1]! - a[i + 1]!;
-            if (dy > 2 * R + 6) break;
-            const dx = a[k]! - a[i]!;
-            const d2 = dx * dx + dy * dy;
-            if (d2 >= 4 * R * R) continue;
-            const d = Math.sqrt(d2) || 0.01;
-            const push = ((2 * R - d) / d) * 0.5;
-            a[i] = a[i]! - dx * push;
-            a[i + 1] = a[i + 1]! - dy * push;
-            a[k] = a[k]! + dx * push;
-            a[k + 1] = a[k + 1]! + dy * push;
-          }
+    // Only neighbours from top to bottom are compared, so 100 hearts stay light.
+    const order: number[] = [];
+    for (let i = 0; i < n; i++) order.push(i);
+    order.sort((p, q) => a[p * 4 + 1]! - a[q * 4 + 1]!);
+    for (let round = 0; round < 3; round++) {
+      for (let p = 0; p < n; p++) {
+        const i = order[p]! * 4;
+        for (let q = p + 1; q < n; q++) {
+          const k = order[q]! * 4;
+          const dy = a[k + 1]! - a[i + 1]!;
+          if (dy > 2 * R + 6) break;
+          const dx = a[k]! - a[i]!;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= 4 * R * R) continue;
+          const d = Math.sqrt(d2) || 0.01;
+          const push = ((2 * R - d) / d) * 0.5;
+          a[i] = a[i]! - dx * push;
+          a[i + 1] = a[i + 1]! - dy * push;
+          a[k] = a[k]! + dx * push;
+          a[k + 1] = a[k + 1]! + dy * push;
         }
-        for (let i = 0; i < n; i++) {
-          const j = i * 4;
-          let x = Math.max(BOX.left + R, Math.min(BOX.right - R, a[j]!));
-          let y = Math.max(BOX.top + R, Math.min(BOX.bottom - R, a[j + 1]!));
-          const cx = x < BOX.left + BOX.corner ? BOX.left + BOX.corner : x > BOX.right - BOX.corner ? BOX.right - BOX.corner : x;
-          const cy = y > BOX.bottom - BOX.corner ? BOX.bottom - BOX.corner : y < BOX.top + BOX.corner ? BOX.top + BOX.corner : y;
-          const d = Math.hypot(x - cx, y - cy);
-          const most = BOX.corner - R;
-          if (cx !== x && cy !== y && d > most) {
-            x = cx + ((x - cx) / d) * most;
-            y = cy + ((y - cy) / d) * most;
-          }
-          a[j] = x;
-          a[j + 1] = y;
+      }
+      for (let i = 0; i < n; i++) {
+        const j = i * 4;
+        let x = Math.max(BOX.left + R, Math.min(BOX.right - R, a[j]!));
+        let y = Math.max(BOX.top + R, Math.min(BOX.bottom - R, a[j + 1]!));
+        const cx = x < BOX.left + BOX.corner ? BOX.left + BOX.corner : x > BOX.right - BOX.corner ? BOX.right - BOX.corner : x;
+        const cy = y > BOX.bottom - BOX.corner ? BOX.bottom - BOX.corner : y < BOX.top + BOX.corner ? BOX.top + BOX.corner : y;
+        const d = Math.hypot(x - cx, y - cy);
+        const most = BOX.corner - R;
+        if (cx !== x && cy !== y && d > most) {
+          x = cx + ((x - cx) / d) * most;
+          y = cy + ((y - cy) / d) * most;
         }
+        a[j] = x;
+        a[j + 1] = y;
       }
     }
     body.set(a);
@@ -100,8 +136,9 @@ export function JarHearts({ count, open }: { count: number; open: boolean }) {
     body.modify((a) => {
       'worklet';
       for (let i = 0; i < a.length / 4; i++) {
-        a[i * 4 + 2] = a[i * 4]! - (a[i * 4]! - 140) * 0.05 - (rand(i) - 0.5) * 8;
-        a[i * 4 + 3] = a[i * 4 + 1]! + 17 + 15 * rand(i + 9);
+        // Further down needs a harder push to make it out.
+        a[i * 4 + 2] = a[i * 4]!;
+        a[i * 4 + 3] = a[i * 4 + 1]! + 23 + 0.04 * (a[i * 4 + 1]! - MOUTH) + 10 * rand(i + 9);
       }
       return a;
     });

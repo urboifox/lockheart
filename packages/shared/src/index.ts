@@ -345,11 +345,22 @@ export type OpenedJar = Jar & { memory: JarMemory | null };
 /** Height of a phone screen in widths, about: makes up-down and sideways count the same on both phones. */
 export const KISS_ASPECT = 2;
 const fingerSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+/**
+ * A piece of a line: `n` is which line, `a` the sender's screen height in widths, `p` its next points as x, y, t.
+ * x and y count from the middle of the screen, 10000 to its width; t is in ms since the line began.
+ */
+const inkSchema = z.object({
+  n: z.number().int().min(0),
+  a: z.number().min(0.2).max(5),
+  p: z.array(z.number().int().min(-100_000).max(100_000_000)).max(240),
+  end: z.boolean().optional(),
+});
+export type Ink = z.infer<typeof inkSchema>;
 /** From the phone: where the finger is (0 to 1 across the screen), null when it lifts, nothing for "still here". `draw`: from now on this finger draws, or not anymore. `hide`: hide and seek, for both phones. */
-export const touchSchema = z.object({ at: fingerSchema.nullable().optional(), draw: z.boolean().optional(), hide: z.boolean().optional() });
+export const touchSchema = z.object({ at: fingerSchema.nullable().optional(), draw: z.boolean().optional(), hide: z.boolean().optional(), ink: inkSchema.optional() });
 export type Finger = z.infer<typeof fingerSchema>;
 /** `mode`: whether your partner's finger draws. */
-export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'mode'; draw: boolean } | { type: 'hide'; hide: boolean } | { type: 'kiss' };
+export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'mode'; draw: boolean } | { type: 'hide'; hide: boolean } | { type: 'ink'; ink: Ink } | { type: 'kiss' };
 
 // ---------- Push payloads ----------
 

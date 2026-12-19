@@ -33,11 +33,11 @@ export default function Touch() {
   const them = usePrint();
   const sparkles = useSparkles(me, them);
   const [draw, setDraw] = useState(false);
-  const iDraw = useRef(false);
+  /** Something drawn since you picked up the brush: the hint can go. */
+  const [drew, setDrew] = useState(false);
   // Refs too: the first point can come in before the next render.
   const theyDraw = useRef(false);
   const [theyDrawNow, setTheyDrawNow] = useState(false);
-  const lines = useLines();
 
   // Hide and seek: you don't see or feel your partner's finger until you touch it. It stays found until one of you lifts.
   const [hide, setHide] = useState(false);
@@ -56,6 +56,7 @@ export default function Touch() {
     move,
     setDraw: tellDraw,
     setHide: tellHide,
+    sendInk,
   } = useTouch({
     // Your partner's finger starts or stops drawing; yours stays what it is.
     mode: (next) => {
@@ -63,19 +64,16 @@ export default function Touch() {
       setTheyDrawNow(next);
       setTheirs(null);
       them.show(false);
-      lines.lift('theirs');
+      lines.endTheirs();
     },
+    ink: (ink) => lines.receive(ink),
     hide: (next) => {
       setHide(next);
       setFound(false);
       them.show(!next && !!theirs);
     },
     touch: (at) => {
-      if (theyDraw.current) {
-        if (at) lines.to('theirs', at.x * size.width, at.y * size.height);
-        else lines.lift('theirs');
-        return;
-      }
+      if (theyDraw.current) return;
       setTheirs(at);
       if (at && !theirs && !hidden) feel(18);
       if (at) them.to(at.x * size.width, at.y * size.height, !theirs);
@@ -98,6 +96,8 @@ export default function Touch() {
     },
   });
 
+  const lines = useLines(size, draw, sendInk, () => setDrew(true));
+
   // The closer your fingers get, the faster it beats.
   const apart = mine && theirs ? Math.hypot((mine.x - theirs.x) * size.width, (mine.y - theirs.y) * size.height) : Infinity;
   const beat = hidden ? 0 : apart < 130 ? 260 : apart < 220 ? 430 : apart < 330 ? 700 : 0;
@@ -110,11 +110,6 @@ export default function Touch() {
   const onMove = (e: GestureResponderEvent) => {
     const { pageX, pageY } = e.nativeEvent;
     const at = { x: Math.max(0, Math.min(1, pageX / size.width)), y: Math.max(0, Math.min(1, pageY / size.height)) };
-    if (iDraw.current) {
-      lines.to('mine', pageX, pageY);
-      move(at);
-      return;
-    }
     if (!mine) feel(14);
     me.to(pageX, pageY, true);
     me.show(true);
@@ -122,7 +117,6 @@ export default function Touch() {
     move(at);
   };
   const onLift = () => {
-    lines.lift('mine');
     me.show(false);
     setMine(null);
     move(null);
@@ -134,9 +128,9 @@ export default function Touch() {
 
   const toggle = () => {
     onLift();
-    iDraw.current = !iDraw.current;
-    setDraw(iDraw.current);
-    tellDraw(iDraw.current);
+    setDrew(false);
+    setDraw(!draw);
+    tellDraw(!draw);
   };
 
   const ask = async () => {
@@ -159,7 +153,7 @@ export default function Touch() {
         : !partnerHere
           ? `Waiting for ${name}`
           : draw
-            ? lines.lines.length
+            ? drew
               ? ''
               : `Draw a little something for ${name}`
             : theyDrawNow
@@ -184,7 +178,7 @@ export default function Touch() {
     <View
       style={s.screen}
       onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
-      onStartShouldSetResponder={() => true}
+      onStartShouldSetResponder={() => !draw}
       onResponderTerminationRequest={() => false}
       onResponderGrant={onMove}
       onResponderMove={onMove}
@@ -195,7 +189,7 @@ export default function Touch() {
       <GlitterPrint at={them} clock={sparkles} ink="#FFE9EE" tip={colors.white} glow="#F2708D" />
       <GlitterPrint at={me} clock={sparkles} ink="#FDE8F1" tip={colors.white} glow="#EC6AA4" />
       <Sparkles bits={sparkles.bits} />
-      <LiveLines lines={lines.lines} />
+      <LiveLines pan={lines.pan} picture={lines.picture} drawing={draw} />
       {burst ? <HeartBurst key={burst.key} x={burst.x} y={burst.y} /> : null}
 
       <View style={[s.top, { paddingTop: insets.top + space(3) }]} pointerEvents="box-none">
