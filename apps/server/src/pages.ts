@@ -23,7 +23,7 @@ This page explains what the app stores and why.</p>
 <ul>
   <li><b>Account</b>: your username, an optional display name, and your password (stored only as a one-way hash).</li>
   <li><b>Drawings</b>: the drawings and photos you send to your partner, as image files.</li>
-  <li><b>Approximate location</b>: your phone's last known position, updated when you open the app. It is used only to show the distance between you and your partner, and only your partner sees that distance (never your exact location).</li>
+  <li><b>Location</b> (precise, if you allow it): your phone's last known position, updated when you open the app and sometimes when a drawing arrives. It is stored on our server and used only to show the distance between you and your partner. Your partner sees that distance, never your exact location.</li>
   <li><b>Taps and dates</b>: when you send a "thinking of you" tap, and the dates you set (together since, countdown).</li>
   <li><b>Push token</b>: an identifier so your phone can receive your partner's drawings and taps.</li>
 </ul>
