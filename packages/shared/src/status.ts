@@ -14,7 +14,8 @@ export const STATUSES = [
   { id: 'family', label: 'With family', kind: 'doing', notice: 'is with family' },
   { id: 'working', label: 'Working', kind: 'doing', notice: 'is working' },
   { id: 'studying', label: 'Studying', kind: 'doing', notice: 'is studying' },
-  { id: 'watching', label: 'Watching', kind: 'doing', notice: 'is watching something' },
+  // Was "Watching". The id stays, so saved statuses and phones with an older version keep working.
+  { id: 'watching', label: 'Playing', kind: 'doing', notice: 'is playing' },
   { id: 'driving', label: 'On the way', kind: 'doing', notice: 'is on the way' },
 ] as const;
 
