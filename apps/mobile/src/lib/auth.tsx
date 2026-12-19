@@ -4,6 +4,7 @@ import { api, ApiRequestError, setUnauthorizedHandler } from './api';
 import { getJson, setJson } from './kv';
 import { setHandledSentAt, setLastAppliedDrawingId } from './prefs';
 import { getToken, setToken } from './session';
+import { clearMoments } from './moments';
 import { resetWidgets } from './widget';
 
 type AuthState =
@@ -25,6 +26,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading', me: null });
 
   const setMe = useCallback((me: Me) => {
+    if (!me.paired) clearMoments();
     setState({ status: 'signedIn', me });
     void setJson(ME_KEY, me);
   }, []);
@@ -34,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await setJson(ME_KEY, null);
     await setLastAppliedDrawingId(null);
     await setHandledSentAt(null);
+    clearMoments();
     setState({ status: 'signedOut', me: null });
     void resetWidgets();
   }, []);

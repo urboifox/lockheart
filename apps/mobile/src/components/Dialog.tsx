@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +19,8 @@ type Request = {
   resolve: (v: unknown) => void;
   /** Set for a date sheet instead of a list of actions. */
   date?: { value: string | null; maxToday?: boolean };
+  /** Set for a sheet with its own content. */
+  Content?: ComponentType<{ done: (v: unknown) => void }>;
 };
 
 type DialogApi = {
@@ -28,6 +30,8 @@ type DialogApi = {
   confirm(opts: { title: string; message?: string; confirmLabel: string; destructive?: boolean }): Promise<boolean>;
   /** Calendar sheet. Resolves to the chosen day as YYYY-MM-DD, or null if cancelled. */
   pickDate(opts: { title: string; value: string | null; maxToday?: boolean }): Promise<string | null>;
+  /** Sheet with its own content. Resolves to what the content passes to `done`, or null if dismissed. */
+  sheet<T>(Content: ComponentType<{ done: (v: T | null) => void }>): Promise<T | null>;
 };
 
 const Ctx = createContext<DialogApi | null>(null);
@@ -84,6 +88,10 @@ export function DialogProvider({ children }: { children: ReactNode }) {
           resolve: (v) => resolve(v === true),
         });
       }),
+    sheet: (Content) =>
+      new Promise((resolve) => {
+        open({ title: '', actions: [], Content: Content as Request['Content'], resolve: resolve as (v: unknown) => void });
+      }),
     pickDate: ({ title, value, maxToday }) =>
       new Promise<string | null>((resolve) => {
         open({
@@ -109,7 +117,9 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             style={[s.sheet, { paddingBottom: insets.bottom + space(4) }]}
           >
             <View style={s.handle} />
-            {req.date ? (
+            {req.Content ? (
+              <req.Content done={close} />
+            ) : req.date ? (
               <CalendarSheet title={req.title} value={req.date.value} maxToday={req.date.maxToday} onDone={close} />
             ) : (
               <>

@@ -92,4 +92,19 @@ export function formatDate(isoDate: string): string {
   return new Date(y, m - 1, d).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** "Today", "12 days ago", "2 years, 3 months ago", "in 5 days". */
+export function sinceDate(isoDate: string, now = new Date()): string {
+  const days = daysUntilLocal(isoDate, now);
+  if (days === 0) return 'Today';
+  const n = Math.abs(days);
+  const [y, m, d] = isoDate.split('-').map(Number) as [number, number, number];
+  const [from, to] = days < 0 ? [new Date(y, m - 1, d), now] : [now, new Date(y, m - 1, d)];
+  const months = (to.getFullYear() - from.getFullYear()) * 12 + to.getMonth() - from.getMonth() - (to.getDate() < from.getDate() ? 1 : 0);
+  const count = (v: number, unit: string) => `${v} ${unit}${v === 1 ? '' : 's'}`;
+  const years = Math.floor(months / 12);
+  const span =
+    months < 1 ? count(n, 'day') : years < 1 ? count(months, 'month') : count(years, 'year') + (months % 12 ? `, ${count(months % 12, 'month')}` : '');
+  return days < 0 ? `${span} ago` : `in ${span}`;
+}
+
 export const initial = (name: string | null) => (name?.trim()[0] ?? '?').toUpperCase();

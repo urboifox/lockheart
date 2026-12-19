@@ -1,5 +1,6 @@
 import { HEARTBEAT } from '@lockheart/shared';
 import * as Notifications from 'expo-notifications';
+import { router } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { AppState, Vibration } from 'react-native';
 import { handlePush } from '../background/handle-push';
@@ -7,6 +8,7 @@ import { parsePushData } from '../background/push-data';
 import { api } from './api';
 import { useAuth } from './auth';
 import { checkMissedPush } from './bg-health';
+import { setLive, showOnBoard } from './live';
 import { syncLatestDrawing } from './lockscreen';
 import { reportLocation } from './location';
 import { ensureNotificationChannels, isPushReady, registerForPush } from './notifications';
@@ -40,6 +42,7 @@ export function useAppSync() {
   useEffect(() => {
     if (!signedIn) {
       pushRegistered.current = false;
+      setLive({ unread: 0, partnerStatus: undefined });
       return;
     }
     let cancelled = false;
@@ -74,7 +77,8 @@ export function useAppSync() {
       if (busy) return;
       busy = true;
       try {
-        const { tap } = await api.latestTap();
+        const { tap, unread, partnerStatus } = await api.live();
+        setLive({ unread, partnerStatus });
         if (tap && tap.id !== (await getLastSeenTap())) {
           await markTapSeen(tap.id);
           // With push working, the heartbeat notification already buzzed (even when the app was closed),
@@ -113,6 +117,21 @@ export function useAppSync() {
       sub.remove();
     };
   }, [paired]);
+
+  // Tapping a notification opens what it's about.
+  const opened = Notifications.useLastNotificationResponse();
+  useEffect(() => {
+    if (!paired || !opened) return;
+    // Forget it, or it would open again after the app reloads.
+    Notifications.clearLastNotificationResponse();
+    const msg = parsePushData(opened.notification.request.content.data) ?? parsePushData(opened.notification.request.trigger);
+    if (msg?.type === 'chat') router.navigate('/chat');
+    else if (msg?.type === 'love') router.navigate({ pathname: '/drawing/[id]', params: { id: msg.drawingId } });
+    else if (msg?.type === 'moment') {
+      if (msg.momentId) showOnBoard(msg.momentId);
+      router.navigate('/board');
+    }
+  }, [paired, opened]);
 
   useEffect(() => {
     if (!signedIn) return;

@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { countdownSchema, deleteAccountSchema, togetherSchema, locationSchema, pairJoinSchema, pushTokenSchema, updateMeSchema } from '@lockheart/shared';
 import type { CoupleInfo } from '@lockheart/shared';
-import type { Deps, HonoEnv, UserRow } from '../context';
+import type { Deps, HonoEnv } from '../context';
+import { coupleMembers, deleteFiles, notifyCoupleUpdated, toStatus, type StoredFiles } from '../couples';
 import { daysUntil, haversineKm } from '../geo';
 import { ApiError, body, toMe } from '../http';
 import { newPairCode, verifyPassword } from '../security';
@@ -9,24 +10,17 @@ import { newPairCode, verifyPassword } from '../security';
 /** Partner widgets refresh when someone moves at least this far (km). */
 const MOVE_NOTIFY_KM = 0.25;
 
-export async function coupleMembers(deps: Deps, coupleId: string) {
-  return deps.sql<UserRow[]>`
-    SELECT id, username, display_name, couple_id, last_lat, last_lng, location_updated_at
-    FROM users WHERE couple_id = ${coupleId} ORDER BY created_at`;
-}
-
 /** Deletes a couple with no members left, including its images in storage. */
 async function deleteCoupleIfEmpty(deps: Deps, coupleId: string) {
   const [{ n } = { n: 0 }] = await deps.sql<{ n: number }[]>`
     SELECT count(*)::int AS n FROM users WHERE couple_id = ${coupleId}`;
   if (n > 0) return;
-  const files = await deps.sql<{ storage_key: string; thumb_key: string }[]>`
-    SELECT storage_key, thumb_key FROM drawings WHERE couple_id = ${coupleId} AND deleted_at IS NULL`;
+  const files = await deps.sql<StoredFiles[]>`
+    SELECT storage_key, thumb_key FROM drawings WHERE couple_id = ${coupleId} AND deleted_at IS NULL
+    UNION ALL SELECT storage_key, thumb_key FROM moments WHERE couple_id = ${coupleId}
+    UNION ALL SELECT storage_key, thumb_key FROM messages WHERE couple_id = ${coupleId}`;
   await deps.sql`DELETE FROM couples WHERE id = ${coupleId}`;
-  for (const f of files) {
-    await deps.storage.delete(f.storage_key).catch(() => {});
-    await deps.storage.delete(f.thumb_key).catch(() => {});
-  }
+  await deleteFiles(deps, files);
 }
 
 export function meRoutes(deps: Deps) {
@@ -35,8 +29,8 @@ export function meRoutes(deps: Deps) {
   const app = new Hono<HonoEnv>();
 
   /**
-   * Deletes the account and everything it sent: its drawings (and their image files), its taps,
-   * its sessions. The partner keeps the drawings they sent. Required by Google Play.
+   * Deletes the account and everything it sent: its drawings, board photos and messages (and their
+   * image files), its list entries, its taps, its sessions. The partner keeps the drawings they sent. Required by Google Play.
    */
   app.delete('/me', async (c) => {
     const user = c.get('user');
@@ -44,15 +38,16 @@ export function meRoutes(deps: Deps) {
     const [row] = await sql<{ password_hash: string }[]>`SELECT password_hash FROM users WHERE id = ${user.id}`;
     if (!row || !(await verifyPassword(row.password_hash, password))) throw new ApiError(401, 'invalid_credentials');
 
-    const files = await sql<{ storage_key: string; thumb_key: string }[]>`
-      DELETE FROM drawings WHERE sender_user_id = ${user.id} RETURNING storage_key, thumb_key`;
+    const files: StoredFiles[] = [
+      ...(await sql<StoredFiles[]>`DELETE FROM drawings WHERE sender_user_id = ${user.id} RETURNING storage_key, thumb_key`),
+      ...(await sql<StoredFiles[]>`DELETE FROM moments WHERE created_by = ${user.id} RETURNING storage_key, thumb_key`),
+      ...(await sql<StoredFiles[]>`DELETE FROM messages WHERE sender_user_id = ${user.id} RETURNING storage_key, thumb_key`),
+    ];
+    await sql`DELETE FROM todos WHERE created_by = ${user.id}`;
     await sql`DELETE FROM taps WHERE sender_user_id = ${user.id}`;
     await sql`DELETE FROM users WHERE id = ${user.id}`; // sessions cascade
     if (user.couple_id) await deleteCoupleIfEmpty(deps, user.couple_id);
-    for (const f of files) {
-      await deps.storage.delete(f.storage_key).catch(() => {});
-      await deps.storage.delete(f.thumb_key).catch(() => {});
-    }
+    await deleteFiles(deps, files);
     return c.json({ ok: true });
   });
 
@@ -93,7 +88,7 @@ export function meRoutes(deps: Deps) {
     // Tell the partner's phone to refresh its distance widget, but only when the move is noticeable.
     const moved =
       user.last_lat == null || user.last_lng == null || haversineKm(user.last_lat, user.last_lng, lat, lng) >= MOVE_NOTIFY_KM;
-    if (moved && user.couple_id) await notifyCoupleUpdated(user.couple_id, user.id);
+    if (moved && user.couple_id) await notifyCoupleUpdated(deps, user.couple_id, user.id);
     return c.json({ ok: true });
   });
 
@@ -168,7 +163,7 @@ export function meRoutes(deps: Deps) {
   app.post('/pair/leave', async (c) => {
     const user = c.get('user');
     if (!user.couple_id) return c.json(toMe(user, false));
-    await sql`UPDATE users SET couple_id = NULL WHERE id = ${user.id}`;
+    await sql`UPDATE users SET couple_id = NULL, status = NULL, status_at = NULL, chat_read_at = NULL WHERE id = ${user.id}`;
     await deleteCoupleIfEmpty(deps, user.couple_id);
     return c.json(toMe({ ...user, couple_id: null }, false));
   });
@@ -199,6 +194,7 @@ export function meRoutes(deps: Deps) {
             displayName: partner.display_name,
             username: partner.username,
             locationUpdatedAt: partner.location_updated_at?.toISOString() ?? null,
+            status: toStatus(partner),
           }
         : null,
       distanceKm,
@@ -208,6 +204,7 @@ export function meRoutes(deps: Deps) {
         daysLeft: couple.countdown_date ? daysUntil(couple.countdown_date) : null,
       },
       togetherSince: couple.together_since,
+      myStatus: toStatus(me),
     };
     return c.json(info);
   });
@@ -219,7 +216,7 @@ export function meRoutes(deps: Deps) {
     await sql`
       UPDATE couples SET countdown_date = ${input.date}, countdown_label = ${input.label || null}
       WHERE id = ${user.couple_id}`;
-    await notifyCoupleUpdated(user.couple_id, user.id);
+    await notifyCoupleUpdated(deps, user.couple_id, user.id);
     return c.json({ ok: true });
   });
 
@@ -228,19 +225,9 @@ export function meRoutes(deps: Deps) {
     if (!user.couple_id) throw new ApiError(404, 'not_paired');
     const input = await body(c, togetherSchema);
     await sql`UPDATE couples SET together_since = ${input.date} WHERE id = ${user.couple_id}`;
-    await notifyCoupleUpdated(user.couple_id, user.id);
+    await notifyCoupleUpdated(deps, user.couple_id, user.id);
     return c.json({ ok: true });
   });
-
-  /** Lets the partner's app and widgets refresh. */
-  async function notifyCoupleUpdated(coupleId: string, userId: string) {
-    const tokens = await sql<{ expo_push_token: string }[]>`
-      SELECT s.expo_push_token FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE u.couple_id = ${coupleId} AND u.id <> ${userId} AND s.expo_push_token IS NOT NULL`;
-    await deps.pusher.send(
-      tokens.map((t) => ({ to: t.expo_push_token, data: { type: 'couple_updated' }, priority: 'normal' as const })),
-    );
-  }
 
   return app;
 }

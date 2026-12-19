@@ -12,16 +12,18 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radius, shadow, space } from '../lib/theme';
+import { colors, radius, shadow, space, TAB_BAR_SPACE } from '../lib/theme';
 import { Icon, type IconName } from './Icon';
 
-export function Screen({ children, scroll = true }: { children: ReactNode; scroll?: boolean }) {
+/** `tabs`: leave room for the floating tab bar. */
+export function Screen({ children, scroll = true, tabs }: { children: ReactNode; scroll?: boolean; tabs?: boolean }) {
+  const room = tabs ? { paddingBottom: TAB_BAR_SPACE + space(4) } : null;
   const content = scroll ? (
-    <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={[styles.scroll, room]} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   ) : (
-    <View style={[styles.scroll, { flex: 1 }]}>{children}</View>
+    <View style={[styles.scroll, room, { flex: 1 }]}>{children}</View>
   );
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>

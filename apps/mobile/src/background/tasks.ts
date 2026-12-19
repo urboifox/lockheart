@@ -1,5 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
+import { AppState } from 'react-native';
+import { isChatOpen } from '../lib/live';
 import { handlePush } from './handle-push';
 import { parsePushData } from './push-data';
 
@@ -33,7 +35,9 @@ Notifications.registerTaskAsync(BACKGROUND_NOTIFICATION_TASK).catch((err) =>
 // Foreground presentation: show tap notifications (their channel vibrates); never show data-only ones.
 Notifications.setNotificationHandler({
   handleNotification: async (n) => {
-    const visible = !!(n.request.content.title || n.request.content.body);
+    // No banner for a message you're already looking at.
+    const reading = isChatOpen() && AppState.currentState === 'active' && parsePushData(n.request.content.data)?.type === 'chat';
+    const visible = !reading && !!(n.request.content.title || n.request.content.body);
     return { shouldShowBanner: visible, shouldShowList: visible, shouldPlaySound: false, shouldSetBadge: false };
   },
 });

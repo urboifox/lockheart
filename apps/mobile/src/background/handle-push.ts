@@ -1,4 +1,5 @@
 import { recordPushedDrawing } from '../lib/bg-health';
+import { pingChat } from '../lib/live';
 import { syncLatestDrawing } from '../lib/lockscreen';
 import { reportLocation } from '../lib/location';
 import { markTapSeen } from '../lib/prefs';
@@ -28,6 +29,12 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
       break;
     case 'love':
       // The notification says it all; the heart shows next time the drawing is opened.
+      break;
+    case 'chat':
+      pingChat();
+      break;
+    case 'moment':
+      // The board refreshes itself when it's on screen.
       break;
     case 'tap':
       // The notification channel already buzzed; remember it so the in-app check doesn't buzz again.

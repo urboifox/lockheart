@@ -5,8 +5,17 @@ import type {
   Drawing,
   DrawingsPage,
   LatestTap,
+  Live,
   Me,
+  Message,
+  MessagesPage,
+  Moment,
+  MomentUpdate,
   PairCreateResponse,
+  Status,
+  StatusId,
+  Todo,
+  TodoUpdate,
   TogetherInput,
 } from '@lockheart/shared';
 import { File, UploadType } from 'expo-file-system';
@@ -29,7 +38,7 @@ export const setUnauthorizedHandler = (fn: (() => void) | null) => {
   onUnauthorized = fn;
 };
 
-type RequestOptions = { method?: string; json?: unknown; auth?: boolean; timeoutMs?: number };
+type RequestOptions = { method?: string; json?: unknown; form?: Record<string, string>; auth?: boolean; timeoutMs?: number };
 
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -37,7 +46,14 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     const token = await getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
-  if (opts.json !== undefined) headers['Content-Type'] = 'application/json';
+  let body: string | FormData | undefined;
+  if (opts.json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(opts.json);
+  } else if (opts.form) {
+    body = new FormData();
+    for (const [k, v] of Object.entries(opts.form)) body.append(k, v);
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 20_000);
@@ -46,7 +62,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     res = await fetch(API_URL + path, {
       method: opts.method ?? 'GET',
       headers,
-      body: opts.json !== undefined ? JSON.stringify(opts.json) : undefined,
+      body,
       signal: controller.signal,
     });
   } catch {
@@ -86,8 +102,9 @@ export function errorMessage(err: unknown): string {
     couple_full: 'That code was already used.',
     already_paired: "You're already paired.",
     not_paired: 'You need to pair with your partner first.',
-    too_large: 'That drawing is too big to send.',
-    not_found: "That drawing doesn't exist anymore.",
+    too_large: 'That image is too big to send.',
+    invalid_image: 'Couldn’t read that photo. Try another one.',
+    not_found: 'That’s not there anymore.',
   };
   return map[err.code] ?? `Something went wrong (${err.code}).`;
 }
@@ -133,29 +150,60 @@ export const api = {
   latestTap: () => request<LatestTap>('/taps/latest'),
 
   /** Multipart upload of a PNG file already on disk. */
-  async uploadDrawing(file: File, meta: { width: number; height: number; hasPhoto: boolean }): Promise<Drawing> {
-    const token = await getToken();
-    let result;
-    try {
-      result = await file.upload(`${API_URL}/drawings`, {
-        httpMethod: 'POST',
-        uploadType: UploadType.MULTIPART,
-        fieldName: 'image',
-        mimeType: 'image/png',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        parameters: { width: String(meta.width), height: String(meta.height), hasPhoto: String(meta.hasPhoto) },
-      });
-    } catch {
-      throw new ApiRequestError(0, 'network_error');
-    }
-    const data = safeJson(result.body) as (Drawing & { error?: string; details?: unknown }) | null;
-    if (result.status < 200 || result.status >= 300) {
-      if (result.status === 401) onUnauthorized?.();
-      throw new ApiRequestError(result.status, data?.error ?? `http_${result.status}`, data?.details);
-    }
-    return data as Drawing;
+  uploadDrawing: (file: File, meta: { width: number; height: number; hasPhoto: boolean }) =>
+    upload<Drawing>('/drawings', file, 'image/png', {
+      width: String(meta.width),
+      height: String(meta.height),
+      hasPhoto: String(meta.hasPhoto),
+    }),
+
+  live: () => request<Live>('/live'),
+  setStatus: (status: StatusId | null) => request<{ status: Status | null }>('/me/status', { method: 'PUT', json: { status } }),
+
+  todos: () => request<{ items: Todo[] }>('/todos'),
+  addTodo: (title: string) => request<Todo>('/todos', { method: 'POST', json: { title } }),
+  updateTodo: (id: string, input: TodoUpdate) => request<Todo>(`/todos/${id}`, { method: 'PUT', json: input }),
+  deleteTodo: (id: string) => request(`/todos/${id}`, { method: 'DELETE' }),
+
+  moments: () => request<{ items: Moment[] }>('/moments'),
+  async addMoment(input: { title: string; date: string; photoUri: string | null }): Promise<Moment> {
+    const { photoUri, ...fields } = input;
+    if (photoUri) return upload<Moment>('/moments', new File(photoUri), 'image/jpeg', fields);
+    return request<Moment>('/moments', { method: 'POST', form: fields });
   },
+  updateMoment: (id: string, input: MomentUpdate) => request<Moment>(`/moments/${id}`, { method: 'PUT', json: input }),
+  deleteMoment: (id: string) => request(`/moments/${id}`, { method: 'DELETE' }),
+
+  messages: (before?: string) => request<MessagesPage>(`/messages${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+  sendMessage: (id: string, text: string) => request<Message>('/messages', { method: 'POST', json: { id, text } }),
+  sendPhoto: (id: string, uri: string) => upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id }),
+  readMessages: () => request('/messages/read', { method: 'PUT' }),
+  deleteMessage: (id: string) => request(`/messages/${id}`, { method: 'DELETE' }),
 };
+
+/** Multipart upload of an image file already on disk, plus text fields. */
+async function upload<T>(path: string, file: File, mimeType: string, parameters: Record<string, string>): Promise<T> {
+  const token = await getToken();
+  let result;
+  try {
+    result = await file.upload(API_URL + path, {
+      httpMethod: 'POST',
+      uploadType: UploadType.MULTIPART,
+      fieldName: 'image',
+      mimeType,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      parameters,
+    });
+  } catch {
+    throw new ApiRequestError(0, 'network_error');
+  }
+  const data = safeJson(result.body) as (T & { error?: string; details?: unknown }) | null;
+  if (result.status < 200 || result.status >= 300) {
+    if (result.status === 401) onUnauthorized?.();
+    throw new ApiRequestError(result.status, data?.error ?? `http_${result.status}`, data?.details);
+  }
+  return data as T;
+}
 
 /** URL + headers for authenticated image loading (expo-image `source`). */
 export async function imageSource(drawingId: string, kind: 'image' | 'thumb') {

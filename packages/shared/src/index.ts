@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { TAP_PATTERN_IDS } from './patterns';
+import { STATUS_IDS, type Status } from './status';
 
 export * from './patterns';
+export * from './status';
 
 // ---------- Auth ----------
 
@@ -75,6 +77,10 @@ export const updateMeSchema = z.object({
 });
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;
 
+/** null clears it. */
+export const statusSchema = z.object({ status: z.enum(STATUS_IDS).nullable() });
+export type StatusInput = z.infer<typeof statusSchema>;
+
 // ---------- Pairing / couple ----------
 
 /** Unambiguous alphabet: no 0/O, 1/I/L. */
@@ -110,6 +116,7 @@ export type Partner = {
   displayName: string | null;
   username: string;
   locationUpdatedAt: string | null;
+  status: Status | null;
 };
 
 export type CoupleInfo = {
@@ -122,6 +129,7 @@ export type CoupleInfo = {
   countdown: { date: string | null; label: string | null; daysLeft: number | null };
   /** YYYY-MM-DD the two of you got together, or null. */
   togetherSince: string | null;
+  myStatus: Status | null;
 };
 
 // ---------- Drawings ----------
@@ -169,7 +177,89 @@ export const tapSchema = z.object({
 });
 export type TapInput = z.infer<typeof tapSchema>;
 
+// ---------- Photos (board and chat) ----------
+
+/** The app sends resized JPEGs well under this; the server re-encodes them (and drops GPS data). */
+export const MAX_PHOTO_BYTES = 6 * 1024 * 1024;
+
+// ---------- Things to do together ----------
+
+export const TODO_MAX = 120;
+const todoTitle = z.string().trim().min(1, 'Write something first').max(TODO_MAX);
+export const todoCreateSchema = z.object({ title: todoTitle });
+export const todoUpdateSchema = z.object({ title: todoTitle.optional(), done: z.boolean().optional() });
+export type TodoUpdate = z.infer<typeof todoUpdateSchema>;
+
+export type Todo = { id: string; title: string; createdAt: string; doneAt: string | null };
+
+// ---------- Board of special dates ----------
+
+export const MOMENT_TITLE_MAX = 60;
+const momentTitle = z.string().trim().min(1, 'Give it a title').max(MOMENT_TITLE_MAX);
+export const momentFieldsSchema = z.object({ title: momentTitle, date: isoDateSchema });
+const boardCoord = z.number().finite().min(-1_000_000).max(1_000_000);
+export const momentUpdateSchema = z.object({
+  title: momentTitle.optional(),
+  date: isoDateSchema.optional(),
+  /** Where its center sits on the board. */
+  position: z.object({ x: boardCoord, y: boardCoord }).optional(),
+});
+export type MomentUpdate = z.infer<typeof momentUpdateSchema>;
+
+/** Size of a card on the board, in board units (dp at 100 % zoom). */
+export const BOARD_CARD = { width: 156, height: 206 };
+
+export type Moment = {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** Photo size in pixels, or null for a card without a photo. */
+  photo: { width: number; height: number } | null;
+  x: number;
+  y: number;
+  /** Degrees. */
+  tilt: number;
+  /** When it was last put down on the board: the newest lies on top. */
+  placedAt: string;
+  createdAt: string;
+};
+
+// ---------- Chat ----------
+
+export const MESSAGE_MAX = 2000;
+/** The phone makes the id, so sending again after a lost answer never posts twice. */
+export const messageCreateSchema = z.object({ id: z.uuid(), text: z.string().trim().min(1).max(MESSAGE_MAX) });
+export const messagesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(40),
+  before: z.uuid().optional(),
+});
+
+export type Message = {
+  id: string;
+  fromMe: boolean;
+  text: string | null;
+  photo: { width: number; height: number } | null;
+  createdAt: string;
+};
+export type MessagesPage = {
+  /** Newest first. */
+  items: Message[];
+  nextCursor: string | null;
+  /** When the partner last had the chat open, for "Seen". */
+  partnerReadAt: string | null;
+};
+
+// ---------- Live check (polled while the app is open) ----------
+
+export type Live = LatestTap & { unread: number; partnerStatus: Status | null };
+
 // ---------- Push payloads ----------
+
+/** Notification channel for chat messages (created by the app). */
+export const CHAT_CHANNEL_ID = 'chat_v1';
+export type ChatPushData = { type: 'chat'; messageId: string };
+export type MomentPushData = { type: 'moment'; momentId: string };
 
 export type DrawingPushData = { type: 'drawing'; drawingId: string };
 export type LovePushData = { type: 'love'; drawingId: string };

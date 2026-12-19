@@ -6,6 +6,7 @@ import { requireAuth } from './http';
 import { authRoutes } from './routes/auth';
 import { drawingRoutes } from './routes/drawings';
 import { meRoutes } from './routes/me';
+import { togetherRoutes } from './routes/together';
 import { pageRoutes } from './pages';
 
 export function createApp(deps: Deps) {
@@ -30,6 +31,7 @@ export function createApp(deps: Deps) {
   authed.use('*', requireAuth(deps));
   authed.route('/', drawingRoutes(deps));
   authed.route('/', meRoutes(deps));
+  authed.route('/', togetherRoutes(deps));
   app.route('/', authed);
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));

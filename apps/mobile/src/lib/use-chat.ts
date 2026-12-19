@@ -1,0 +1,132 @@
+import type { Message } from '@lockheart/shared';
+import { useEffect, useRef, useState } from 'react';
+import { api, ApiRequestError, errorMessage } from './api';
+import { onChatPing } from './live';
+import { preparePhoto } from './photo-upload';
+import { toast } from './toast';
+import { usePoll } from './use-poll';
+import { uuid } from './uuid';
+
+/** A message on screen: one from the server, or one still on its way there. */
+export type ChatMessage = Message & { state?: 'sending' | 'failed'; localUri?: string };
+
+const POLL_MS = 3000;
+
+/** The conversation, newest first. Your own messages appear at once and are sent in order behind the scenes. */
+export function useChat() {
+  const [items, setItems] = useState<Message[] | null>(null);
+  const [outbox, setOutbox] = useState<ChatMessage[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [partnerReadAt, setPartnerReadAt] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Photos you just sent keep showing from the phone instead of being downloaded again.
+  const [localUris, setLocalUris] = useState<Record<string, string>>({});
+  const version = useRef(0);
+  const loadingMore = useRef(false);
+  const lastRead = useRef<string | null>(null);
+  const visible = useRef(false);
+  const queue = useRef(Promise.resolve());
+
+  const refresh = async () => {
+    const v = version.current;
+    try {
+      const page = await api.messages();
+      setError(null);
+      // A message was sent or deleted while this was loading: it may be missing here, so skip it.
+      if (v !== version.current) return;
+      setPartnerReadAt(page.partnerReadAt);
+      const oldest = page.items[page.items.length - 1];
+      setItems((prev) => {
+        const overlaps = !!oldest && !!prev?.some((m) => m.id === oldest.id);
+        if (!prev || !overlaps || !page.nextCursor) {
+          setCursor(page.nextCursor);
+          return page.items;
+        }
+        const at = prev.findIndex((m) => m.id === oldest.id);
+        return [...page.items, ...prev.slice(at + 1)];
+      });
+      const newest = page.items.find((m) => !m.fromMe);
+      if (newest && newest.id !== lastRead.current && visible.current) {
+        await api.readMessages();
+        lastRead.current = newest.id;
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+  usePoll(() => void refresh(), POLL_MS);
+
+  const latest = useRef(refresh);
+  useEffect(() => {
+    latest.current = refresh;
+  });
+  useEffect(() => onChatPing(() => void latest.current()), []);
+
+  const loadMore = async () => {
+    if (!cursor || loadingMore.current) return;
+    loadingMore.current = true;
+    try {
+      const page = await api.messages(cursor);
+      setItems((prev) => [...(prev ?? []), ...page.items.filter((m) => !prev?.some((p) => p.id === m.id))]);
+      setCursor(page.nextCursor);
+    } catch {
+      // Try again on the next scroll.
+    } finally {
+      loadingMore.current = false;
+    }
+  };
+
+  const deliver = (msg: ChatMessage) => {
+    const send = async () => {
+      try {
+        const sent = msg.localUri ? await api.sendPhoto(msg.id, msg.localUri) : await api.sendMessage(msg.id, msg.text!);
+        version.current++;
+        setItems((prev) => [sent, ...(prev ?? []).filter((m) => m.id !== sent.id)]);
+        setOutbox((prev) => prev.filter((m) => m.id !== msg.id));
+      } catch (err) {
+        if (!(err instanceof ApiRequestError && err.status === 0)) toast(errorMessage(err), true);
+        setOutbox((prev) => prev.map((m) => (m.id === msg.id ? { ...m, state: 'failed' } : m)));
+      }
+    };
+    // One after the other, so they arrive in the order you wrote them.
+    queue.current = queue.current.then(send);
+  };
+
+  const post = (part: Pick<ChatMessage, 'text' | 'photo' | 'localUri'>) => {
+    const msg: ChatMessage = { id: uuid(), fromMe: true, createdAt: new Date().toISOString(), state: 'sending', ...part };
+    if (part.localUri) setLocalUris((prev) => ({ ...prev, [msg.id]: part.localUri! }));
+    setOutbox((prev) => [msg, ...prev]);
+    deliver(msg);
+  };
+  const sendText = (text: string) => post({ text, photo: null });
+  const sendPhoto = async (uri: string) => {
+    const { uri: localUri, width, height } = await preparePhoto(uri);
+    post({ text: null, photo: { width, height }, localUri });
+  };
+
+  const retry = (msg: ChatMessage) => {
+    setOutbox((prev) => prev.map((m) => (m.id === msg.id ? { ...m, state: 'sending' } : m)));
+    deliver(msg);
+  };
+
+  const remove = async (msg: ChatMessage) => {
+    if (msg.state) {
+      setOutbox((prev) => prev.filter((m) => m.id !== msg.id));
+      return;
+    }
+    await api.deleteMessage(msg.id);
+    version.current++;
+    setItems((prev) => prev?.filter((m) => m.id !== msg.id) ?? null);
+  };
+
+  const setVisible = (on: boolean) => {
+    visible.current = on;
+  };
+
+  const waiting = new Set(outbox.map((m) => m.id));
+  const messages: ChatMessage[] | null = items && [
+    ...outbox,
+    ...items.filter((m) => !waiting.has(m.id)).map((m) => (localUris[m.id] ? { ...m, localUri: localUris[m.id] } : m)),
+  ];
+  return { messages, partnerReadAt, error, hasMore: !!cursor, loadMore, sendText, sendPhoto, retry, remove, setVisible };
+}

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { Readable } from 'node:stream';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import sharp from 'sharp';
@@ -7,7 +6,6 @@ import {
   MAX_DRAWING_BYTES,
   drawingUploadFieldsSchema,
   drawingsQuerySchema,
-  LEGACY_TAP_CHANNEL_ID,
   loveSchema,
   tapSchema,
   type Drawing,
@@ -17,9 +15,10 @@ import {
   type LovePushData,
   type TapPushData,
 } from '@lockheart/shared';
-import type { Deps, HonoEnv, UserRow } from '../context';
+import type { Deps, HonoEnv } from '../context';
 import { ApiError, body, rateLimit } from '../http';
-import { coupleMembers } from './me';
+import { partnerPushTokens, partnerTapTargets, requirePaired } from '../couples';
+import { streamObject } from '../photos';
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 // Used by the history grid and the home screen drawing widget.
@@ -53,28 +52,6 @@ const toDrawing = (r: DrawingRow, meId: string): Drawing => ({
   loved: r.loved,
 });
 
-/** Returns the caller's couple and partner, or throws 403 if not paired. */
-async function requirePaired(deps: Deps, user: UserRow) {
-  if (!user.couple_id) throw new ApiError(403, 'not_paired');
-  const members = await coupleMembers(deps, user.couple_id);
-  const partner = members.find((m) => m.id !== user.id);
-  if (!partner) throw new ApiError(403, 'not_paired');
-  return { coupleId: user.couple_id, partner };
-}
-
-async function partnerPushTokens(deps: Deps, partnerId: string): Promise<string[]> {
-  const rows = await deps.sql<{ expo_push_token: string }[]>`
-    SELECT expo_push_token FROM sessions WHERE user_id = ${partnerId} AND expo_push_token IS NOT NULL`;
-  return rows.map((r) => r.expo_push_token);
-}
-
-/** Partner's phones with the heartbeat channel each one has (older builds: the original channel). */
-async function partnerTapTargets(deps: Deps, partnerId: string): Promise<{ to: string; channelId: string }[]> {
-  const rows = await deps.sql<{ expo_push_token: string; tap_channel: string | null }[]>`
-    SELECT expo_push_token, tap_channel FROM sessions WHERE user_id = ${partnerId} AND expo_push_token IS NOT NULL`;
-  return rows.map((r) => ({ to: r.expo_push_token, channelId: r.tap_channel ?? LEGACY_TAP_CHANNEL_ID }));
-}
-
 export function drawingRoutes(deps: Deps) {
   const { sql, storage } = deps;
   // Mounted behind requireAuth in app.ts.
@@ -91,16 +68,6 @@ export function drawingRoutes(deps: Deps) {
       WHERE d.id = ${id} AND d.couple_id = ${user.couple_id} AND d.deleted_at IS NULL`;
     if (!row) throw new ApiError(404, 'not_found');
     return row;
-  }
-
-  async function streamObject(c: Context<HonoEnv>, key: string) {
-    const obj = await storage.get(key);
-    if (!obj) throw new ApiError(404, 'not_found');
-    c.header('Content-Type', obj.contentType);
-    if (obj.size != null) c.header('Content-Length', String(obj.size));
-    // Content for a drawing id never changes; let the phone cache it privately.
-    c.header('Cache-Control', 'private, max-age=31536000, immutable');
-    return c.body(Readable.toWeb(obj.stream) as ReadableStream);
   }
 
   app.post(
@@ -199,8 +166,8 @@ export function drawingRoutes(deps: Deps) {
   });
 
   app.get('/drawings/:id', async (c) => c.json(toDrawing(await findOwnDrawing(c), c.get('user').id)));
-  app.get('/drawings/:id/image', async (c) => streamObject(c, (await findOwnDrawing(c)).storage_key));
-  app.get('/drawings/:id/thumb', async (c) => streamObject(c, (await findOwnDrawing(c)).thumb_key));
+  app.get('/drawings/:id/image', async (c) => streamObject(deps, c, (await findOwnDrawing(c)).storage_key));
+  app.get('/drawings/:id/thumb', async (c) => streamObject(deps, c, (await findOwnDrawing(c)).thumb_key));
 
   /** Sends an existing drawing to the partner's lock screen again. No new drawing or history entry is created. */
   app.post('/drawings/:id/resend', async (c) => {

@@ -1,26 +1,35 @@
-import type { Drawing } from '@lockheart/shared';
+import type { Drawing, Status, StatusId, Todo } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { BatteryNote } from '../components/BatteryNote';
-import { HeartButton } from '../components/HeartButton';
-import { Icon, type IconName } from '../components/Icon';
-import { Button, IconButton, Screen } from '../components/ui';
-import { api } from '../lib/api';
-import { useAuth } from '../lib/auth';
-import { API_URL } from '../lib/config';
-import { colors, radius, shadow, space } from '../lib/theme';
-import { useAuthHeader } from '../lib/use-auth-header';
-import { useCouple } from '../lib/use-couple';
-import { daysTogether, daysUntilLocal, formatDistance, isTogether } from '../lib/widget-data';
+import { BatteryNote } from '../../components/BatteryNote';
+import { useDialog } from '../../components/Dialog';
+import { HeartButton } from '../../components/HeartButton';
+import { Icon, type IconName } from '../../components/Icon';
+import { StatusCard, StatusPicker } from '../../components/StatusCard';
+import { Button, IconButton, Screen } from '../../components/ui';
+import { api, errorMessage } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import { API_URL } from '../../lib/config';
+import { useLive } from '../../lib/live';
+import { colors, radius, shadow, space } from '../../lib/theme';
+import { toast } from '../../lib/toast';
+import { useAuthHeader } from '../../lib/use-auth-header';
+import { useCouple } from '../../lib/use-couple';
+import { daysTogether, daysUntilLocal, formatDistance, isTogether } from '../../lib/widget-data';
 
 export default function Home() {
   const { me } = useAuth();
   const { couple } = useCouple();
   const headers = useAuthHeader();
+  const dialog = useDialog();
+  const live = useLive();
   const [recent, setRecent] = useState<Drawing[] | null>(null);
+  const [todos, setTodos] = useState<Todo[] | null>(null);
+  // Your status right after you change it, until the next visit brings the saved one.
+  const [picked, setPicked] = useState<{ status: Status | null } | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -28,16 +37,37 @@ export default function Home() {
         .drawings()
         .then((p) => setRecent(p.items.slice(0, 3)))
         .catch(() => {});
+      api
+        .todos()
+        .then((r) => setTodos(r.items.filter((t) => !t.doneAt)))
+        .catch(() => {});
     }, []),
   );
 
   const partnerName = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : 'your love';
   const together = couple?.togetherSince ? daysTogether(couple.togetherSince) : null;
   const days = couple?.countdown.date ? daysUntilLocal(couple.countdown.date) : null;
+  const mine = picked ? picked.status : (couple?.myStatus ?? null);
+  const partnerStatus = live.partnerStatus === undefined ? (couple?.partner?.status ?? null) : live.partnerStatus;
+
+  const changeStatus = async () => {
+    const choice = await dialog.sheet<StatusId | 'clear'>(({ done }) => <StatusPicker current={mine?.id ?? null} onPick={done} />);
+    if (!choice) return;
+    const before = mine;
+    const id = choice === 'clear' ? null : choice;
+    setPicked({ status: id ? { id, at: new Date().toISOString() } : null });
+    try {
+      setPicked(await api.setStatus(id));
+    } catch (err) {
+      setPicked({ status: before });
+      toast(errorMessage(err), true);
+    }
+  };
+
   const goSettings = () => router.push('/settings');
 
   return (
-    <Screen>
+    <Screen tabs>
       <Animated.View entering={FadeInDown.duration(400)} style={s.header}>
         <View style={{ flexShrink: 1 }}>
           <Text style={s.hello}>Hi {me?.displayName ?? me?.username}</Text>
@@ -72,6 +102,16 @@ export default function Home() {
           small="distance"
         />
       </View>
+
+      <Animated.View entering={FadeInDown.delay(150).duration(420)}>
+        <StatusCard
+          partnerName={partnerName}
+          partner={partnerStatus}
+          mine={mine}
+          onPressMine={() => void changeStatus()}
+          onPressPartner={() => router.navigate('/chat')}
+        />
+      </Animated.View>
 
       <Animated.View entering={FadeInDown.delay(180).duration(450)}>
         <HeartButton onSend={() => api.tap().then(() => {})} partnerName={partnerName} />
@@ -118,6 +158,33 @@ export default function Home() {
           ) : null}
         </Pressable>
       </Animated.View>
+
+      <Animated.View entering={FadeInDown.delay(400).duration(450)}>
+        <Pressable
+          onPress={() => router.push('/list')}
+          style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
+          accessibilityRole="button"
+          accessibilityLabel="Things to do together"
+        >
+          <View style={s.drawingsHead}>
+            <View style={s.drawingsIcon}>
+              <Icon name="checkmark-done" size={20} color={colors.rose} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.drawingsTitle}>Things to do together</Text>
+              <Text style={s.drawingsSub} numberOfLines={1}>
+                {todos == null ? ' ' : todos[0] ? `Next: ${todos[0].title}` : 'Plans, wishes, little adventures'}
+              </Text>
+            </View>
+            {todos?.length ? (
+              <View style={s.count}>
+                <Text style={s.countText}>{todos.length}</Text>
+              </View>
+            ) : null}
+            <Icon name="chevron-forward" size={20} color={colors.muted} />
+          </View>
+        </Pressable>
+      </Animated.View>
     </Screen>
   );
 }
@@ -158,6 +225,8 @@ const s = StyleSheet.create({
   drawingsIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   drawingsTitle: { fontSize: 17, fontWeight: '800', color: colors.ink },
   drawingsSub: { fontSize: 13, color: colors.muted, marginTop: 1 },
+  count: { minWidth: 26, height: 26, borderRadius: 13, paddingHorizontal: space(2), backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
+  countText: { fontSize: 13, fontWeight: '800', color: colors.roseDark },
   thumbs: { flexDirection: 'row', gap: space(2), marginTop: space(3.5) },
   thumb: { flex: 1, aspectRatio: 0.75, borderRadius: radius.md, backgroundColor: colors.blush },
   thumbEmpty: { backgroundColor: colors.cream, borderWidth: 1, borderColor: colors.line, borderStyle: 'dashed' },

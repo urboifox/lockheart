@@ -1,4 +1,4 @@
-import { DRAWING_CHANNEL_ID, HEARTBEAT, tapChannelId } from '@lockheart/shared';
+import { CHAT_CHANNEL_ID, DRAWING_CHANNEL_ID, HEARTBEAT, tapChannelId } from '@lockheart/shared';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
@@ -29,6 +29,15 @@ export async function ensureNotificationChannels(): Promise<void> {
     importance: AndroidImportance.LOW,
     enableVibrate: false,
     showBadge: false,
+  });
+  await Notifications.setNotificationChannelAsync(CHAT_CHANNEL_ID, {
+    name: 'Messages',
+    description: 'Chat messages from your partner.',
+    importance: AndroidImportance.HIGH,
+    vibrationPattern: [0, 180],
+    enableVibrate: true,
+    sound: NOTIFICATION_SOUND,
+    lightColor: '#E8456B',
   });
   await Notifications.setNotificationChannelAsync('default', {
     name: 'General',
