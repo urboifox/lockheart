@@ -1,7 +1,7 @@
 import { REACTIONS, type Reaction } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { ZoomIn } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { STATUS_ICONS } from '../lib/status';
 import { colors, radius, shadow } from '../lib/theme';
 import { Icon } from './Icon';
@@ -25,11 +25,27 @@ export function ReactionPill({ reactions }: { reactions: Reaction[] }) {
   );
 }
 
-/** Floats over the message you're holding. */
-export function ReactionBar({ mine, onPick }: { mine: Reaction | null; onPick: (r: Reaction | null) => void }) {
+/** One icon after the other, with a little bounce. */
+const pop = (step: number) =>
+  ZoomIn.delay(60 + step * 45)
+    .springify()
+    .damping(11)
+    .stiffness(210)
+    .mass(0.7);
+
+/** Floats over the message you're holding. The icons pop up starting from the message's side. */
+export function ReactionBar({
+  mine,
+  fromRight,
+  onPick,
+}: {
+  mine: Reaction | null;
+  fromRight: boolean;
+  onPick: (r: Reaction | null) => void;
+}) {
   return (
-    <Animated.View entering={ZoomIn.duration(160)} style={s.bar}>
-      {REACTIONS.map((id) => {
+    <Animated.View entering={FadeInDown.duration(200).easing(Easing.out(Easing.cubic))} style={s.bar}>
+      {REACTIONS.map((id, i) => {
         const on = id === mine;
         return (
           <Pressable
@@ -40,7 +56,9 @@ export function ReactionBar({ mine, onPick }: { mine: Reaction | null; onPick: (
             accessibilityState={{ selected: on }}
             accessibilityLabel={NAMES[id]}
           >
-            <ReactionIcon id={id} size={id === 'heart' ? 30 : 36} />
+            <Animated.View entering={pop(fromRight ? REACTIONS.length - 1 - i : i)}>
+              <ReactionIcon id={id} size={id === 'heart' ? 30 : 36} />
+            </Animated.View>
           </Pressable>
         );
       })}

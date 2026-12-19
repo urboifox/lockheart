@@ -354,7 +354,7 @@ export default function Chat() {
           {selected ? (
             <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelection(null)} accessibilityLabel="Cancel">
               <View style={[s.barSpot, { top: barTop }, selected.fromMe ? { right: space(4) } : { left: space(4) }]}>
-                <ReactionBar mine={selected.reactions.mine} onPick={(reaction) => react(selected, reaction)} />
+                <ReactionBar mine={selected.reactions.mine} fromRight={selected.fromMe} onPick={(reaction) => react(selected, reaction)} />
               </View>
             </Pressable>
           ) : null}
