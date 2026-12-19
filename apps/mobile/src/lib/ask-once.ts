@@ -6,12 +6,15 @@ import { AppState } from 'react-native';
  * Android's popups send the app to the background and back, so closing one looks exactly like
  * reopening the app. Without this, "No thanks" would bring the same popup straight back, forever.
  * Leaving the app while none of our popups is open ends the visit, so the next open may ask again.
+ * Some phones pause the app once more right after a popup closes, so that moment doesn't count.
  */
 const asked = new Set<string>();
 let open = 0;
+let closedAt = 0;
+const SETTLE_MS = 2000;
 
 AppState.addEventListener('change', (state) => {
-  if (state === 'background' && open === 0) asked.clear();
+  if (state === 'background' && open === 0 && Date.now() - closedAt > SETTLE_MS) asked.clear();
 });
 
 /** Whether this popup may be shown now. Saying yes uses up its turn for this visit. */
@@ -28,5 +31,6 @@ export async function withPopup<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } finally {
     open--;
+    closedAt = Date.now();
   }
 }

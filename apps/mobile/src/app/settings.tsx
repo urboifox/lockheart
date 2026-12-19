@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { useFocusEffect } from 'expo-router';
+import * as Updates from 'expo-updates';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -18,6 +19,12 @@ import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
 import { refreshWidget } from '../lib/widget';
 import { formatDate } from '../lib/widget-data';
+
+/** When the running over-the-air update was published; null when running what came with the build. */
+const UPDATED_AT =
+  !Updates.isEmbeddedLaunch && Updates.createdAt
+    ? Updates.createdAt.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    : null;
 
 export default function Settings() {
   const { me, signOut, setMe } = useAuth();
@@ -251,6 +258,7 @@ export default function Settings() {
         <View style={s.footer}>
           <Icon name="heart" size={16} color={colors.roseSoft} />
           <Text style={s.footerText}>Lockheart · version {Constants.expoConfig?.version ?? ''}</Text>
+          {UPDATED_AT ? <Text style={s.footerText}>Updated {UPDATED_AT}</Text> : null}
           <Pressable onPress={() => void Linking.openURL(`${API_URL}/privacy`)} hitSlop={8}>
             {({ pressed }) => <Text style={[s.footerLink, pressed && { opacity: 0.6 }]}>Privacy policy</Text>}
           </Pressable>
