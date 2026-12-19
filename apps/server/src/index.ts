@@ -5,6 +5,7 @@ import { WebSocketServer } from 'ws';
 import { createApp } from './app';
 import { createDb } from './db';
 import { loadEnv } from './env';
+import { createResendMailer, noMailer } from './mailer';
 import { migrate } from './migrate';
 import { startAnnouncing } from './open-later';
 import { createExpoPusher, MemoryPusher } from './push';
@@ -25,6 +26,7 @@ async function main() {
     sql,
     storage: createStorage(env),
     pusher: env.PUSH_DISABLED ? new MemoryPusher() : createExpoPusher(sql, env.EXPO_ACCESS_TOKEN),
+    mailer: env.RESEND_API_KEY ? createResendMailer(env.RESEND_API_KEY, env.EMAIL_FROM) : noMailer,
     limiter: new RateLimiter(!env.RATE_LIMIT_DISABLED),
   };
   const app = createApp(deps);

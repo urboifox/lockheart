@@ -5,6 +5,7 @@ import type { Deps, HonoEnv } from './context';
 import { requireAuth } from './http';
 import { authRoutes } from './routes/auth';
 import { drawingRoutes } from './routes/drawings';
+import { ChatRooms } from './chat-rooms';
 import { JarRooms } from './jar-rooms';
 import { jarRoutes, openJar } from './routes/jar';
 import { kissRoutes } from './routes/kiss';
@@ -35,10 +36,11 @@ export function createApp(deps: Deps) {
   authed.use('*', requireAuth(deps));
   authed.route('/', drawingRoutes(deps));
   authed.route('/', meRoutes(deps));
-  authed.route('/', togetherRoutes(deps));
+  const chatRooms = new ChatRooms();
+  authed.route('/', togetherRoutes(deps, chatRooms));
   authed.route('/', questionRoutes(deps));
   const jarRooms = new JarRooms((coupleId) => openJar(deps, coupleId));
-  authed.route('/', kissRoutes(deps, jarRooms));
+  authed.route('/', kissRoutes(deps, jarRooms, chatRooms));
   authed.route('/', jarRoutes(deps, jarRooms));
   app.route('/', authed);
 

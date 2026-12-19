@@ -9,6 +9,7 @@ export default function SignUp() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,7 +18,7 @@ export default function SignUp() {
     setBusy(true);
     setError(null);
     try {
-      await signIn(await api.signup(username, password, name.trim() || undefined));
+      await signIn(await api.signup({ username, password, displayName: name.trim() || undefined, email: email.trim() || undefined }));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -28,12 +29,38 @@ export default function SignUp() {
   return (
     <Screen>
       <Title sub="Just a username and a password.">Create account</Title>
-      <Field label="Username (letters, numbers, . and _)" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} autoComplete="username-new" maxLength={30} />
-      <Field label={`Password (at least ${PASSWORD_MIN} characters)`} value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
+      <Field
+        label="Username (letters, numbers, . and _)"
+        value={username}
+        onChangeText={setUsername}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="username-new"
+        maxLength={30}
+      />
+      <Field
+        label={`Password (at least ${PASSWORD_MIN} characters)`}
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoComplete="new-password"
+      />
       <Field label="Name your partner sees (optional)" value={name} onChangeText={setName} maxLength={40} autoCapitalize="words" />
+      <Field
+        label="Email (optional)"
+        value={email}
+        onChangeText={setEmail}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="email"
+        maxLength={254}
+      />
       <ErrorText>{error}</ErrorText>
       <Button title="Create account" onPress={submit} loading={busy} disabled={!username || !password} />
-      <Muted style={{ marginTop: 12, textAlign: 'center' }}>No email, no phone number. If you forget your password, there’s no way to reset it yet.</Muted>
+      <Muted style={{ marginTop: 12, textAlign: 'center' }}>
+        The email is only for getting back in if you forget your password. You can also add one later in Settings.
+      </Muted>
     </Screen>
   );
 }

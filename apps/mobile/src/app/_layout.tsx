@@ -24,6 +24,8 @@ function RootNavigator() {
   const signedIn = status === 'signedIn';
   const paired = signedIn && me.paired;
 
+  // When a guard closes the screen you're on, the router opens the first one left by file name: `sign-in` has to come
+  // before the other signed-out screens, and `pair` before the ones for everybody who's signed in.
   return (
     <Stack
       screenOptions={{
@@ -38,6 +40,7 @@ function RootNavigator() {
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="(auth)/sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="(auth)/sign-up" options={{ title: '' }} />
+        <Stack.Screen name="(auth)/sign-in-forgot" options={{ title: '' }} />
       </Stack.Protected>
 
       <Stack.Protected guard={signedIn && !paired}>
@@ -61,6 +64,7 @@ function RootNavigator() {
 
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+        <Stack.Screen name="settings-email" options={{ title: '' }} />
       </Stack.Protected>
     </Stack>
   );

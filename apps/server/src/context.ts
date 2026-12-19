@@ -1,5 +1,6 @@
 import type { Env as AppEnv } from './env';
 import type { Sql } from './db';
+import type { Mailer } from './mailer';
 import type { Pusher } from './push';
 import type { RateLimiter } from './rateLimit';
 import type { Storage } from './storage';
@@ -9,12 +10,15 @@ export type Deps = {
   sql: Sql;
   storage: Storage;
   pusher: Pusher;
+  mailer: Mailer;
   limiter: RateLimiter;
 };
 
 export type UserRow = {
   id: string;
   username: string;
+  email: string | null;
+  email_pending: string | null;
   display_name: string | null;
   couple_id: string | null;
   last_lat: number | null;

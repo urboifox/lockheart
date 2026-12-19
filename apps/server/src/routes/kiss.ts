@@ -1,28 +1,32 @@
 import { upgradeWebSocket } from '@hono/node-server';
 import type { KissPushData } from '@lockheart/shared';
 import { Hono } from 'hono';
+import type { ChatRooms } from '../chat-rooms';
 import type { Deps, HonoEnv } from '../context';
 import { partnerPushTokens, requirePaired } from '../couples';
 import { rateLimit } from '../http';
 import type { JarRooms } from '../jar-rooms';
 import { TouchRooms, type Line } from '../touch';
 
-/** Touch: the live line between two phones, and asking the other one to come. With `?room=jar` the line is for opening the love jar. */
-export function kissRoutes(deps: Deps, jar: JarRooms) {
+/** Touch: the live line between two phones, and asking the other one to come. With `?room=jar` the line is for opening the love jar, with `?room=chat` for the open chat. */
+export function kissRoutes(deps: Deps, jar: JarRooms, chat: ChatRooms) {
   const app = new Hono<HonoEnv>();
   const touch = new TouchRooms();
 
   app.get(
     '/touch',
     async (c, next) => {
-      rateLimit(deps, c, `touch:${c.get('user').id}`, 120, 60 * 60_000);
+      // The chat is opened a lot more often.
+      const isChat = c.req.query('room') === 'chat';
+      rateLimit(deps, c, `${isChat ? 'chat-line' : 'touch'}:${c.get('user').id}`, isChat ? 900 : 120, 60 * 60_000);
       await requirePaired(deps, c.get('user'));
       await next();
     },
     upgradeWebSocket((c) => {
       const { id, couple_id: coupleId } = (c as unknown as { get: (k: 'user') => HonoEnv['Variables']['user'] }).get('user');
       // The same address, because nginx only lets this one through.
-      const rooms = c.req.query('room') === 'jar' ? jar : touch;
+      const room = c.req.query('room');
+      const rooms = room === 'jar' ? jar : room === 'chat' ? chat : touch;
       let line: Line;
       return {
         onOpen: (_e, ws) => {

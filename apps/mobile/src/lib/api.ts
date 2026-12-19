@@ -98,7 +98,10 @@ export function errorMessage(err: unknown): string {
   if (!(err instanceof ApiRequestError)) return err instanceof Error ? err.message : 'Something went wrong';
   const map: Record<string, string> = {
     network_error: `Can't reach the server (${API_URL || 'no EXPO_PUBLIC_API_URL'}). Same Wi-Fi?`,
-    invalid_credentials: 'Wrong username or password.',
+    invalid_credentials: 'Wrong username, email or password.',
+    email_taken: 'Another account already uses that email.',
+    email_failed: 'The email couldn’t be sent. Try again in a moment.',
+    wrong_code: 'That code is wrong or too old. Check the newest email, or ask for another one.',
     username_taken: 'That username is taken. Pick another one, or sign in.',
     validation_failed: firstIssue(err.details) ?? 'Please check what you typed.',
     rate_limited: 'Too many tries. Please wait a few minutes.',
@@ -123,15 +126,23 @@ function firstIssue(details: unknown): string | null {
 }
 
 export const api = {
-  signup: (username: string, password: string, displayName?: string) =>
-    request<AuthResponse>('/auth/signup', { method: 'POST', json: { username, password, displayName }, auth: false }),
+  signup: (input: { username: string; password: string; displayName?: string; email?: string }) =>
+    request<AuthResponse>('/auth/signup', { method: 'POST', json: input, auth: false }),
+  /** `username` can be a confirmed email too, here and below. */
   login: (username: string, password: string) =>
     request<AuthResponse>('/auth/login', { method: 'POST', json: { username, password }, auth: false }),
+  forgotPassword: (username: string) => request('/auth/forgot', { method: 'POST', json: { username }, auth: false }),
+  resetPassword: (username: string, code: string, password: string) =>
+    request<AuthResponse>('/auth/reset', { method: 'POST', json: { username, code, password }, auth: false }),
   logout: () => request<{ ok: true }>('/auth/logout', { method: 'POST' }),
   deleteAccount: (password: string) => request<{ ok: true }>('/me', { method: 'DELETE', json: { password } }),
 
   me: () => request<Me>('/me'),
   updateMe: (displayName: string | null) => request<Me>('/me', { method: 'PUT', json: { displayName } }),
+  /** Sends a code to this email; it counts once that code is typed in. */
+  setEmail: (email: string) => request<Me>('/me/email', { method: 'PUT', json: { email } }),
+  verifyEmail: (code: string) => request<Me>('/me/email/verify', { method: 'POST', json: { code } }),
+  removeEmail: () => request<Me>('/me/email', { method: 'DELETE' }),
   putPushToken: (token: string | null, tapChannel?: string) =>
     request('/me/push-token', { method: 'PUT', json: { token, ...(tapChannel ? { tapChannel } : {}) } }),
   putLocation: (lat: number, lng: number) => request('/me/location', { method: 'PUT', json: { lat, lng } }),

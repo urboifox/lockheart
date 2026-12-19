@@ -36,6 +36,33 @@ const state = (here: boolean, ready: boolean, shaking: boolean) => ({ type: 'sta
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const slow = { timeout: 5000 };
 
+describe('live chat', () => {
+  it('tells your partner right away that you type, send, react and read', async () => {
+    const { a, b } = await t.couple();
+    const one = await look(a.token, '?room=chat');
+    const two = await look(b.token, '?room=chat');
+    const heard = (w: typeof one) => w.got as unknown[];
+    one.say({ typing: true });
+    await vi.waitFor(() => expect(heard(two)).toEqual([{ type: 'typing', typing: true }]));
+    const id = randomUUID();
+    await t.req('POST', '/messages', { token: a.token, json: { id, text: 'hi' } });
+    await vi.waitFor(() => expect(heard(two).at(-1)).toMatchObject({ type: 'message', message: { id, text: 'hi', fromMe: false } }));
+    expect(heard(one)).toEqual([]);
+    // Fetching tells the sender it arrived, but only the first time.
+    await t.req('GET', '/messages', { token: b.token });
+    await t.req('GET', '/messages', { token: b.token });
+    await vi.waitFor(() => expect(heard(one)).toEqual([{ type: 'changed' }]));
+    await t.req('PUT', '/messages/read', { token: b.token });
+    await t.req('PUT', `/messages/${id}/reaction`, { token: b.token, json: { reaction: 'heart' } });
+    await vi.waitFor(() => expect(heard(one)).toHaveLength(3));
+    one.say({ typing: true });
+    await vi.waitFor(() => expect(heard(two).at(-1)).toEqual({ type: 'typing', typing: true }));
+    one.ws.close();
+    await vi.waitFor(() => expect(heard(two).at(-1)).toEqual({ type: 'typing', typing: false }));
+    two.ws.close();
+  });
+});
+
 describe('love jar', () => {
   it('fills with messages and taps, and opens only when you both hold it', async () => {
     const { a, b } = await t.couple();

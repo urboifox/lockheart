@@ -1,5 +1,5 @@
 import Constants from 'expo-constants';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as Updates from 'expo-updates';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -235,6 +235,17 @@ export default function Settings() {
       <Section i={2} title="You">
         <Field label="Name your partner sees" value={name} onChangeText={setName} maxLength={40} onSubmitEditing={saveName} />
         <Button title="Save name" variant="secondary" onPress={saveName} />
+        <View style={s.divider} />
+        <Row
+          icon={me?.email ? 'mail-outline' : 'mail-unread-outline'}
+          title="Email"
+          value={
+            me?.emailPending
+              ? `Type the code we sent to ${me.emailPending}`
+              : (me?.email ?? 'Add one, so you can get back in if you forget your password')
+          }
+          onPress={() => router.push('/settings-email')}
+        />
         <Muted style={{ marginTop: space(2) }}>
           Signed in as @{me?.username}
           {couple?.partner ? `  ·  paired with ${couple.partner.displayName ?? '@' + couple.partner.username}` : ''}

@@ -1,4 +1,4 @@
-import { Canvas, createPicture, Picture, Skia, type SkCanvas, type SkPaint } from '@shopify/react-native-skia';
+import { Canvas, createPicture, Picture, Skia, TileMode, type SkCanvas, type SkPaint } from '@shopify/react-native-skia';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -17,6 +17,13 @@ const smooth = (v: number) => {
   'worklet';
   const k = clamp(v);
   return k * k * (3 - 2 * k);
+};
+
+/** A color on the way from one to another, as red, green, blue. */
+const between = (a: number[], b: number[], k: number) => {
+  'worklet';
+  const [r, g, bl] = a.map((v, i) => Math.round(v + (b[i]! - v) * k));
+  return Skia.Color(`rgb(${r}, ${g}, ${bl})`);
 };
 
 /**
@@ -115,16 +122,31 @@ function draw(canvas: SkCanvas, magic: Magic, t: number, end: number, w: number,
     const close = smooth(t / 1.5) * (1 + 0.05 * Math.sin(t * 3.6) * smooth((2.4 - t) / 0.6));
     const merge = smooth((t - 1.9) / 1.7);
     const melt = 1 - smooth((t - 3.5) / 2.2);
-    // Both sides of a layer are painted as one, so where they meet there's no edge: neither covers the other.
+    // One paint for both sides: pink flows into purple where they meet, wider and wider, until they're one color.
     const bulge = 0.55 * (1 - merge);
-    const hold = (color: string, level: number, shift: number) => {
-      canvas.saveLayer(fill('#FFFFFF', 0.85 * clamp(close * 4) * melt));
-      pour(canvas, fill(color, 1), 'left', level, w, h, t * 1.4, shift, bulge);
-      pour(canvas, fill(color, 1), 'right', level, w, h, t * 1.4, shift + 1, bulge);
+    const blend = smooth((t - 1.9) / 2.6);
+    const hold = (pink: number[], purple: number[], level: number, shift: number) => {
+      const soft = 0.04 + 0.46 * merge;
+      const ends = [between(pink, purple, 0.5 * blend), between(purple, pink, 0.5 * blend)];
+      const both = fill('#FFFFFF', 1);
+      both.setShader(
+        Skia.Shader.MakeLinearGradient(
+          { x: 0, y: 0 },
+          { x: w, y: 0 },
+          [ends[0]!, ends[0]!, ends[1]!, ends[1]!],
+          [0, 0.5 - soft, 0.5 + soft, 1],
+          TileMode.Clamp,
+        ),
+      );
+      const layer = Skia.Paint();
+      layer.setAlphaf(0.85 * clamp(close * 4) * melt);
+      canvas.saveLayer(layer);
+      pour(canvas, both, 'left', level, w, h, t * 1.4, shift, bulge);
+      pour(canvas, both, 'right', level, w, h, t * 1.4, shift + 1, bulge);
       canvas.restore();
     };
-    hold('#F9BDCA', 0.37 * close + 0.25 * merge, 0);
-    hold('#F48DA4', 0.28 * close + 0.32 * merge, 2);
+    hold([251, 198, 209], [201, 182, 238], 0.37 * close + 0.25 * merge, 0);
+    hold([244, 141, 164], [174, 151, 224], 0.28 * close + 0.32 * merge, 2);
   } else if (magic === 'sad') {
     // Tears pour in from above, into the liquid that turned blue, and run off.
     const down = smooth(t / 2.2) * smooth((end - t) / 2);

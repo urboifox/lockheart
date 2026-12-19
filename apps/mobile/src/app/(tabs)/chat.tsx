@@ -1,4 +1,4 @@
-import { MESSAGE_MAX, type Reaction } from '@lockheart/shared';
+import type { Reaction } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -11,28 +11,21 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   Vibration,
   View,
 } from 'react-native';
-import Animated, {
-  FadeIn,
-  FadeInDown,
-  FadeOut,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  ZoomIn,
-  ZoomOut,
-} from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, LinearTransition, withTiming, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { ChatLiquid } from '../../components/ChatLiquid';
 import { ChatMagic } from '../../components/ChatMagic';
+import { AnswerBar } from '../../components/AnswerBar';
+import { Composer, type ComposerHandle } from '../../components/Composer';
 import { REACTION_BAR, ReactionBar, ReactionPill } from '../../components/Reactions';
 import { SwipeToReply } from '../../components/SwipeToReply';
+import { TypingHearts } from '../../components/TypingHearts';
 import { IconButton, Muted } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
 import { API_URL } from '../../lib/config';
@@ -41,7 +34,7 @@ import { setChatOpen, useLive } from '../../lib/live';
 import { pickPhoto } from '../../lib/photo';
 import { STATUS_ICONS, statusLabel } from '../../lib/status';
 import { tallText } from '../../lib/tall-text';
-import { colors, pinkCaret, shadow, space, TAB_BAR_SPACE } from '../../lib/theme';
+import { colors, shadow, space } from '../../lib/theme';
 import { findMagic } from '../../lib/magic';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
@@ -49,7 +42,6 @@ import { useChat, type ChatMessage, type Mark } from '../../lib/use-chat';
 import { useCouple } from '../../lib/use-couple';
 import { clearChatNotifications } from '../../lib/clear-notifications';
 import { useMagic } from '../../lib/use-magic';
-import { useKeyboardOpen } from '../../lib/use-keyboard-open';
 
 /** Messages this close together sit tighter, as one group. */
 const GROUP_MS = 5 * 60_000;
@@ -57,7 +49,7 @@ const DOUBLE_TAP_MS = 300;
 type ViewRef = ComponentRef<typeof View>;
 
 /** The message you're holding, and where it is in the list's area. `newest`: if that changes, the list has moved. */
-type Selection = { id: string; top: number; height: number; newest?: string };
+type Selection = { id: string; top: number; height: number; area: number; newest?: string };
 
 export default function Chat() {
   const insets = useSafeAreaInsets();
@@ -70,19 +62,16 @@ export default function Chat() {
   const [focused, setFocused] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const area = useRef<ViewRef>(null);
-  const [areaHeight, setAreaHeight] = useState(0);
+  const areaHeight = useRef(0);
   const lastTap = useRef<{ id: string; at: number; open?: ReturnType<typeof setTimeout> } | null>(null);
-  const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   /** The message being changed, and what was in the box before. */
   const [editing, setEditing] = useState<{ message: ChatMessage; draft: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const composer = useRef<ComposerHandle>(null);
   const magic = useMagic(messages, focused);
   const list = useRef<FlatList<ChatMessage>>(null);
   const [scrolledUp, setScrolledUp] = useState(false);
-  const typing = useKeyboardOpen();
-  const [openedAt] = useState(() => new Date().toISOString());
   const name = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : ' ';
 
   useFocusEffect(
@@ -119,7 +108,7 @@ export default function Chat() {
 
   const stopEditing = () => {
     if (!editing) return;
-    setText(editing.draft);
+    composer.current?.setText(editing.draft);
     setEditing(null);
   };
 
@@ -135,12 +124,16 @@ export default function Chat() {
     }
   };
 
-  const send = () => {
-    const body = text.trim();
+  const onType = (typing: boolean) => {
+    if (!editing) chat.tellTyping(typing);
+  };
+
+  const send = (body: string) => {
     if (!body || saving) return;
     if (editing) return void saveEdit(editing.message, body);
-    setText('');
+    composer.current?.setText('');
     setReplyTo(null);
+    chat.tellTyping(false, true);
     chat.sendText(body, quote);
     magic.play(findMagic(body));
     toNewest();
@@ -148,7 +141,7 @@ export default function Chat() {
 
   const startReply = useCallback((m: ChatMessage) => {
     setReplyTo(m);
-    input.current?.focus();
+    composer.current?.openKeyboard();
   }, []);
 
   const jumpTo = (id: string) => {
@@ -158,10 +151,15 @@ export default function Chat() {
   };
 
   const addPhoto = async () => {
-    const source = await dialog.choose<'library' | 'camera'>('Send a photo', [
-      { label: 'Choose a photo', value: 'library', icon: 'images' },
-      { label: 'Take a photo', value: 'camera', icon: 'camera' },
-    ]);
+    const source = await dialog.choose<'library' | 'camera'>(
+      'Send a photo',
+      [
+        { label: 'Gallery', value: 'library', icon: 'images' },
+        { label: 'Camera', value: 'camera', icon: 'camera' },
+      ],
+      undefined,
+      true,
+    );
     if (!source) return;
     try {
       const uri = await pickPhoto(source);
@@ -188,17 +186,24 @@ export default function Chat() {
   const onHold = async (m: ChatMessage, bubble: ViewRef | null) => {
     if (m.state === 'sending') return;
     if (m.state === 'failed') {
-      const choice = await dialog.choose<'retry' | 'delete'>('This one wasn’t sent', [
-        { label: 'Try again', value: 'retry', icon: 'refresh' },
-        { label: 'Delete', value: 'delete', icon: 'trash-outline', destructive: true },
-      ]);
+      const choice = await dialog.choose<'retry' | 'delete'>(
+        'This one wasn’t sent',
+        [
+          { label: 'Try again', value: 'retry', icon: 'refresh' },
+          { label: 'Delete', value: 'delete', icon: 'trash-outline', destructive: true },
+        ],
+        undefined,
+        true,
+      );
       if (choice === 'retry') chat.retry(m);
       if (choice === 'delete') void chat.remove(m);
       return;
     }
     Vibration.vibrate(12);
     area.current?.measureInWindow((_x, areaTop) => {
-      bubble?.measureInWindow((_bx, top, _w, height) => setSelection({ id: m.id, top: top - areaTop, height, newest: messages?.[0]?.id }));
+      bubble?.measureInWindow((_bx, top, _w, height) =>
+        setSelection({ id: m.id, top: top - areaTop, height, area: areaHeight.current, newest: messages?.[0]?.id }),
+      );
     });
   };
 
@@ -220,9 +225,9 @@ export default function Chat() {
   const startEditing = (m: ChatMessage) => {
     setSelection(null);
     setReplyTo(null);
-    setEditing({ message: m, draft: editing?.draft ?? text });
-    setText(m.text ?? '');
-    input.current?.focus();
+    setEditing({ message: m, draft: editing?.draft ?? composer.current?.text() ?? '' });
+    composer.current?.setText(m.text ?? '');
+    composer.current?.openKeyboard();
   };
 
   const pin = (m: ChatMessage) => {
@@ -237,6 +242,7 @@ export default function Chat() {
       message: 'It disappears for both of you.',
       confirmLabel: 'Delete',
       destructive: true,
+      popup: true,
     });
     if (!sure) return;
     try {
@@ -275,7 +281,7 @@ export default function Chat() {
         8,
         Math.min(
           selection.top >= REACTION_BAR.height + 16 ? selection.top - REACTION_BAR.height - 8 : selection.top + selection.height + 8,
-          areaHeight - REACTION_BAR.height - 8,
+          selection.area - REACTION_BAR.height - 8,
         ),
       )
     : 0;
@@ -347,7 +353,7 @@ export default function Chat() {
           collapsable={false}
           style={{ flex: 1 }}
           onLayout={(e) => {
-            setAreaHeight(e.nativeEvent.layout.height);
+            areaHeight.current = e.nativeEvent.layout.height;
             setSelection(null);
           }}
         >
@@ -362,7 +368,9 @@ export default function Chat() {
               <Muted style={{ textAlign: 'center' }}>Say something sweet.</Muted>
             </Animated.View>
           ) : (
-            <FlatList
+            <Animated.FlatList
+              // The others glide up to make place.
+              itemLayoutAnimation={GLIDE}
               ref={list}
               inverted
               // Not measured yet: go near it first, then exactly there.
@@ -379,6 +387,8 @@ export default function Chat() {
               scrollEventThrottle={100}
               onEndReached={() => void chat.loadMore()}
               onEndReachedThreshold={0.5}
+              // Upside down, so this is under the newest message. Further up it would only push things around.
+              ListHeaderComponent={<TypingHearts on={chat.partnerTyping && !scrolledUp} />}
               ListFooterComponent={chat.hasMore ? <ActivityIndicator color={colors.rose} style={{ margin: 16 }} /> : undefined}
               renderItem={({ item, index }) => {
                 const older = messages[index + 1];
@@ -393,7 +403,7 @@ export default function Chat() {
                     last={!newer || !sameGroup(item, newer)}
                     mark={chat.marks(item)}
                     selected={selected?.id === item.id}
-                    animate={item.createdAt > openedAt}
+                    animate={chat.isNew(item)}
                     onPress={onPress}
                     onHold={onHold}
                     onReply={(msg) => {
@@ -430,79 +440,38 @@ export default function Chat() {
           ) : null}
         </View>
 
-        {editing ? (
-          <Animated.View key="edit" entering={FadeInDown.duration(180)} style={s.replyBar}>
-            <Icon name="pencil" size={18} color={colors.rose} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.replyName}>Edit message</Text>
-              <Text style={s.replyText} numberOfLines={1}>
-                {editing.message.text}
-              </Text>
-            </View>
-            <Pressable onPress={stopEditing} disabled={saving} hitSlop={12} accessibilityLabel="Stop editing">
-              <Icon name="close-circle" size={24} color={colors.roseSoft} />
-            </Pressable>
-          </Animated.View>
-        ) : replyTo ? (
-          <Animated.View entering={FadeInDown.duration(180)} style={s.replyBar}>
-            <View style={s.replyLine} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.replyName}>Reply</Text>
-              <Text style={s.replyText} numberOfLines={1}>
-                {replyTo.text ?? 'Photo'}
-              </Text>
-            </View>
-            <Pressable onPress={() => setReplyTo(null)} hitSlop={12} accessibilityLabel="Don’t reply">
-              <Icon name="close-circle" size={24} color={colors.roseSoft} />
-            </Pressable>
-          </Animated.View>
-        ) : null}
-
-        <View style={[s.composer, { paddingBottom: typing ? space(2) : insets.bottom + TAB_BAR_SPACE + space(2) }]}>
-          <Pressable
-            onPress={() => void addPhoto()}
-            style={({ pressed }) => [s.photoButton, { opacity: pressed ? 0.6 : 1 }]}
-            accessibilityLabel="Send a photo"
-          >
-            <Icon name="image-outline" size={24} color={colors.rose} />
-          </Pressable>
-          <TextInput
-            {...pinkCaret}
-            ref={input}
-            value={text}
-            onChangeText={setText}
-            multiline
-            maxLength={MESSAGE_MAX}
-            placeholder="Message"
-            placeholderTextColor={colors.muted}
-            style={s.input}
-          />
-          <SendButton ready={!!text.trim() && !saving} onPress={send} />
-        </View>
+        <AnswerBar
+          kind={editing ? 'edit' : replyTo ? 'reply' : null}
+          text={(editing ? editing.message.text : replyTo?.text) ?? 'Photo'}
+          disabled={saving}
+          onClose={() => (editing ? stopEditing() : setReplyTo(null))}
+        />
+        <Composer ref={composer} busy={saving} onSend={send} onPhoto={() => void addPhoto()} onType={onType} />
       </KeyboardAvoidingView>
     </View>
   );
 }
 
+const GLIDE = LinearTransition.duration(200).easing(Easing.out(Easing.quad));
+const popIn = (side: number) => () => {
+  'worklet';
+  const t = { duration: 240, easing: Easing.out(Easing.cubic) };
+  return {
+    initialValues: { opacity: 0, transform: [{ translateX: 14 * side }, { translateY: 12 }, { scale: 0.96 }] },
+    animations: {
+      opacity: withTiming(1, t),
+      transform: [{ translateX: withTiming(0, t) }, { translateY: withTiming(0, t) }, { scale: withTiming(1, t) }],
+    },
+  };
+};
+/** New messages come in softly from their own side. */
+const popInRight = popIn(1);
+const popInLeft = popIn(-1);
+
 const sameGroup = (a: ChatMessage, b: ChatMessage) =>
   a.fromMe === b.fromMe &&
   Date.parse(b.createdAt) - Date.parse(a.createdAt) < GROUP_MS &&
   formatDay(a.createdAt) === formatDay(b.createdAt);
-
-function SendButton({ ready, onPress }: { ready: boolean; onPress: () => void }) {
-  const on = useSharedValue(0);
-  useEffect(() => {
-    on.set(withTiming(ready ? 1 : 0, { duration: 160 }));
-  }, [on, ready]);
-  const style = useAnimatedStyle(() => ({ opacity: 0.35 + on.get() * 0.65 }));
-  return (
-    <Pressable onPress={onPress} disabled={!ready} accessibilityLabel="Send">
-      <Animated.View style={[s.send, style]}>
-        <Icon name="arrow-up" size={24} color={colors.white} />
-      </Animated.View>
-    </Pressable>
-  );
-}
 
 type BubbleProps = {
   message: ChatMessage;
@@ -541,7 +510,7 @@ const Bubble = memo(function Bubble({
   const box = useRef<ViewRef>(null);
   const hold = () => onHold(m, box.current);
   return (
-    <Animated.View entering={animate ? FadeInDown.duration(220) : undefined}>
+    <Animated.View entering={animate ? (mine ? popInRight : popInLeft) : undefined}>
       {day ? <Text style={s.day}>{day}</Text> : null}
       <SwipeToReply enabled={!m.state} onReply={() => onReply(m)}>
         <View style={[s.line, { alignItems: mine ? 'flex-end' : 'flex-start', marginTop: first ? space(2.5) : 3 }]}>
@@ -712,39 +681,7 @@ const s = StyleSheet.create({
   quoteTheirs: { backgroundColor: colors.cream, borderLeftColor: colors.rose },
   quotePhoto: { margin: 6, marginHorizontal: 6, maxWidth: 208 },
   quoteText: { fontSize: 14, lineHeight: 19, color: colors.ink, opacity: 0.9 },
-  replyBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space(3),
-    marginHorizontal: space(4),
-    marginTop: space(2),
-    paddingHorizontal: space(3.5),
-    paddingVertical: space(2),
-    borderRadius: 16,
-    backgroundColor: colors.white,
-  },
-  replyLine: { width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: colors.rose },
-  replyName: { fontSize: 12, fontWeight: '800', color: colors.roseDark },
-  replyText: { fontSize: 14, color: colors.ink, marginTop: 1 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   time: { fontSize: 11 },
   failed: { fontSize: 12, fontWeight: '600', color: colors.danger, marginTop: 3, marginHorizontal: space(2) },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space(2), paddingHorizontal: space(4), paddingTop: space(2) },
-  photoButton: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
-  input: {
-    flex: 1,
-    minHeight: 46,
-    maxHeight: 130,
-    borderRadius: 23,
-    paddingHorizontal: space(4.5),
-    // Room for one line of Arabic too, so the first letter never changes the height.
-    paddingVertical: 6,
-    textAlignVertical: 'center',
-    fontSize: 16,
-    color: colors.ink,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  send: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.rose, alignItems: 'center', justifyContent: 'center' },
 });

@@ -1,4 +1,5 @@
 import { PAIR_CODE_LENGTH } from '@lockheart/shared';
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
@@ -52,6 +53,10 @@ export default function Pair() {
       <Title sub="One of you shows a code, the other types it in. That's it — just the two of you.">
         {me?.displayName ? `Hi ${me.displayName}, let's pair up` : "Let's pair up"}
       </Title>
+
+      {me?.emailPending ? (
+        <Button title="Confirm your email" icon="mail-outline" variant="ghost" onPress={() => router.push('/settings-email')} />
+      ) : null}
 
       {mode === 'choose' && (
         <Animated.View entering={FadeInDown.duration(350)}>

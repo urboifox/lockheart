@@ -22,6 +22,7 @@ This page explains what the app stores and why.</p>
 <h2>What we store</h2>
 <ul>
   <li><b>Account</b>: your username, an optional display name, and your password (stored only as a one-way hash).</li>
+  <li><b>Email</b> (optional): only if you add one. It's used to sign you in and to send you codes when you confirm it or forget your password, nothing else. Your partner doesn't see it, and you can remove it in Settings.</li>
   <li><b>Drawings</b>: the drawings and photos you send to your partner, as image files.</li>
   <li><b>Board, list and chat</b>: the special dates and photos you add to your board, the things you plan to do together, the messages, reactions and photos you send each other, whether they arrived and were seen, and your answers to the question of the day. Details hidden inside photos, such as where they were taken, are removed.</li>
   <li><b>Status</b>: the feeling or activity you pick. Your partner stops seeing it after a day.</li>
@@ -31,7 +32,8 @@ This page explains what the app stores and why.</p>
 </ul>
 <h2>Who can see it</h2>
 <p>Only you and the one person you paired with. Images are never public: they're only served to the two of you after sign-in.
-Nothing is sold, used for ads, or shared with anyone else. Push notifications are delivered through Expo and Google Firebase Cloud Messaging, which see only the push token and the notification itself (for a chat message, that includes its text).</p>
+Nothing is sold, used for ads, or shared with anyone else. Push notifications are delivered through Expo and Google Firebase Cloud Messaging, which see only the push token and the notification itself (for a chat message, that includes its text).
+Emails with codes are sent through Resend, which sees your email address and that email.</p>
 <h2>Where it's stored</h2>
 <p>On Lockheart's own server, over encrypted (HTTPS) connections.</p>
 <h2>Deleting your data</h2>
@@ -47,7 +49,7 @@ const DELETE_ACCOUNT = page(
 <p>In the app, open <b>Settings → Delete account</b>, type your password, and confirm.</p>
 <h2>What gets deleted</h2>
 <ul>
-  <li>Your account (username, display name, password hash) and all your sign-ins.</li>
+  <li>Your account (username, display name, email, password hash) and all your sign-ins.</li>
   <li>Every drawing and photo you sent, including the image files.</li>
   <li>Your chat messages, reactions and answers, and everything you added to your board and list.</li>
   <li>Your "thinking of you" taps and your last known location.</li>

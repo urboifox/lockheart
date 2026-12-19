@@ -27,6 +27,7 @@ import {
   type Todo,
 } from '@lockheart/shared';
 import { freeSpot, randomTilt } from '../board';
+import type { ChatRooms } from '../chat-rooms';
 import type { Deps, HonoEnv, UserRow } from '../context';
 import { deleteFiles, notifyCoupleUpdated, partnerPushTokens, requirePaired, toStatus } from '../couples';
 import { ApiError, body, rateLimit } from '../http';
@@ -90,7 +91,7 @@ const nameOf = (u: UserRow) => u.display_name ?? u.username;
 const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** Status, the things-to-do list, the board of special dates, and the chat. */
-export function togetherRoutes(deps: Deps) {
+export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   const { sql } = deps;
   // Mounted behind requireAuth in app.ts.
   const app = new Hono<HonoEnv>();
@@ -325,10 +326,14 @@ export function togetherRoutes(deps: Deps) {
   const isInChat = (id: string) => Date.now() - (inChat.get(id) ?? 0) < HERE_MS;
 
   /** This user's phone has everything their partner sent so far. */
-  const markDelivered = (userId: string, coupleId: string) => sql`
+  async function markDelivered(userId: string, coupleId: string) {
+    const { count } = await sql`
     UPDATE users u SET chat_delivered_at = newest.at
     FROM (SELECT max(created_at) AS at FROM messages WHERE couple_id = ${coupleId} AND sender_user_id <> ${userId}) newest
     WHERE u.id = ${userId} AND newest.at IS NOT NULL AND (u.chat_delivered_at IS NULL OR u.chat_delivered_at < newest.at)`;
+    // Only when it was news, or two open chats would keep each other fetching.
+    if (count) chat.changed(coupleId, userId);
+  }
 
   const fullMessages = (meId: string) => sql`
     SELECT m.*, r.id AS reply_id, r.sender_user_id AS reply_sender, left(r.body, 160) AS reply_body,
@@ -336,6 +341,13 @@ export function togetherRoutes(deps: Deps) {
       (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id <> ${meId} LIMIT 1) AS their_reaction,
       EXISTS (SELECT 1 FROM saved_messages WHERE message_id = m.id AND user_id = ${meId}) AS saved
     FROM messages m LEFT JOIN messages r ON r.id = m.reply_to`;
+
+  /** Right onto the partner's screen if they have the chat open. */
+  async function showPartner(id: string, coupleId: string, userId: string, partnerId: string) {
+    if (!chat.isOpen(coupleId, partnerId)) return;
+    const [row] = await sql<FullMessageRow[]>`${fullMessages(partnerId)} WHERE m.id = ${id}`;
+    if (row) chat.sent(coupleId, userId, toMessage(row, partnerId));
+  }
 
   async function answerWith(id: string, user: UserRow): Promise<Message> {
     const [row] = await sql<FullMessageRow[]>`${fullMessages(user.id)} WHERE m.id = ${id} AND m.couple_id = ${user.couple_id}`;
@@ -361,7 +373,9 @@ export function togetherRoutes(deps: Deps) {
     const tokens = await partnerPushTokens(deps, partnerId);
     // Not high priority: Android limits silent high ones, and drawings need those.
     const silent = isNew && !isInChat(partnerId) ? tokens.map((to) => ({ to, data: arrived, priority: 'normal' as const, ttl: 60 * 60 * 24 })) : [];
-    await deps.pusher.send([
+    // Not waited for: the sender's phone shouldn't hang on the push service.
+    void deps.pusher
+      .send([
       ...tokens.map((to) => ({
         to,
         data,
@@ -372,7 +386,8 @@ export function togetherRoutes(deps: Deps) {
         ttl: 60 * 60 * 24,
       })),
       ...silent,
-    ]);
+      ])
+      .catch((err) => console.error('[push] message', err));
   }
 
   app.get('/messages', async (c) => {
@@ -411,8 +426,10 @@ export function togetherRoutes(deps: Deps) {
       INSERT INTO messages (id, couple_id, sender_user_id, body, reply_to)
       VALUES (${id}, ${coupleId}, ${user.id}, ${text}, ${replyTarget(replyTo, coupleId)})
       ON CONFLICT (id) DO NOTHING RETURNING *`;
-    if (row) await pushMessage(user, partner.id, id, text);
-    else await alreadySent(id, user);
+    if (row) {
+      await showPartner(id, coupleId, user.id, partner.id);
+      await pushMessage(user, partner.id, id, text);
+    } else await alreadySent(id, user);
     return c.json(await answerWith(id, user), row ? 201 : 200);
   });
 
@@ -440,12 +457,15 @@ export function togetherRoutes(deps: Deps) {
       await alreadySent(id, user);
       return c.json(await answerWith(id, user));
     }
+    await showPartner(id, coupleId, user.id, partner.id);
     await pushMessage(user, partner.id, id, 'Sent a photo');
     return c.json(await answerWith(id, user), 201);
   });
 
   app.put('/messages/read', async (c) => {
     await sql`UPDATE users SET chat_read_at = now() WHERE id = ${c.get('user').id}`;
+    const { id, couple_id: coupleId } = c.get('user');
+    if (coupleId) chat.changed(coupleId, id);
     return c.json({ ok: true });
   });
 
@@ -507,6 +527,7 @@ export function togetherRoutes(deps: Deps) {
     } else {
       await sql`DELETE FROM message_reactions WHERE message_id = ${row.id} AND user_id = ${user.id}`;
     }
+    chat.changed(row.couple_id, user.id);
     return c.json(await answerWith(row.id, user));
   });
 
@@ -519,6 +540,7 @@ export function togetherRoutes(deps: Deps) {
     if (row.sender_user_id !== user.id) throw new ApiError(403, 'not_yours');
     if (row.body == null) throw new ApiError(400, 'not_text');
     await sql`UPDATE messages SET body = ${text}, edited_at = now() WHERE id = ${row.id} AND body <> ${text}`;
+    chat.changed(row.couple_id, user.id);
     return c.json(await answerWith(row.id, user));
   });
 
@@ -526,6 +548,7 @@ export function togetherRoutes(deps: Deps) {
     const row = await findMessage(c);
     if (row.sender_user_id !== c.get('user').id) throw new ApiError(403, 'not_yours');
     await sql`DELETE FROM messages WHERE id = ${row.id}`;
+    chat.changed(row.couple_id, row.sender_user_id);
     await deleteFiles(deps, [row]);
     return c.json({ ok: true });
   });

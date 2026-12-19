@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { createApp } from '../src/app';
 import { createDb, type Sql } from '../src/db';
 import { loadEnv } from '../src/env';
+import { MemoryMailer } from '../src/mailer';
 import { MemoryPusher } from '../src/push';
 import { RateLimiter } from '../src/rateLimit';
 import { LocalStorage } from '../src/storage/local';
@@ -19,8 +20,9 @@ export async function makeTestApp(opts: { rateLimit?: boolean } = {}) {
   const env = loadEnv({ ...process.env, NODE_ENV: 'test', DATABASE_URL: TEST_DB_URL, STORAGE_LOCAL_DIR: dir });
   const sql: Sql = createDb(TEST_DB_URL);
   const pusher = new MemoryPusher();
+  const mailer = new MemoryMailer();
   const storage = new LocalStorage(dir);
-  const deps = { env, sql, storage, pusher, limiter: new RateLimiter(opts.rateLimit ?? false) };
+  const deps = { env, sql, storage, pusher, mailer, limiter: new RateLimiter(opts.rateLimit ?? false) };
   const app = createApp(deps);
 
   async function req(method: string, path: string, init: { token?: string; json?: unknown; body?: BodyInit } = {}) {
@@ -72,7 +74,7 @@ export async function makeTestApp(opts: { rateLimit?: boolean } = {}) {
     await rm(dir, { recursive: true, force: true });
   }
 
-  return { app, deps, sql, env, pusher, storage, dir, req, signup, couple, upload, uniqueUsername, close };
+  return { app, deps, sql, env, pusher, mailer, storage, dir, req, signup, couple, upload, uniqueUsername, close };
 }
 
 export function testPng(width = 1080, height = 1920, color = '#ff6688'): Promise<Buffer> {

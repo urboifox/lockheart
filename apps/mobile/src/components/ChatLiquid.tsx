@@ -92,7 +92,7 @@ const MOODS: Record<Magic, Mood> = {
   night: { level: 1, bands: 0.6, colors: ['#8C72B4', '#3A2E61', '#9A658F', '#4A3A74', '#5E4782', '#7C568A'] },
   morning: { level: 1, bands: 0.6, colors: ['#FFE9C4', '#FFE6BC', '#FFAA9C', '#FFD9A8', '#FFC79E', '#FFB59A'] },
   kiss: { level: 1, bands: 0.35, colors: ['#FFDCE4', '#FFD6DF', '#F9A9BB', '#FDC5D1', '#FBB6C6', '#F9A9BB'] },
-  hug: { level: 1, bands: 0.3, colors: ['#FFDCE4', '#FBC6D1', '#F48DA4', '#F9B3C2', '#F7A0B4', '#F48DA4'] },
+  hug: { level: 1, bands: 0.3, colors: ['#FBE0EC', '#F3CBE2', '#D6A0CC', '#E9B7D9', '#DDA9D2', '#CFA0D6'] },
   laugh: { level: 1, bands: 0.55, colors: ['#FFF3DC', '#FFEBC8', '#FFC4CE', '#FFDFC8', '#FFD2CB', '#FFC4CE'] },
   sad: { level: 0.62, bands: 0.35, colors: ['#E3E8F5', '#D8DFF2', '#B4C2E6', '#CAD4EE', '#BDCAEA', '#AEBDE4'] },
   party: { level: 1, bands: 0.9, colors: ['#FFF0C9', '#FFE6A8', '#F9BDCA', '#CFEBDD', '#D3DEFA', '#F9BDCA'] },

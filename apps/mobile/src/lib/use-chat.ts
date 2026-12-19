@@ -1,4 +1,4 @@
-import type { Message, Reaction } from '@lockheart/shared';
+import type { ChatEvent, Message, Reaction } from '@lockheart/shared';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -7,6 +7,7 @@ import { onChatPing } from './live';
 import { preparePhoto } from './photo-upload';
 import { toast } from './toast';
 import { usePoll } from './use-poll';
+import { useSocket } from './use-socket';
 import { uuid } from './uuid';
 
 /** A message on screen: one from the server, or one still on its way there. */
@@ -16,6 +17,21 @@ export type ChatMessage = Message & { state?: 'sending' | 'failed'; localUri?: s
 export type Mark = 'sent' | 'arrived' | 'seen';
 
 const POLL_MS = 3000;
+/** While you write, your partner's phone hears it again this often. */
+const TYPING_AGAIN_MS = 2500;
+/** This long without a letter and you're not typing anymore. */
+const TYPING_STOP_MS = 4000;
+
+/** The same objects for messages that didn't change, so only the changed ones are drawn again. */
+function keepSame(prev: Message[] | null, next: Message[]): Message[] {
+  if (!prev) return next;
+  const before = new Map(prev.map((m) => [m.id, m]));
+  const merged = next.map((m) => {
+    const old = before.get(m.id);
+    return old && JSON.stringify(old) === JSON.stringify(m) ? old : m;
+  });
+  return merged.length === prev.length && merged.every((m, i) => m === prev[i]) ? prev : merged;
+}
 
 /** The conversation, newest first. Your own messages appear at once and are sent in order behind the scenes. */
 export function useChat() {
@@ -25,10 +41,15 @@ export function useChat() {
   const [partnerReadAt, setPartnerReadAt] = useState<string | null>(null);
   const [partnerDeliveredAt, setPartnerDeliveredAt] = useState<string | null>(null);
   const [partnerHere, setPartnerHere] = useState(false);
+  /** The newest message when the chat was opened. Newer ones move in, these are just there. */
+  const [openedAt, setOpenedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Photos you just sent keep showing from the phone instead of being downloaded again.
   const [localUris, setLocalUris] = useState<Record<string, string>>({});
   const version = useRef(0);
+  /** Numbers the requests, so a slow old answer never replaces a newer one. */
+  const asked = useRef(0);
+  const shown = useRef(0);
   const loadingMore = useRef(false);
   const lastRead = useRef<string | null>(null);
   const visible = useRef(false);
@@ -57,12 +78,15 @@ export function useChat() {
 
   const refresh = async () => {
     const v = version.current;
+    const n = ++asked.current;
     try {
       const page = await api.messages({ here: looking() });
       setError(null);
       setPartnerHere(page.partnerHere && looking());
       // A message was sent or deleted while this was loading: it may be missing here, so skip it.
-      if (v !== version.current) return;
+      if (v !== version.current || n < shown.current) return;
+      shown.current = n;
+      setOpenedAt((at) => at ?? page.items[0]?.createdAt ?? '');
       setPartnerReadAt(page.partnerReadAt);
       setPartnerDeliveredAt(page.partnerDeliveredAt);
       const oldest = page.items[page.items.length - 1];
@@ -70,10 +94,10 @@ export function useChat() {
         const overlaps = !!oldest && !!prev?.some((m) => m.id === oldest.id);
         if (!prev || !overlaps || !page.nextCursor) {
           setCursor(page.nextCursor);
-          return page.items;
+          return keepSame(prev, page.items);
         }
         const at = prev.findIndex((m) => m.id === oldest.id);
-        return [...page.items, ...prev.slice(at + 1)];
+        return keepSame(prev, [...page.items, ...prev.slice(at + 1)]);
       });
       const newest = page.items.find((m) => !m.fromMe);
       if (newest && newest.id !== lastRead.current && looking()) {
@@ -91,6 +115,45 @@ export function useChat() {
     latest.current = refresh;
   });
   useEffect(() => onChatPing(() => void latest.current()), []);
+
+  // The live line: your partner's typing, and news right when it happens. The poll above stays as a safety net.
+  const [partnerTyping, setPartnerTyping] = useState(false);
+  const { say } = useSocket<{ typing: boolean }, ChatEvent>('/touch?room=chat', {
+    open: () => {},
+    event: (event) => {
+      if (event.type === 'typing') return setPartnerTyping(event.typing);
+      if (event.type === 'message') {
+        // Answers already on their way don't have it yet.
+        version.current++;
+        setItems((prev) => prev && [event.message, ...prev.filter((m) => m.id !== event.message.id)]);
+        setPartnerTyping(false);
+      }
+      void refresh();
+    },
+    lost: () => setPartnerTyping(false),
+  });
+  const toldTyping = useRef(0);
+  const stopTyping = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** `sent`: the message is on its way, and that already says you're done. */
+  const tellTyping = useCallback(
+    (typing: boolean, sent = false) => {
+      clearTimeout(stopTyping.current);
+      if (typing) {
+        if (Date.now() - toldTyping.current > TYPING_AGAIN_MS) {
+          toldTyping.current = Date.now();
+          say({ typing: true });
+        }
+        stopTyping.current = setTimeout(() => {
+          toldTyping.current = 0;
+          say({ typing: false });
+        }, TYPING_STOP_MS);
+      } else {
+        if (toldTyping.current && !sent) say({ typing: false });
+        toldTyping.current = 0;
+      }
+    },
+    [say],
+  );
 
   const loadMore = async () => {
     if (!cursor || loadingMore.current) return;
@@ -199,7 +262,25 @@ export function useChat() {
     ...outbox,
     ...items.filter((m) => !waiting.has(m.id)).map((m) => (localUris[m.id] ? { ...m, localUri: localUris[m.id] } : m)),
   ];
+  const isNew = (m: ChatMessage) => !!m.state || (openedAt != null && m.createdAt > openedAt);
   const marks = (m: ChatMessage): Mark =>
     partnerReadAt && partnerReadAt >= m.createdAt ? 'seen' : partnerDeliveredAt && partnerDeliveredAt >= m.createdAt ? 'arrived' : 'sent';
-  return { messages, marks, partnerHere, error, hasMore: !!cursor, loadMore, sendText, sendPhoto, retry, react, save, edit, remove };
+  return {
+    messages,
+    marks,
+    partnerHere,
+    partnerTyping,
+    tellTyping,
+    isNew,
+    error,
+    hasMore: !!cursor,
+    loadMore,
+    sendText,
+    sendPhoto,
+    retry,
+    react,
+    save,
+    edit,
+    remove,
+  };
 }

@@ -1,10 +1,12 @@
 import { Hono } from 'hono';
-import { countdownSchema, deleteAccountSchema, togetherSchema, locationSchema, pairJoinSchema, pushTokenSchema, updateMeSchema } from '@lockheart/shared';
+import { countdownSchema, deleteAccountSchema, togetherSchema, locationSchema, pairJoinSchema, pushTokenSchema, setEmailSchema, updateMeSchema, verifyEmailSchema } from '@lockheart/shared';
 import type { CoupleInfo } from '@lockheart/shared';
-import type { Deps, HonoEnv } from '../context';
+import type { Deps, HonoEnv, UserRow } from '../context';
 import { coupleMembers, deleteFiles, notifyCoupleUpdated, toStatus, type StoredFiles } from '../couples';
 import { daysUntil, haversineKm } from '../geo';
-import { ApiError, body, toMe } from '../http';
+import { sendCode, useCode } from '../email-codes';
+import { ApiError, body, rateLimit, toMe } from '../http';
+import { emailChangedMail } from '../mailer';
 import { newPairCode, verifyPassword } from '../security';
 
 /** Partner widgets refresh when someone moves at least this far (km). */
@@ -64,6 +66,59 @@ export function meRoutes(deps: Deps) {
     const members = user.couple_id ? await coupleMembers(deps, user.couple_id) : [];
     return c.json(toMe({ ...user, display_name: input.displayName || null }, members.length >= 2));
   });
+
+  const meNow = async (user: UserRow) => toMe(user, user.couple_id ? (await coupleMembers(deps, user.couple_id)).length >= 2 : false);
+
+  /** Sends a code to the new email. The old one keeps working until the new one is confirmed. */
+  app.put('/me/email', async (c) => {
+    const user = c.get('user');
+    rateLimit(deps, c, `email:${user.id}`, 8, 60 * 60_000);
+    const { email } = await body(c, setEmailSchema);
+    if (email === user.email) return c.json(await meNow(user));
+    const [taken] = await sql`SELECT 1 FROM users WHERE email = ${email}`;
+    if (taken) throw new ApiError(409, 'email_taken');
+    try {
+      await sendCode(deps, user, 'verify', email);
+    } catch (err) {
+      console.error('[email] confirm code', err);
+      throw new ApiError(503, 'email_failed');
+    }
+    return c.json(await meNow({ ...user, email_pending: email }));
+  });
+
+  app.post('/me/email/verify', async (c) => {
+    const user = c.get('user');
+    rateLimit(deps, c, `email-code:${user.id}`, 20, 60 * 60_000);
+    const { code } = await body(c, verifyEmailSchema);
+    const email = await useCode(deps, user.id, 'verify', code);
+    if (!email) throw new ApiError(400, 'wrong_code');
+    try {
+      await sql`UPDATE users SET email = ${email} WHERE id = ${user.id}`;
+    } catch (err) {
+      // Someone else confirmed it in the meantime.
+      if ((err as { code?: string }).code === '23505') throw new ApiError(409, 'email_taken');
+      throw err;
+    }
+    await forgetOldEmail(user);
+    return c.json(await meNow({ ...user, email, email_pending: null }));
+  });
+
+  /** Takes off the email, or only the one still waiting for its code. */
+  app.delete('/me/email', async (c) => {
+    const user = c.get('user');
+    await sql`DELETE FROM email_codes WHERE user_id = ${user.id} AND purpose = 'verify'`;
+    if (user.email_pending) return c.json(await meNow({ ...user, email_pending: null }));
+    await sql`UPDATE users SET email = NULL WHERE id = ${user.id}`;
+    await forgetOldEmail(user);
+    return c.json(await meNow({ ...user, email: null }));
+  });
+
+  /** A reset code sent to the old address stops working, and that address hears about it. */
+  async function forgetOldEmail(user: UserRow) {
+    if (!user.email) return;
+    await sql`DELETE FROM email_codes WHERE user_id = ${user.id} AND purpose = 'reset'`;
+    void deps.mailer.send(emailChangedMail(user.email, user.username)).catch((err) => console.error('[email] changed', err));
+  }
 
   /**
    * Registers this phone's Expo push token on the current session. A phone has one session:

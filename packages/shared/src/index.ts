@@ -26,18 +26,31 @@ export const passwordSchema = z
   .min(PASSWORD_MIN, `Password must be at least ${PASSWORD_MIN} characters`)
   .max(200);
 
+export const emailSchema = z.string().trim().toLowerCase().pipe(z.email('That email doesn’t look right').max(254));
+const codeSchema = z.string().trim().regex(/^\d{6}$/, 'The code has 6 digits');
+
 export const signupSchema = z.object({
   username: usernameSchema,
   password: passwordSchema,
+  /** Optional. It only counts once it's confirmed with the code we send there. */
+  email: emailSchema.optional().nullable(),
   displayName: z.string().trim().max(40).optional().nullable(),
 });
 export type SignupInput = z.infer<typeof signupSchema>;
 
+/** A username or a confirmed email. */
+const whoSchema = z.string().trim().toLowerCase().min(1).max(254);
+
 export const loginSchema = z.object({
-  username: usernameSchema,
+  username: whoSchema,
   password: z.string().min(1).max(200),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const forgotSchema = z.object({ username: whoSchema });
+export const resetSchema = z.object({ username: whoSchema, code: codeSchema, password: passwordSchema });
+export const setEmailSchema = z.object({ email: emailSchema });
+export const verifyEmailSchema = z.object({ code: codeSchema });
 
 /** Deleting your account asks for your password again. */
 export const deleteAccountSchema = z.object({ password: z.string().min(1).max(200) });
@@ -48,6 +61,10 @@ export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 export const meSchema = z.object({
   id: z.string(),
   username: z.string(),
+  /** Confirmed. */
+  email: z.string().nullable(),
+  /** Waiting for its code. */
+  emailPending: z.string().nullable(),
   displayName: z.string().nullable(),
   coupleId: z.string().nullable(),
   paired: z.boolean(),
@@ -345,6 +362,13 @@ export const JAR_SHAKE_MS = 3000;
 export const jarReadySchema = z.object({ ready: z.boolean().optional() });
 /** `state`: is your partner looking at the jar too, are they holding it, is it shaking. `pop`: it's open. */
 export type JarEvent = { type: 'state'; here: boolean; ready: boolean; shaking: boolean } | ({ type: 'pop' } & OpenedJar);
+
+// ---------- Chat, live ----------
+
+/** From the phone with the chat open: typing or not anymore, nothing for "still here". */
+export const chatLineSchema = z.object({ typing: z.boolean().optional() });
+/** `message`: a new one from your partner, complete. `changed`: anything else (seen, reaction, edit, delete), time to fetch again. */
+export type ChatEvent = { type: 'typing'; typing: boolean } | { type: 'message'; message: Message } | { type: 'changed' };
 
 // ---------- Touch ----------
 

@@ -22,6 +22,9 @@ const envSchema = z.object({
   IMAGEKIT_PRIVATE_KEY: z.string().optional(),
   IMAGEKIT_FOLDER: z.string().default('/lockheart'),
 
+  /** Emails with codes go out through Resend. Without a key, adding an email and resetting a password don't work. */
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().default('Lockheart <lockheart@urboifox.dev>'),
 
   /** Optional Expo access token (only needed if you enable "enhanced push security" in your Expo project). */
   EXPO_ACCESS_TOKEN: z.string().optional(),
