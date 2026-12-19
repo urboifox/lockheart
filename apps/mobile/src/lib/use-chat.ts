@@ -93,7 +93,7 @@ export function useChat() {
   };
 
   const post = (part: Pick<ChatMessage, 'text' | 'photo' | 'localUri' | 'replyTo'>) => {
-    const msg: ChatMessage = { id: uuid(), fromMe: true, createdAt: new Date().toISOString(), state: 'sending', reactions: { mine: null, theirs: null }, ...part };
+    const msg: ChatMessage = { id: uuid(), fromMe: true, createdAt: new Date().toISOString(), state: 'sending', edited: false, reactions: { mine: null, theirs: null }, ...part };
     if (part.localUri) setLocalUris((prev) => ({ ...prev, [msg.id]: part.localUri! }));
     setOutbox((prev) => [msg, ...prev]);
     deliver(msg);
@@ -126,6 +126,15 @@ export function useChat() {
     }
   };
 
+  const edit = async (msg: ChatMessage, text: string) => {
+    const saved = await api.editMessage(msg.id, text);
+    version.current++;
+    setItems(
+      (prev) =>
+        prev?.map((m) => (m.id === saved.id ? saved : m.replyTo?.id === saved.id ? { ...m, replyTo: { ...m.replyTo, text: saved.text } } : m)) ?? null,
+    );
+  };
+
   const remove = async (msg: ChatMessage) => {
     if (msg.state) {
       setOutbox((prev) => prev.filter((m) => m.id !== msg.id));
@@ -145,5 +154,5 @@ export function useChat() {
     ...outbox,
     ...items.filter((m) => !waiting.has(m.id)).map((m) => (localUris[m.id] ? { ...m, localUri: localUris[m.id] } : m)),
   ];
-  return { messages, partnerReadAt, error, hasMore: !!cursor, loadMore, sendText, sendPhoto, retry, react, remove, setVisible };
+  return { messages, partnerReadAt, error, hasMore: !!cursor, loadMore, sendText, sendPhoto, retry, react, edit, remove, setVisible };
 }

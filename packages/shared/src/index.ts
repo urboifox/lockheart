@@ -241,6 +241,8 @@ export const messageCreateSchema = z.object({
   replyTo: z.uuid().nullish(),
 });
 
+export const messageEditSchema = messageCreateSchema.pick({ text: true });
+
 /** 'heart' is a plain heart, the others are status characters. */
 export const REACTIONS = ['heart', 'overjoyed', 'missing', 'sad', 'upset'] as const;
 export type Reaction = (typeof REACTIONS)[number];
@@ -256,6 +258,8 @@ export type Message = {
   text: string | null;
   photo: { width: number; height: number } | null;
   createdAt: string;
+  /** The text was changed after it was sent. */
+  edited: boolean;
   /** The message this one answers, shortened. */
   replyTo: { id: string; fromMe: boolean; text: string | null } | null;
   reactions: { mine: Reaction | null; theirs: Reaction | null };

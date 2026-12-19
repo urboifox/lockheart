@@ -38,6 +38,9 @@ export default function Chat() {
   const { messages, setVisible } = chat;
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  /** The message being changed, and what was in the box before. */
+  const [editing, setEditing] = useState<{ message: ChatMessage; draft: string } | null>(null);
+  const [saving, setSaving] = useState(false);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const list = useRef<FlatList<ChatMessage>>(null);
   const typing = useKeyboardOpen();
@@ -65,9 +68,28 @@ export default function Chat() {
   const quote = replyTo && { id: replyTo.id, fromMe: replyTo.fromMe, text: replyTo.text };
   const toNewest = () => list.current?.scrollToOffset({ offset: 0, animated: true });
 
+  const stopEditing = () => {
+    if (!editing) return;
+    setText(editing.draft);
+    setEditing(null);
+  };
+
+  const saveEdit = async (message: ChatMessage, body: string) => {
+    setSaving(true);
+    try {
+      if (body !== message.text) await chat.edit(message, body);
+      stopEditing();
+    } catch (err) {
+      toast(errorMessage(err), true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const send = () => {
     const body = text.trim();
-    if (!body) return;
+    if (!body || saving) return;
+    if (editing) return void saveEdit(editing.message, body);
     setText('');
     setReplyTo(null);
     chat.sendText(body, quote);
@@ -115,10 +137,20 @@ export default function Chat() {
       return;
     }
     const action = await dialog.sheet<MessageAction>(({ done }) => (
-      <MessageMenu mine={m.reactions.mine} canPin={!!m.photo} canDelete={m.fromMe} done={done} />
+      <MessageMenu mine={m.reactions.mine} canPin={!!m.photo} canEdit={m.fromMe && m.text != null} canDelete={m.fromMe} done={done} />
     ));
     if (!action) return;
-    if (action === 'reply') return startReply(m);
+    if (action === 'reply') {
+      stopEditing();
+      return startReply(m);
+    }
+    if (action === 'edit') {
+      setReplyTo(null);
+      setEditing({ message: m, draft: editing?.draft ?? text });
+      setText(m.text ?? '');
+      setTimeout(() => input.current?.focus(), 150);
+      return;
+    }
     if (action === 'pin') {
       router.push({ pathname: '/moment/edit', params: { messageId: m.id, date: toIsoDate(new Date(m.createdAt)) } });
       return;
@@ -127,6 +159,7 @@ export default function Chat() {
       if (action !== 'delete') return await chat.react(m, action.react);
       await chat.remove(m);
       if (replyTo?.id === m.id) setReplyTo(null);
+      if (editing?.message.id === m.id) stopEditing();
     } catch (err) {
       toast(errorMessage(err), true);
     }
@@ -209,7 +242,10 @@ export default function Chat() {
                 onPress={onPress}
                 onHold={onHold}
                 partnerName={name}
-                onReply={startReply}
+                onReply={(msg) => {
+                  stopEditing();
+                  startReply(msg);
+                }}
                 onQuote={jumpTo}
               />
             );
@@ -217,7 +253,20 @@ export default function Chat() {
         />
       )}
 
-      {replyTo ? (
+      {editing ? (
+        <Animated.View key="edit" entering={FadeInDown.duration(180)} style={s.replyBar}>
+          <Icon name="pencil" size={18} color={colors.rose} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.replyName}>Edit message</Text>
+            <Text style={s.replyText} numberOfLines={1}>
+              {editing.message.text}
+            </Text>
+          </View>
+          <Pressable onPress={stopEditing} disabled={saving} hitSlop={12} accessibilityLabel="Stop editing">
+            <Icon name="close-circle" size={24} color={colors.roseSoft} />
+          </Pressable>
+        </Animated.View>
+      ) : replyTo ? (
         <Animated.View entering={FadeInDown.duration(180)} style={s.replyBar}>
           <View style={s.replyLine} />
           <View style={{ flex: 1 }}>
@@ -250,7 +299,7 @@ export default function Chat() {
           placeholderTextColor={colors.muted}
           style={s.input}
         />
-        <SendButton ready={!!text.trim()} onPress={send} />
+        <SendButton ready={!!text.trim() && !saving} onPress={send} />
       </View>
     </KeyboardAvoidingView>
   );
@@ -369,14 +418,14 @@ const Bubble = memo(function Bubble({
               <ReactionPill reactions={reactions} />
             </Animated.View>
           ) : null}
-          {last || note ? (
+          {last || note || m.edited ? (
             <View style={s.meta}>
               <Text
                 style={[s.time, m.state === 'failed' && { color: colors.danger }]}
                 onPress={m.state === 'failed' ? () => onPress(m) : undefined}
                 suppressHighlighting
               >
-                {m.state ? note : formatTime(m.createdAt) + (note ? ` · ${note}` : '')}
+                {m.state ? note : formatTime(m.createdAt) + (m.edited ? ' · Edited' : '') + (note ? ` · ${note}` : '')}
               </Text>
               {mine && !m.state ? (
                 <View accessible accessibilityLabel={seen ? 'Seen' : 'Sent'}>

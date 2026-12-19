@@ -107,6 +107,30 @@ describe('chat replies and reactions', () => {
     expect(items.map((m: any) => [m.text, m.replyTo?.text ?? null])).toEqual([['Nice', null], [null, 'Yes!'], ['Yes!', null]]);
   });
 
+  it('you can edit your own text, quietly, and quotes follow', async () => {
+    const { a, b, sentToB } = await withPush();
+    const outsider = (await t.couple()).a.token;
+    const id = randomUUID();
+    const sent = await t.req('POST', '/messages', { token: a.token, json: { id, text: 'Diner at 8' } });
+    expect(sent.data.edited).toBe(false);
+    await t.req('POST', '/messages', { token: b.token, json: { id: randomUUID(), text: 'Ok', replyTo: id } });
+    t.pusher.sent = [];
+    const edit = (token: string, text: string) => t.req('PUT', `/messages/${id}`, { token, json: { text } });
+    expect((await edit(a.token, 'Diner at 8')).data.edited).toBe(false); // nothing changed
+    expect((await edit(a.token, 'Dinner at 8')).data).toMatchObject({ text: 'Dinner at 8', edited: true, createdAt: sent.data.createdAt });
+    const items = (await t.req('GET', '/messages', { token: b.token })).data.items;
+    expect(items[0].replyTo.text).toBe('Dinner at 8');
+    expect(items[1]).toMatchObject({ text: 'Dinner at 8', edited: true });
+    expect(sentToB()).toEqual([]);
+
+    expect((await edit(b.token, 'x')).status).toBe(403);
+    expect((await edit(outsider, 'x')).status).toBe(404);
+    expect((await edit(a.token, '  ')).status).toBe(400);
+    const photo = randomUUID();
+    await t.req('POST', '/messages/photo', { token: a.token, body: form({ id: photo }, await jpeg()) });
+    expect((await t.req('PUT', `/messages/${photo}`, { token: a.token, json: { text: 'x' } })).status).toBe(400);
+  });
+
   it('one reaction each, announced once, and only your couple', async () => {
     const { a, b, sentToB } = await withPush();
     const outsider = (await t.couple()).a.token;

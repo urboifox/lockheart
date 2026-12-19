@@ -24,17 +24,19 @@ export function ReactionPill({ reactions }: { reactions: Reaction[] }) {
   );
 }
 
-export type MessageAction = { react: Reaction | null } | 'reply' | 'pin' | 'delete';
+export type MessageAction = { react: Reaction | null } | 'reply' | 'pin' | 'edit' | 'delete';
 
 /** What you can do with a message: react, reply, put its photo on the board, delete your own. */
 export function MessageMenu({
   mine,
   canPin,
+  canEdit,
   canDelete,
   done,
 }: {
   mine: Reaction | null;
   canPin: boolean;
+  canEdit: boolean;
   canDelete: boolean;
   done: (a: MessageAction) => void;
 }) {
@@ -60,6 +62,7 @@ export function MessageMenu({
       <View style={{ gap: space(2), marginTop: space(4) }}>
         <Row icon="arrow-undo-outline" label="Reply" onPress={() => done('reply')} />
         {canPin ? <Row icon="images-outline" label="Pin to our board" onPress={() => done('pin')} /> : null}
+        {canEdit ? <Row icon="pencil" label="Edit" onPress={() => done('edit')} /> : null}
         {canDelete ? <Row icon="trash-outline" label="Delete for both of you" onPress={() => done('delete')} danger /> : null}
       </View>
     </View>

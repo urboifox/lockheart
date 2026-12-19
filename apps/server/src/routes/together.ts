@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import {
   CHAT_CHANNEL_ID,
   messageCreateSchema,
+  messageEditSchema,
   messagesQuerySchema,
   momentFieldsSchema,
   momentUpdateSchema,
@@ -31,6 +32,7 @@ type MomentRow = PhotoCols & { id: string; title: string; date: string; x: numbe
 type MessageRow = PhotoCols & { id: string; couple_id: string; sender_user_id: string | null; body: string | null; created_at: Date };
 /** A message with what's shown around it: what it answers, and both reactions. */
 type FullMessageRow = MessageRow & {
+  edited_at: Date | null;
   reply_id: string | null;
   reply_sender: string | null;
   reply_body: string | null;
@@ -67,6 +69,7 @@ const toMessage = (r: FullMessageRow, meId: string): Message => ({
   text: r.body,
   photo: photoOf(r),
   createdAt: r.created_at.toISOString(),
+  edited: !!r.edited_at,
   replyTo: r.reply_id ? { id: r.reply_id, fromMe: r.reply_sender === meId, text: r.reply_body } : null,
   reactions: { mine: r.my_reaction, theirs: r.their_reaction },
 });
@@ -409,6 +412,18 @@ export function togetherRoutes(deps: Deps) {
     } else {
       await sql`DELETE FROM message_reactions WHERE message_id = ${row.id} AND user_id = ${user.id}`;
     }
+    return c.json(await answerWith(row.id, user));
+  });
+
+  /** Changes the text of your own message. Quiet: no notification, it just changes in the chat. */
+  app.put('/messages/:id', async (c) => {
+    const user = c.get('user');
+    rateLimit(deps, c, `edit:${user.id}`, 60, 60_000);
+    const { text } = await body(c, messageEditSchema);
+    const row = await findMessage(c);
+    if (row.sender_user_id !== user.id) throw new ApiError(403, 'not_yours');
+    if (row.body == null) throw new ApiError(400, 'not_text');
+    await sql`UPDATE messages SET body = ${text}, edited_at = now() WHERE id = ${row.id} AND body <> ${text}`;
     return c.json(await answerWith(row.id, user));
   });
 

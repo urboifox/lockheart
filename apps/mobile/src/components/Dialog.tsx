@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, space } from '../lib/theme';
@@ -50,6 +50,8 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const open = useCallback((r: Request) => {
     reqRef.current?.resolve(null);
     reqRef.current = r;
+    // An open keyboard would cover the sheet.
+    Keyboard.dismiss();
     setReq(r);
   }, []);
   const insets = useSafeAreaInsets();

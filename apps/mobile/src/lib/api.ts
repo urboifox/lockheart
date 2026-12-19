@@ -190,6 +190,7 @@ export const api = {
     upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id, ...(replyTo ? { replyTo } : {}) }),
   react: (id: string, reaction: Reaction | null) => request<Message>(`/messages/${id}/reaction`, { method: 'PUT', json: { reaction } }),
   readMessages: () => request('/messages/read', { method: 'PUT' }),
+  editMessage: (id: string, text: string) => request<Message>(`/messages/${id}`, { method: 'PUT', json: { text } }),
   deleteMessage: (id: string) => request(`/messages/${id}`, { method: 'DELETE' }),
 
   question: (day: string) => request<DailyQuestion>(`/question?day=${day}`),
