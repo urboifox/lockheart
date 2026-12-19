@@ -1,12 +1,24 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  BackHandler,
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOut, FadeOutDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDialog } from '../components/Dialog';
 import { DrawingCanvas, type CanvasMode, type Tool } from '../components/DrawingCanvas';
 import { Icon, type IconName } from '../components/Icon';
+import { TextBorder } from '../components/OutlinedText';
 import { Reveal } from '../components/Reveal';
 import { IconButton } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
@@ -24,6 +36,8 @@ import {
   PALETTE,
   retext,
   SIZES,
+  TEXT_SIZE,
+  textFont,
   textOutline,
   type Layer,
   type Stroke,
@@ -51,6 +65,7 @@ const SHAPE_ICONS: Record<ShapeKind, IconName> = {
 export default function Draw() {
   const params = useLocalSearchParams<{ photo?: string }>();
   const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
   const dialog = useDialog();
   const { couple } = useCouple();
   const { doc, past, future, dispatch } = useDrawHistory(BACKGROUNDS[0]!);
@@ -264,6 +279,10 @@ export default function Draw() {
   const arranging = mode === 'arrange';
   const showUi = !uiHidden && !editing;
   const dotColor = erase ? colors.muted : color === '#FFFFFF' ? colors.line : color;
+
+  // Long lines get smaller while typing, so the whole text (and its border) always fits.
+  const typingWidth = editing?.value ? textFont().measureText(editing.value).width / TEXT_SIZE : 1;
+  const typingSize = Math.min(34, (window.width - 72) / typingWidth);
 
   const history = (
     <View style={s.history}>
@@ -492,35 +511,32 @@ export default function Draw() {
             <Pressable onPress={() => setEditing(null)} hitSlop={10}>
               <Text style={s.textCancel}>Cancel</Text>
             </Pressable>
-            <Pressable
-              onPress={() => {
-                setTextBorder(!editing.border);
-                setEditing({ ...editing, border: !editing.border });
-              }}
-              hitSlop={10}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: editing.border }}
-              accessibilityLabel="Text border"
-              style={[s.borderBtn, editing.border && s.borderOn]}
-            >
-              <Text style={[s.borderText, editing.border && { color: colors.ink }]}>Border</Text>
-            </Pressable>
             <Pressable onPress={finishText} hitSlop={10} style={s.textDone}>
               <Text style={s.textDoneText}>Done</Text>
             </Pressable>
           </View>
-          <TextInput
-            autoFocus
-            value={editing.value}
-            onChangeText={(value) => setEditing((e) => (e ? { ...e, value } : e))}
-            onSubmitEditing={finishText}
-            maxLength={MAX_TEXT_LENGTH}
-            placeholder="Write something sweet"
-            placeholderTextColor="rgba(255,255,255,0.55)"
-            returnKeyType="done"
-            selectionColor={colors.roseSoft}
-            style={[s.textInput, { color: editing.color, textShadowColor: editing.border ? textOutline(editing.color) : 'transparent' }]}
-          />
+          <View>
+            {editing.border && editing.value ? (
+              <TextBorder
+                text={editing.value}
+                color={textOutline(editing.color)}
+                width={typingSize * 0.07}
+                style={[s.textInput, { fontSize: typingSize }]}
+              />
+            ) : null}
+            <TextInput
+              autoFocus
+              value={editing.value}
+              onChangeText={(value) => setEditing((e) => (e ? { ...e, value } : e))}
+              onSubmitEditing={finishText}
+              maxLength={MAX_TEXT_LENGTH}
+              placeholder="Write something sweet"
+              placeholderTextColor="rgba(255,255,255,0.55)"
+              returnKeyType="done"
+              selectionColor={colors.roseSoft}
+              style={[s.textInput, { fontSize: typingSize, color: editing.color }]}
+            />
+          </View>
           <View style={s.textColors}>
             {PALETTE.map((c) => (
               <Pressable
@@ -534,6 +550,23 @@ export default function Draw() {
               </Pressable>
             ))}
           </View>
+          <Pressable
+            onPress={() => {
+              setTextBorder(!editing.border);
+              setEditing({ ...editing, border: !editing.border });
+            }}
+            hitSlop={8}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: editing.border }}
+            accessibilityLabel="Text border"
+            style={({ pressed }) => [s.borderBtn, editing.border && s.borderOn, { transform: [{ scale: pressed ? 0.95 : 1 }] }]}
+          >
+            <View>
+              {editing.border ? <TextBorder text="A" color={colors.ink} width={1.8} style={s.borderLetter} /> : null}
+              <Text style={[s.borderLetter, { color: colors.white }]}>A</Text>
+            </View>
+            <Text style={[s.borderText, editing.border && { color: colors.ink }]}>{editing.border ? 'Border on' : 'No border'}</Text>
+          </Pressable>
         </Animated.View>
       )}
     </View>
@@ -604,17 +637,22 @@ const s = StyleSheet.create({
   textBar: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   textCancel: { color: '#fff', fontSize: 16, fontWeight: '600' },
   borderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 10,
+    height: 46,
+    paddingHorizontal: 20,
+    marginTop: 16,
+    marginBottom: 96,
     borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: '#fff',
-    paddingHorizontal: 16,
-    height: 34,
-    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.2)',
   },
-  borderOn: { backgroundColor: '#fff' },
-  borderText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  borderOn: { backgroundColor: colors.white, ...shadow.float },
+  borderLetter: { fontSize: 22, lineHeight: 28, fontWeight: 'bold' },
+  borderText: { color: colors.white, fontSize: 16, fontWeight: '700' },
   textDone: { backgroundColor: colors.rose, borderRadius: radius.pill, paddingHorizontal: 18, height: 38, justifyContent: 'center' },
   textDoneText: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  textInput: { fontSize: 34, fontWeight: '800', textAlign: 'center', textShadowRadius: 4 },
-  textColors: { flexDirection: 'row', justifyContent: 'center', gap: 2, marginTop: 12, marginBottom: 120 },
+  textInput: { height: 52, padding: 0, fontFamily: 'sans-serif', fontWeight: 'bold', textAlign: 'center', textAlignVertical: 'center' },
+  textColors: { flexDirection: 'row', justifyContent: 'center', gap: 2, marginTop: 12 },
 });
