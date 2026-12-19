@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { memo, useLayoutEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, ZoomIn, type SharedValue } from 'react-native-reanimated';
-import { API_URL } from '../lib/config';
+import { momentImage } from '../lib/moments';
 import { colors } from '../lib/theme';
 import { formatDate } from '../lib/widget-data';
 import { Icon } from './Icon';
@@ -53,7 +53,7 @@ export const BoardCard = memo(function BoardCard({ moment: m, headers, drag, isN
       <Animated.View entering={isNew ? ZoomIn.delay(350).duration(380) : undefined} style={s.card}>
         {m.photo ? (
           <Image
-            source={{ uri: `${API_URL}/moments/${m.id}/thumb`, headers, cacheKey: `moment-thumb-${m.id}` }}
+            source={momentImage(m, 'thumb', headers)}
             style={s.photo}
             contentFit="cover"
             transition={180}

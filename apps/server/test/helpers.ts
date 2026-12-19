@@ -20,7 +20,8 @@ export async function makeTestApp(opts: { rateLimit?: boolean } = {}) {
   const sql: Sql = createDb(TEST_DB_URL);
   const pusher = new MemoryPusher();
   const storage = new LocalStorage(dir);
-  const app = createApp({ env, sql, storage, pusher, limiter: new RateLimiter(opts.rateLimit ?? false) });
+  const deps = { env, sql, storage, pusher, limiter: new RateLimiter(opts.rateLimit ?? false) };
+  const app = createApp(deps);
 
   async function req(method: string, path: string, init: { token?: string; json?: unknown; body?: BodyInit } = {}) {
     const headers: Record<string, string> = {};
@@ -62,6 +63,7 @@ export async function makeTestApp(opts: { rateLimit?: boolean } = {}) {
     form.append('width', extra.width ?? '1080');
     form.append('height', extra.height ?? '1920');
     form.append('hasPhoto', extra.hasPhoto ?? 'false');
+    if (extra.openAt) form.append('openAt', extra.openAt);
     return req('POST', '/drawings', { token, body: form });
   }
 
@@ -70,7 +72,7 @@ export async function makeTestApp(opts: { rateLimit?: boolean } = {}) {
     await rm(dir, { recursive: true, force: true });
   }
 
-  return { app, sql, env, pusher, storage, dir, req, signup, couple, upload, uniqueUsername, close };
+  return { app, deps, sql, env, pusher, storage, dir, req, signup, couple, upload, uniqueUsername, close };
 }
 
 export function testPng(width = 1080, height = 1920, color = '#ff6688'): Promise<Buffer> {

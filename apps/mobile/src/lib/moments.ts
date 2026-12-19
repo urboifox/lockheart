@@ -1,6 +1,7 @@
 import type { Moment } from '@lockheart/shared';
 import { useSyncExternalStore } from 'react';
 import { api } from './api';
+import { API_URL } from './config';
 
 /** The board's cards, shared by the board, the viewer and the form. Newest date first. */
 let moments: Moment[] | null = null;
@@ -21,7 +22,17 @@ const subscribe = (l: () => void) => {
 };
 export const useMoments = () => useSyncExternalStore(subscribe, () => moments);
 
-const same = (a: Moment, b: Moment) => a.title === b.title && a.date === b.date && a.x === b.x && a.y === b.y;
+const same = (a: Moment, b: Moment) => a.title === b.title && a.date === b.date && a.x === b.x && a.y === b.y && a.photo?.version === b.photo?.version;
+
+/** A card's photo for expo-image. The version is part of the name, so a replaced photo is never shown from the cache. */
+export function momentImage(m: Moment, kind: 'image' | 'thumb', headers: Record<string, string>) {
+  const version = m.photo?.version ?? '';
+  return {
+    uri: `${API_URL}/moments/${m.id}/${kind}?v=${version}`,
+    headers,
+    cacheKey: `moment-${kind === 'thumb' ? 'thumb-' : ''}${m.id}-${version}`,
+  };
+}
 
 export async function refreshMoments(): Promise<void> {
   const v = version;

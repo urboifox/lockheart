@@ -9,8 +9,7 @@ import { useDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
-import { API_URL } from '../../lib/config';
-import { refreshMoments, removeMoment, useMoments } from '../../lib/moments';
+import { momentImage, refreshMoments, removeMoment, useMoments } from '../../lib/moments';
 import { colors, space } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
@@ -78,10 +77,10 @@ export default function MomentViewer() {
         <Animated.View entering={FadeInUp.duration(380)}>
           <View style={[s.card, { transform: [{ rotate: `${moment.tilt / 3}deg` }] }]}>
           {moment.photo ? (
-            <Pressable onPress={() => router.push({ pathname: '/photo', params: { path: `/moments/${id}`, key: `moment-${id}` } })} accessibilityLabel="Open photo">
+            <Pressable onPress={() => router.push({ pathname: '/photo', params: { path: `/moments/${id}`, key: `moment-${id}-${moment.photo!.version}`, v: moment.photo!.version } })} accessibilityLabel="Open photo">
               <Image
-                source={{ uri: `${API_URL}/moments/${id}/image`, headers, cacheKey: `moment-${id}` }}
-                placeholder={{ uri: `${API_URL}/moments/${id}/thumb`, headers, cacheKey: `moment-thumb-${id}` }}
+                source={momentImage(moment, 'image', headers)}
+                placeholder={momentImage(moment, 'thumb', headers)}
                 placeholderContentFit="cover"
                 style={{ width: photoW, height: photoW / ratio, borderRadius: 3, backgroundColor: colors.blush }}
                 contentFit="cover"

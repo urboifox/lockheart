@@ -1,10 +1,11 @@
-import type { Drawing, Status, StatusId, Todo } from '@lockheart/shared';
+import type { DailyQuestion, Drawing, Status, StatusId, Todo } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { BatteryNote } from '../../components/BatteryNote';
+import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
 import { HeartButton } from '../../components/HeartButton';
 import { Icon, type IconName } from '../../components/Icon';
@@ -28,6 +29,7 @@ export default function Home() {
   const live = useLive();
   const [recent, setRecent] = useState<Drawing[] | null>(null);
   const [todos, setTodos] = useState<Todo[] | null>(null);
+  const [question, setQuestion] = useState<DailyQuestion | null>(null);
   // Your status right after you change it, until the next visit brings the saved one.
   const [picked, setPicked] = useState<{ status: Status | null } | null>(null);
 
@@ -36,6 +38,10 @@ export default function Home() {
       api
         .drawings()
         .then((p) => setRecent(p.items.slice(0, 3)))
+        .catch(() => {});
+      api
+        .question(toIsoDate(new Date()))
+        .then(setQuestion)
         .catch(() => {});
       api
         .todos()
@@ -120,6 +126,36 @@ export default function Home() {
       <Animated.View entering={FadeInDown.delay(260).duration(450)}>
         <Button title="Draw something" icon="brush" onPress={() => router.push('/draw')} big />
       </Animated.View>
+
+      {question ? (
+        <Animated.View entering={FadeInDown.duration(380)}>
+          <Pressable
+            onPress={() => router.push('/question')}
+            style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
+            accessibilityRole="button"
+            accessibilityLabel="Question of the day"
+          >
+            <View style={s.drawingsHead}>
+              <View style={s.drawingsIcon}>
+                <Icon name="chatbubble-ellipses" size={20} color={colors.rose} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.drawingsTitle}>{question.question}</Text>
+                <Text style={[s.drawingsSub, question.partnerAnswered && question.mine == null && s.waiting]} numberOfLines={1}>
+                  {question.mine != null
+                    ? question.partnerAnswered
+                      ? 'You’ve both answered'
+                      : `Waiting for ${partnerName}`
+                    : question.partnerAnswered
+                      ? `${partnerName} answered, your turn`
+                      : 'Question of the day'}
+                </Text>
+              </View>
+              <Icon name="chevron-forward" size={20} color={colors.muted} />
+            </View>
+          </Pressable>
+        </Animated.View>
+      ) : null}
 
       <Animated.View entering={FadeInDown.delay(340).duration(450)}>
         <Pressable
@@ -225,6 +261,7 @@ const s = StyleSheet.create({
   drawingsIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   drawingsTitle: { fontSize: 17, fontWeight: '800', color: colors.ink },
   drawingsSub: { fontSize: 13, color: colors.muted, marginTop: 1 },
+  waiting: { color: colors.roseDark, fontWeight: '700' },
   count: { minWidth: 26, height: 26, borderRadius: 13, paddingHorizontal: space(2), backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   countText: { fontSize: 13, fontWeight: '800', color: colors.roseDark },
   thumbs: { flexDirection: 'row', gap: space(2), marginTop: space(3.5) },

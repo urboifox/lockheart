@@ -18,6 +18,16 @@ export function formatWhen(iso: string, now = new Date()): string {
 
 export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+/** When a waiting drawing opens: "today 9:00 PM", "tomorrow 9:00 AM", "24 Dec, 12:00 AM". */
+export function formatOpens(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return `today ${time}`;
+  if (d.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toDateString()) return `tomorrow ${time}`;
+  const year = d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' as const };
+  return `${d.toLocaleDateString([], { day: 'numeric', month: 'short', ...year })}, ${time}`;
+}
+
 /** Day heading in the chat: "Today", "Yesterday", "Mon 3 Mar". */
 export function formatDay(iso: string, now = new Date()): string {
   const d = new Date(iso);

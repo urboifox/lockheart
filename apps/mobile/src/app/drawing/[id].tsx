@@ -11,7 +11,7 @@ import { LoveButton } from '../../components/LoveButton';
 import { IconButton } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { API_URL } from '../../lib/config';
-import { formatWhen } from '../../lib/format';
+import { formatOpens, formatWhen } from '../../lib/format';
 import { saveDrawingToGallery } from '../../lib/gallery';
 import { applyDrawingToLockScreen } from '../../lib/lockscreen';
 import { colors, radius } from '../../lib/theme';
@@ -51,6 +51,17 @@ export default function Viewer() {
       setBusy(null);
     }
   };
+
+  const waiting = !!drawing?.opensAt;
+  const resend = () =>
+    run(
+      'resend',
+      async () => {
+        await api.resendDrawing(id);
+        if (waiting) setDrawing(await api.drawing(id));
+      },
+      `Sent${partnerName ? ` to ${partnerName}` : ''}${waiting ? '' : ' again'}`,
+    );
 
   const toggleLove = async () => {
     if (!drawing) return;
@@ -103,8 +114,11 @@ export default function Viewer() {
         {drawing ? (
           <View style={s.meta}>
             <Text style={s.metaText}>
-              {drawing.fromMe ? 'You' : (drawing.senderName ?? 'Them')} · {formatWhen(drawing.createdAt)}
+              {drawing.opensAt
+                ? `Opens ${formatOpens(drawing.opensAt)}`
+                : `${drawing.fromMe ? 'You' : (drawing.senderName ?? 'Them')} · ${formatWhen(drawing.createdAt)}`}
             </Text>
+            {drawing.opensAt ? <Icon name="time" size={16} color={colors.rose} /> : null}
             {drawing.fromMe && drawing.loved ? (
               <View style={s.lovedBy} accessibilityLabel={`Loved by ${partnerName ?? 'your love'}`}>
                 <Icon name="heart" size={16} color={colors.rose} />
@@ -118,10 +132,10 @@ export default function Viewer() {
 
       <Animated.View entering={FadeInUp.duration(400)} style={[s.actions, { paddingBottom: insets.bottom + 16 }]}>
         <Action
-          label="Send again"
+          label={waiting ? 'Send now' : 'Send again'}
           icon="paper-plane-outline"
           loading={busy === 'resend'}
-          onPress={() => run('resend', () => api.resendDrawing(id).then(() => {}), partnerName ? `Sent to ${partnerName} again` : 'Sent again')}
+          onPress={() => void resend()}
         />
         <Action label="Lock screen" icon="phone-portrait-outline" loading={busy === 'lock'} onPress={() => run('lock', () => applyDrawingToLockScreen(id), 'Set as your lock screen')} />
         <Action label="Save" icon="download-outline" loading={busy === 'save'} onPress={() => run('save', () => saveDrawingToGallery(id), 'Saved to your gallery')} />

@@ -142,7 +142,11 @@ export const drawingUploadFieldsSchema = z.object({
   hasPhoto: z
     .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
     .transform((v) => v === true || v === 'true' || v === '1'),
+  /** Open-when drawings: stays hidden from your partner until then. */
+  openAt: z.iso.datetime({ offset: true }).optional(),
 });
+/** How far ahead a drawing can be left. */
+export const OPEN_LATER_MAX_MS = 5 * 366 * 24 * 60 * 60_000;
 export type DrawingUploadFields = z.input<typeof drawingUploadFieldsSchema>;
 
 export type Drawing = {
@@ -158,6 +162,8 @@ export type Drawing = {
   sentAt: string;
   /** The one who received it put a heart on it. */
   loved: boolean;
+  /** Only while it's waiting, and only for the one who made it: when your partner gets it. */
+  opensAt: string | null;
 };
 
 export const loveSchema = z.object({ loved: z.boolean() });
@@ -215,7 +221,7 @@ export type Moment = {
   /** YYYY-MM-DD */
   date: string;
   /** Photo size in pixels, or null for a card without a photo. */
-  photo: { width: number; height: number } | null;
+  photo: { width: number; height: number; /** Changes when the photo is replaced. */ version: string } | null;
   x: number;
   y: number;
   /** Degrees. */
@@ -229,7 +235,16 @@ export type Moment = {
 
 export const MESSAGE_MAX = 2000;
 /** The phone makes the id, so sending again after a lost answer never posts twice. */
-export const messageCreateSchema = z.object({ id: z.uuid(), text: z.string().trim().min(1).max(MESSAGE_MAX) });
+export const messageCreateSchema = z.object({
+  id: z.uuid(),
+  text: z.string().trim().min(1).max(MESSAGE_MAX),
+  replyTo: z.uuid().nullish(),
+});
+
+/** 'heart' is a plain heart, the others are status characters. */
+export const REACTIONS = ['heart', 'overjoyed', 'missing', 'sad', 'upset'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+export const reactionSchema = z.object({ reaction: z.enum(REACTIONS).nullable() });
 export const messagesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(40),
   before: z.uuid().optional(),
@@ -241,6 +256,9 @@ export type Message = {
   text: string | null;
   photo: { width: number; height: number } | null;
   createdAt: string;
+  /** The message this one answers, shortened. */
+  replyTo: { id: string; fromMe: boolean; text: string | null } | null;
+  reactions: { mine: Reaction | null; theirs: Reaction | null };
 };
 export type MessagesPage = {
   /** Newest first. */
@@ -249,6 +267,23 @@ export type MessagesPage = {
   /** When the partner last had the chat open, for "Seen". */
   partnerReadAt: string | null;
 };
+
+// ---------- Question of the day ----------
+
+export const ANSWER_MAX = 500;
+/** `day`: today's date on the phone that asks. */
+export const questionQuerySchema = z.object({ day: isoDateSchema });
+export const answerSchema = z.object({ day: isoDateSchema, answer: z.string().trim().min(1, 'Write something first').max(ANSWER_MAX) });
+
+export type DailyQuestion = {
+  day: string;
+  question: string;
+  mine: string | null;
+  /** Your partner's answer, once you have answered too. */
+  theirs: string | null;
+  partnerAnswered: boolean;
+};
+export type PastQuestion = { day: string; question: string; mine: string; theirs: string };
 
 // ---------- Live check (polled while the app is open) ----------
 
@@ -262,6 +297,9 @@ export type ChatPushData = { type: 'chat'; messageId: string };
 export type MomentPushData = { type: 'moment'; momentId: string };
 
 export type DrawingPushData = { type: 'drawing'; drawingId: string };
+/** An open-when drawing just opened. */
+export type OpenedPushData = { type: 'opened'; drawingId: string };
+export type QuestionPushData = { type: 'question' };
 export type LovePushData = { type: 'love'; drawingId: string };
 export type TapPushData = { type: 'tap'; pattern: string; tapId: string };
 

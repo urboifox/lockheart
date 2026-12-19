@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon';
 import { Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { API_URL } from '../lib/config';
-import { formatWhen } from '../lib/format';
+import { formatOpens, formatWhen } from '../lib/format';
 import { colors, radius } from '../lib/theme';
 import { useAuthHeader } from '../lib/use-auth-header';
 
@@ -105,6 +105,11 @@ export default function History() {
             transition={150}
             recyclingKey={item.id}
           />
+          {item.opensAt ? (
+            <View style={s.loved} accessibilityLabel="Waiting to open">
+              <Icon name="time" size={15} color={colors.rose} />
+            </View>
+          ) : null}
           {item.loved ? (
             <View style={s.loved} accessibilityLabel="Loved">
               <Icon name="heart" size={14} color={colors.rose} />
@@ -112,9 +117,11 @@ export default function History() {
           ) : null}
           <View style={s.caption}>
             <Text style={s.who} numberOfLines={1}>
-              {item.fromMe ? 'You' : (item.senderName ?? 'Them')}
+              {item.opensAt ? 'Opens' : item.fromMe ? 'You' : (item.senderName ?? 'Them')}
             </Text>
-            <Text style={s.when}>{formatWhen(item.createdAt)}</Text>
+            <Text style={s.when} numberOfLines={1}>
+              {item.opensAt ? formatOpens(item.opensAt) : formatWhen(item.createdAt)}
+            </Text>
           </View>
         </Pressable>
         </Animated.View>

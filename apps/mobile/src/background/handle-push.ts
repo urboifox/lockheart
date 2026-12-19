@@ -36,6 +36,10 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
     case 'moment':
       // The board refreshes itself when it's on screen.
       break;
+    case 'opened':
+      // The silent 'drawing' push sent with it does the work.
+    case 'question':
+      break;
     case 'tap':
       // The notification channel already buzzed; remember it so the in-app check doesn't buzz again.
       if (msg.tapId) await markTapSeen(msg.tapId);

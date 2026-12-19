@@ -10,7 +10,8 @@ import { useAuthHeader } from '../lib/use-auth-header';
 
 /** A photo from the chat or the board, full screen. Pinch to look closer; it springs back when you let go. */
 export default function PhotoScreen() {
-  const { path, key } = useLocalSearchParams<{ path: string; key: string }>();
+  const { path, key, v } = useLocalSearchParams<{ path: string; key: string; v?: string }>();
+  const query = v ? `?v=${v}` : '';
   const insets = useSafeAreaInsets();
   const headers = useAuthHeader();
   const scale = useSharedValue(1);
@@ -47,8 +48,8 @@ export default function PhotoScreen() {
         <Animated.View style={[StyleSheet.absoluteFill, style]} collapsable={false}>
           {headers ? (
             <Image
-              source={{ uri: `${API_URL}${path}/image`, headers, cacheKey: key }}
-              placeholder={{ uri: `${API_URL}${path}/thumb`, headers, cacheKey: key.replace(/^(\w+)-/, '$1-thumb-') }}
+              source={{ uri: `${API_URL}${path}/image${query}`, headers, cacheKey: key }}
+              placeholder={{ uri: `${API_URL}${path}/thumb${query}`, headers, cacheKey: key.replace(/^(\w+)-/, '$1-thumb-') }}
               placeholderContentFit="contain"
               style={StyleSheet.absoluteFill}
               contentFit="contain"

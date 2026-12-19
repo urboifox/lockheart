@@ -1,5 +1,7 @@
 import { ImageFormat, Skia } from '@shopify/react-native-skia';
 import { File, Paths } from 'expo-file-system';
+import { API_URL } from './config';
+import { getToken } from './session';
 import { uuid } from './uuid';
 
 const MAX_SIDE = 1600;
@@ -25,4 +27,17 @@ export async function preparePhoto(uri: string): Promise<ReadyPhoto> {
   file.create({ overwrite: true });
   file.write(surface.makeImageSnapshot().encodeToBytes(ImageFormat.JPEG, 86));
   return { uri: file.uri, width, height };
+}
+
+/** A photo from the chat, ready to be uploaded somewhere else. */
+export async function downloadMessagePhoto(messageId: string): Promise<ReadyPhoto> {
+  const file = await File.downloadFileAsync(`${API_URL}/messages/${messageId}/image`, new File(Paths.cache, `message-${messageId}.webp`), {
+    headers: { Authorization: `Bearer ${(await getToken()) ?? ''}` },
+    idempotent: true,
+  });
+  try {
+    return await preparePhoto(file.uri);
+  } finally {
+    file.delete();
+  }
 }

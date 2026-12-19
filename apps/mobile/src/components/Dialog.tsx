@@ -18,7 +18,7 @@ type Request = {
   actions: Action<unknown>[];
   resolve: (v: unknown) => void;
   /** Set for a date sheet instead of a list of actions. */
-  date?: { value: string | null; maxToday?: boolean };
+  date?: { value: string | null; maxToday?: boolean; minToday?: boolean };
   /** Set for a sheet with its own content. */
   Content?: ComponentType<{ done: (v: unknown) => void }>;
 };
@@ -29,7 +29,7 @@ type DialogApi = {
   /** Yes / no question. Resolves true if confirmed. */
   confirm(opts: { title: string; message?: string; confirmLabel: string; destructive?: boolean }): Promise<boolean>;
   /** Calendar sheet. Resolves to the chosen day as YYYY-MM-DD, or null if cancelled. */
-  pickDate(opts: { title: string; value: string | null; maxToday?: boolean }): Promise<string | null>;
+  pickDate(opts: { title: string; value: string | null; maxToday?: boolean; minToday?: boolean }): Promise<string | null>;
   /** Sheet with its own content. Resolves to what the content passes to `done`, or null if dismissed. */
   sheet<T>(Content: ComponentType<{ done: (v: T | null) => void }>): Promise<T | null>;
 };
@@ -92,12 +92,12 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       new Promise((resolve) => {
         open({ title: '', actions: [], Content: Content as Request['Content'], resolve: resolve as (v: unknown) => void });
       }),
-    pickDate: ({ title, value, maxToday }) =>
+    pickDate: ({ title, value, maxToday, minToday }) =>
       new Promise<string | null>((resolve) => {
         open({
           title,
           actions: [],
-          date: { value, maxToday },
+          date: { value, maxToday, minToday },
           resolve: (v) => resolve(typeof v === 'string' ? v : null),
         });
       }),
@@ -120,7 +120,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             {req.Content ? (
               <req.Content done={close} />
             ) : req.date ? (
-              <CalendarSheet title={req.title} value={req.date.value} maxToday={req.date.maxToday} onDone={close} />
+              <CalendarSheet title={req.title} value={req.date.value} maxToday={req.date.maxToday} minToday={req.date.minToday} onDone={close} />
             ) : (
               <>
                 <Text style={s.title}>{req.title}</Text>

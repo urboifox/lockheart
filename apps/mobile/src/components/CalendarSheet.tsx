@@ -34,11 +34,13 @@ export function CalendarSheet({
   title,
   value,
   maxToday,
+  minToday,
   onDone,
 }: {
   title: string;
   value: string | null;
   maxToday?: boolean;
+  minToday?: boolean;
   onDone: (iso: string | null) => void;
 }) {
   const today = useMemo(() => new Date(), []);
@@ -48,7 +50,7 @@ export function CalendarSheet({
   const [pickingYear, setPickingYear] = useState(false);
 
   const cells = monthGrid(view.year, view.month);
-  const isFuture = (d: Date) => !!maxToday && d.getTime() > today.getTime();
+  const isOut = (d: Date) => (!!maxToday && d.getTime() > today.getTime()) || (!!minToday && d < today && !sameDay(d, today));
   const atMax = !!maxToday && view.year === today.getFullYear() && view.month === today.getMonth();
   const shift = (n: number) =>
     setView((v) => {
@@ -57,7 +59,9 @@ export function CalendarSheet({
     });
 
   const thisYear = today.getFullYear();
-  const years = Array.from({ length: maxToday ? 61 : 71 }, (_, i) => thisYear - 60 + i).filter((y) => !maxToday || y <= thisYear);
+  const years = minToday
+    ? Array.from({ length: 5 }, (_, i) => thisYear + i)
+    : Array.from({ length: maxToday ? 61 : 71 }, (_, i) => thisYear - 60 + i).filter((y) => !maxToday || y <= thisYear);
 
   return (
     <View>
@@ -115,10 +119,11 @@ export function CalendarSheet({
               if (!d) return <View key={i} style={s.cell} />;
               const active = !!selected && sameDay(d, selected);
               const isToday = sameDay(d, today);
-              const disabled = isFuture(d);
+              const disabled = isOut(d);
               return (
                 <Pressable key={i} style={s.cell} onPress={() => setSelected(d)} disabled={disabled} accessibilityLabel={toIsoDate(d)}>
-                  <View style={[s.day, isToday && !active && s.today, active && s.dayActive]}>
+                  {/* A new view when picked: adding a background to a live one can lose its round corners on Android. */}
+                  <View key={active ? 'on' : 'off'} style={[s.day, isToday && !active && s.today, active && s.dayActive]}>
                     <Text style={[s.dayText, disabled && { color: colors.line }, isToday && { fontWeight: '800' }, active && s.dayTextActive]}>
                       {d.getDate()}
                     </Text>

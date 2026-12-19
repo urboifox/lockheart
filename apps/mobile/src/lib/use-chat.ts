@@ -1,4 +1,4 @@
-import type { Message } from '@lockheart/shared';
+import type { Message, Reaction } from '@lockheart/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiRequestError, errorMessage } from './api';
 import { onChatPing } from './live';
@@ -79,7 +79,7 @@ export function useChat() {
   const deliver = (msg: ChatMessage) => {
     const send = async () => {
       try {
-        const sent = msg.localUri ? await api.sendPhoto(msg.id, msg.localUri) : await api.sendMessage(msg.id, msg.text!);
+        const sent = msg.localUri ? await api.sendPhoto(msg.id, msg.localUri, msg.replyTo?.id) : await api.sendMessage(msg.id, msg.text!, msg.replyTo?.id);
         version.current++;
         setItems((prev) => [sent, ...(prev ?? []).filter((m) => m.id !== sent.id)]);
         setOutbox((prev) => prev.filter((m) => m.id !== msg.id));
@@ -92,21 +92,38 @@ export function useChat() {
     queue.current = queue.current.then(send);
   };
 
-  const post = (part: Pick<ChatMessage, 'text' | 'photo' | 'localUri'>) => {
-    const msg: ChatMessage = { id: uuid(), fromMe: true, createdAt: new Date().toISOString(), state: 'sending', ...part };
+  const post = (part: Pick<ChatMessage, 'text' | 'photo' | 'localUri' | 'replyTo'>) => {
+    const msg: ChatMessage = { id: uuid(), fromMe: true, createdAt: new Date().toISOString(), state: 'sending', reactions: { mine: null, theirs: null }, ...part };
     if (part.localUri) setLocalUris((prev) => ({ ...prev, [msg.id]: part.localUri! }));
     setOutbox((prev) => [msg, ...prev]);
     deliver(msg);
   };
-  const sendText = (text: string) => post({ text, photo: null });
-  const sendPhoto = async (uri: string) => {
+  const sendText = (text: string, replyTo: ChatMessage['replyTo']) => post({ text, photo: null, replyTo });
+  const sendPhoto = async (uri: string, replyTo: ChatMessage['replyTo']) => {
     const { uri: localUri, width, height } = await preparePhoto(uri);
-    post({ text: null, photo: { width, height }, localUri });
+    post({ text: null, photo: { width, height }, localUri, replyTo });
   };
 
   const retry = (msg: ChatMessage) => {
     setOutbox((prev) => prev.map((m) => (m.id === msg.id ? { ...m, state: 'sending' } : m)));
     deliver(msg);
+  };
+
+  /** Shows at once; goes back if it couldn't be saved. */
+  const react = async (msg: ChatMessage, reaction: Reaction | null) => {
+    const show = (mine: Reaction | null) => {
+      // Also skips any answer that left the server before this.
+      version.current++;
+      setItems((prev) => prev?.map((m) => (m.id === msg.id ? { ...m, reactions: { ...m.reactions, mine } } : m)) ?? null);
+    };
+    show(reaction);
+    try {
+      await api.react(msg.id, reaction);
+      version.current++;
+    } catch (err) {
+      show(msg.reactions.mine);
+      throw err;
+    }
   };
 
   const remove = async (msg: ChatMessage) => {
@@ -128,5 +145,5 @@ export function useChat() {
     ...outbox,
     ...items.filter((m) => !waiting.has(m.id)).map((m) => (localUris[m.id] ? { ...m, localUri: localUris[m.id] } : m)),
   ];
-  return { messages, partnerReadAt, error, hasMore: !!cursor, loadMore, sendText, sendPhoto, retry, remove, setVisible };
+  return { messages, partnerReadAt, error, hasMore: !!cursor, loadMore, sendText, sendPhoto, retry, react, remove, setVisible };
 }

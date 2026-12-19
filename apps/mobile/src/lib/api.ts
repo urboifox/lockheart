@@ -2,6 +2,7 @@ import type {
   AuthResponse,
   CountdownInput,
   CoupleInfo,
+  DailyQuestion,
   Drawing,
   DrawingsPage,
   LatestTap,
@@ -12,6 +13,8 @@ import type {
   Moment,
   MomentUpdate,
   PairCreateResponse,
+  PastQuestion,
+  Reaction,
   Status,
   StatusId,
   Todo,
@@ -105,6 +108,9 @@ export function errorMessage(err: unknown): string {
     too_large: 'That image is too big to send.',
     invalid_image: 'Couldn’t read that photo. Try another one.',
     not_found: 'That’s not there anymore.',
+    wrong_time: 'Pick a time that’s still ahead.',
+    wrong_date: 'Your phone’s date looks wrong.',
+    already_open: 'You’ve both answered, so it can’t change anymore.',
   };
   return map[err.code] ?? `Something went wrong (${err.code}).`;
 }
@@ -150,11 +156,12 @@ export const api = {
   latestTap: () => request<LatestTap>('/taps/latest'),
 
   /** Multipart upload of a PNG file already on disk. */
-  uploadDrawing: (file: File, meta: { width: number; height: number; hasPhoto: boolean }) =>
+  uploadDrawing: (file: File, meta: { width: number; height: number; hasPhoto: boolean; openAt?: Date }) =>
     upload<Drawing>('/drawings', file, 'image/png', {
       width: String(meta.width),
       height: String(meta.height),
       hasPhoto: String(meta.hasPhoto),
+      ...(meta.openAt ? { openAt: meta.openAt.toISOString() } : {}),
     }),
 
   live: () => request<Live>('/live'),
@@ -172,22 +179,31 @@ export const api = {
     return request<Moment>('/moments', { method: 'POST', form: fields });
   },
   updateMoment: (id: string, input: MomentUpdate) => request<Moment>(`/moments/${id}`, { method: 'PUT', json: input }),
+  setMomentPhoto: (id: string, uri: string) => upload<Moment>(`/moments/${id}/photo`, new File(uri), 'image/jpeg', {}, 'PUT'),
+  removeMomentPhoto: (id: string) => request<Moment>(`/moments/${id}/photo`, { method: 'DELETE' }),
   deleteMoment: (id: string) => request(`/moments/${id}`, { method: 'DELETE' }),
 
   messages: (before?: string) => request<MessagesPage>(`/messages${before ? `?before=${encodeURIComponent(before)}` : ''}`),
-  sendMessage: (id: string, text: string) => request<Message>('/messages', { method: 'POST', json: { id, text } }),
-  sendPhoto: (id: string, uri: string) => upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id }),
+  sendMessage: (id: string, text: string, replyTo?: string) =>
+    request<Message>('/messages', { method: 'POST', json: { id, text, replyTo } }),
+  sendPhoto: (id: string, uri: string, replyTo?: string) =>
+    upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id, ...(replyTo ? { replyTo } : {}) }),
+  react: (id: string, reaction: Reaction | null) => request<Message>(`/messages/${id}/reaction`, { method: 'PUT', json: { reaction } }),
   readMessages: () => request('/messages/read', { method: 'PUT' }),
   deleteMessage: (id: string) => request(`/messages/${id}`, { method: 'DELETE' }),
+
+  question: (day: string) => request<DailyQuestion>(`/question?day=${day}`),
+  answerQuestion: (day: string, answer: string) => request<DailyQuestion>('/question', { method: 'PUT', json: { day, answer } }),
+  pastQuestions: () => request<{ items: PastQuestion[] }>('/question/past'),
 };
 
 /** Multipart upload of an image file already on disk, plus text fields. */
-async function upload<T>(path: string, file: File, mimeType: string, parameters: Record<string, string>): Promise<T> {
+async function upload<T>(path: string, file: File, mimeType: string, parameters: Record<string, string>, httpMethod: 'POST' | 'PUT' = 'POST'): Promise<T> {
   const token = await getToken();
   let result;
   try {
     result = await file.upload(API_URL + path, {
-      httpMethod: 'POST',
+      httpMethod,
       uploadType: UploadType.MULTIPART,
       fieldName: 'image',
       mimeType,

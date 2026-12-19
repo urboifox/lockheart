@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import {
   CHAT_CHANNEL_ID,
@@ -6,6 +6,7 @@ import {
   messagesQuerySchema,
   momentFieldsSchema,
   momentUpdateSchema,
+  reactionSchema,
   statusSchema,
   todoCreateSchema,
   todoUpdateSchema,
@@ -15,6 +16,7 @@ import {
   type MessagesPage,
   type Moment,
   type MomentPushData,
+  type Reaction,
   type Todo,
 } from '@lockheart/shared';
 import { freeSpot, randomTilt } from '../board';
@@ -27,6 +29,14 @@ type TodoRow = { id: string; title: string; created_at: Date; done_at: Date | nu
 type PhotoCols = { storage_key: string | null; thumb_key: string | null; width: number | null; height: number | null };
 type MomentRow = PhotoCols & { id: string; title: string; date: string; x: number; y: number; tilt: number; placed_at: Date; created_at: Date };
 type MessageRow = PhotoCols & { id: string; couple_id: string; sender_user_id: string | null; body: string | null; created_at: Date };
+/** A message with what's shown around it: what it answers, and both reactions. */
+type FullMessageRow = MessageRow & {
+  reply_id: string | null;
+  reply_sender: string | null;
+  reply_body: string | null;
+  my_reaction: Reaction | null;
+  their_reaction: Reaction | null;
+};
 
 const photoOf = (r: PhotoCols) => (r.storage_key ? { width: r.width!, height: r.height! } : null);
 
@@ -41,7 +51,9 @@ const toMoment = (r: MomentRow): Moment => ({
   id: r.id,
   title: r.title,
   date: r.date,
-  photo: photoOf(r),
+  photo: r.storage_key
+    ? { width: r.width!, height: r.height!, version: createHash('sha1').update(r.storage_key).digest('hex').slice(0, 8) }
+    : null,
   x: r.x,
   y: r.y,
   tilt: r.tilt,
@@ -49,15 +61,18 @@ const toMoment = (r: MomentRow): Moment => ({
   createdAt: r.created_at.toISOString(),
 });
 
-const toMessage = (r: MessageRow, meId: string): Message => ({
+const toMessage = (r: FullMessageRow, meId: string): Message => ({
   id: r.id,
   fromMe: r.sender_user_id === meId,
   text: r.body,
   photo: photoOf(r),
   createdAt: r.created_at.toISOString(),
+  replyTo: r.reply_id ? { id: r.reply_id, fromMe: r.reply_sender === meId, text: r.reply_body } : null,
+  reactions: { mine: r.my_reaction, theirs: r.their_reaction },
 });
 
 const nameOf = (u: UserRow) => u.display_name ?? u.username;
+const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** Status, the things-to-do list, the board of special dates, and the chat. */
 export function togetherRoutes(deps: Deps) {
@@ -216,6 +231,37 @@ export function togetherRoutes(deps: Deps) {
     return c.json(toMoment(row));
   });
 
+  /** Multipart `image`: adds a photo to a card, or replaces the one it has. */
+  app.put('/moments/:id/photo', photoBodyLimit, async (c) => {
+    const user = c.get('user');
+    rateLimit(deps, c, `moments:${user.id}`, 60, 60 * 60_000);
+    const before = await findMoment(c);
+    const { image } = await readPhotoForm(c);
+    if (!image) throw new ApiError(400, 'missing_image');
+    // A new name each time: the old photo stays in phones' caches under the old one.
+    const photo = await storePhoto(deps, `couples/${user.couple_id}/moments/${before.id}-${randomUUID().slice(0, 8)}`, image);
+    return c.json(toMoment(await replacePhoto(before.id, photo)));
+  });
+
+  app.delete('/moments/:id/photo', async (c) => {
+    const { id } = await findMoment(c);
+    return c.json(toMoment(await replacePhoto(id, { storage_key: null, thumb_key: null, width: null, height: null })));
+  });
+
+  /** Swaps a card's photo, then deletes the files nothing points to anymore. */
+  async function replacePhoto(id: string, photo: PhotoCols): Promise<MomentRow> {
+    const result = await sql.begin(async (tx) => {
+      const [old] = await tx<MomentRow[]>`SELECT * FROM moments WHERE id = ${id} FOR UPDATE`;
+      const [row] = await tx<MomentRow[]>`
+        UPDATE moments SET storage_key = ${photo.storage_key}, thumb_key = ${photo.thumb_key}, width = ${photo.width}, height = ${photo.height}
+        WHERE id = ${id} RETURNING *`;
+      return { old, row };
+    });
+    await deleteFiles(deps, [result.old ?? photo]);
+    if (!result.row) throw new ApiError(404, 'not_found'); // deleted meanwhile
+    return result.row;
+  }
+
   app.delete('/moments/:id', async (c) => {
     const row = await findMoment(c);
     await sql`DELETE FROM moments WHERE id = ${row.id}`;
@@ -235,6 +281,22 @@ export function togetherRoutes(deps: Deps) {
     return row;
   }
 
+  const fullMessages = (meId: string) => sql`
+    SELECT m.*, r.id AS reply_id, r.sender_user_id AS reply_sender, left(r.body, 160) AS reply_body,
+      (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id = ${meId}) AS my_reaction,
+      (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id <> ${meId} LIMIT 1) AS their_reaction
+    FROM messages m LEFT JOIN messages r ON r.id = m.reply_to`;
+
+  async function answerWith(id: string, user: UserRow): Promise<Message> {
+    const [row] = await sql<FullMessageRow[]>`${fullMessages(user.id)} WHERE m.id = ${id} AND m.couple_id = ${user.couple_id}`;
+    if (!row) throw new ApiError(404, 'not_found');
+    return toMessage(row, user.id);
+  }
+
+  /** Null when the message being answered is gone (or never was theirs to answer). */
+  const replyTarget = (id: string | null | undefined, coupleId: string) =>
+    sql`(SELECT id FROM messages WHERE id = ${id ?? null}::uuid AND couple_id = ${coupleId})`;
+
   /** A message with this id that already arrived (the phone is retrying), or null. */
   async function alreadySent(id: string, user: UserRow): Promise<MessageRow | null> {
     const [row] = await sql<MessageRow[]>`SELECT * FROM messages WHERE id = ${id}`;
@@ -251,7 +313,7 @@ export function togetherRoutes(deps: Deps) {
         to,
         data,
         title: nameOf(user),
-        body: text.length > 180 ? `${text.slice(0, 179)}…` : text,
+        body: shorten(text, 180),
         channelId: CHAT_CHANNEL_ID,
         priority: 'high' as const,
         ttl: 60 * 60 * 24,
@@ -265,14 +327,14 @@ export function togetherRoutes(deps: Deps) {
     const q = messagesQuerySchema.safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, 'validation_failed', q.error.issues);
     const { limit, before } = q.data;
-    const rows = await sql<MessageRow[]>`
-      SELECT * FROM messages WHERE couple_id = ${coupleId}
+    const rows = await sql<FullMessageRow[]>`
+      ${fullMessages(user.id)} WHERE m.couple_id = ${coupleId}
       ${
         before
-          ? sql`AND (created_at, id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND couple_id = ${coupleId})`
+          ? sql`AND (m.created_at, m.id) < (SELECT created_at, id FROM messages WHERE id = ${before} AND couple_id = ${coupleId})`
           : sql``
       }
-      ORDER BY created_at DESC, id DESC LIMIT ${limit + 1}`;
+      ORDER BY m.created_at DESC, m.id DESC LIMIT ${limit + 1}`;
     const items = rows.slice(0, limit).map((r) => toMessage(r, user.id));
     const page: MessagesPage = {
       items,
@@ -285,17 +347,18 @@ export function togetherRoutes(deps: Deps) {
   app.post('/messages', async (c) => {
     const user = c.get('user');
     rateLimit(deps, c, `messages:${user.id}`, 90, 60_000);
-    const { id, text } = await body(c, messageCreateSchema);
+    const { id, text, replyTo } = await body(c, messageCreateSchema);
     const { coupleId, partner } = await requirePaired(deps, user);
     const [row] = await sql<MessageRow[]>`
-      INSERT INTO messages (id, couple_id, sender_user_id, body) VALUES (${id}, ${coupleId}, ${user.id}, ${text})
+      INSERT INTO messages (id, couple_id, sender_user_id, body, reply_to)
+      VALUES (${id}, ${coupleId}, ${user.id}, ${text}, ${replyTarget(replyTo, coupleId)})
       ON CONFLICT (id) DO NOTHING RETURNING *`;
-    if (!row) return c.json(toMessage((await alreadySent(id, user))!, user.id));
-    await pushMessage(user, partner.id, id, text);
-    return c.json(toMessage(row, user.id), 201);
+    if (row) await pushMessage(user, partner.id, id, text);
+    else await alreadySent(id, user);
+    return c.json(await answerWith(id, user), row ? 201 : 200);
   });
 
-  /** Multipart: id and `image`. */
+  /** Multipart: id, `image` and an optional replyTo. */
   app.post('/messages/photo', photoBodyLimit, async (c) => {
     const user = c.get('user');
     rateLimit(deps, c, `photos:${user.id}`, 120, 60 * 60_000);
@@ -304,26 +367,49 @@ export function togetherRoutes(deps: Deps) {
     const id = typeof fields.id === 'string' ? fields.id.toLowerCase() : '';
     if (!isUuid(id)) throw new ApiError(400, 'validation_failed');
     if (!image) throw new ApiError(400, 'missing_image');
-    const existing = await alreadySent(id, user);
-    if (existing) return c.json(toMessage(existing, user.id));
+    const replyTo = typeof fields.replyTo === 'string' && isUuid(fields.replyTo) ? fields.replyTo : null;
+    if (await alreadySent(id, user)) return c.json(await answerWith(id, user));
 
     // Its own random name, so two uploads racing with the same id can't touch each other's files.
     const photo = await storePhoto(deps, `couples/${coupleId}/chat/${randomUUID()}`, image);
     const [row] = await sql<MessageRow[]>`
-      INSERT INTO messages (id, couple_id, sender_user_id, storage_key, thumb_key, width, height)
-      VALUES (${id}, ${coupleId}, ${user.id}, ${photo.storage_key}, ${photo.thumb_key}, ${photo.width}, ${photo.height})
+      INSERT INTO messages (id, couple_id, sender_user_id, storage_key, thumb_key, width, height, reply_to)
+      VALUES (${id}, ${coupleId}, ${user.id}, ${photo.storage_key}, ${photo.thumb_key}, ${photo.width}, ${photo.height},
+              ${replyTarget(replyTo, coupleId)})
       ON CONFLICT (id) DO NOTHING RETURNING *`;
     if (!row) {
       await deleteFiles(deps, [photo]);
-      return c.json(toMessage((await alreadySent(id, user))!, user.id));
+      await alreadySent(id, user);
+      return c.json(await answerWith(id, user));
     }
     await pushMessage(user, partner.id, id, 'Sent a photo');
-    return c.json(toMessage(row, user.id), 201);
+    return c.json(await answerWith(id, user), 201);
   });
 
   app.put('/messages/read', async (c) => {
     await sql`UPDATE users SET chat_read_at = now() WHERE id = ${c.get('user').id}`;
     return c.json({ ok: true });
+  });
+
+  /** One reaction each per message; null takes it off. They hear about a new one on their own message. */
+  app.put('/messages/:id/reaction', async (c) => {
+    const user = c.get('user');
+    rateLimit(deps, c, `react:${user.id}`, 60, 60_000);
+    const { reaction } = await body(c, reactionSchema);
+    const { partner } = await requirePaired(deps, user);
+    const row = await findMessage(c);
+    if (reaction) {
+      const [r] = await sql<{ is_new: boolean }[]>`
+        INSERT INTO message_reactions (message_id, user_id, reaction) VALUES (${row.id}, ${user.id}, ${reaction})
+        ON CONFLICT (message_id, user_id) DO UPDATE SET reaction = EXCLUDED.reaction
+        RETURNING (xmax = 0) AS is_new`;
+      if (r!.is_new && row.sender_user_id === partner.id) {
+        await pushMessage(user, partner.id, row.id, row.body ? `Reacted to “${shorten(row.body, 60)}”` : 'Reacted to your photo');
+      }
+    } else {
+      await sql`DELETE FROM message_reactions WHERE message_id = ${row.id} AND user_id = ${user.id}`;
+    }
+    return c.json(await answerWith(row.id, user));
   });
 
   app.delete('/messages/:id', async (c) => {

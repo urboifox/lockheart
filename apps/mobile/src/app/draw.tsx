@@ -20,6 +20,7 @@ import { DrawingCanvas, type CanvasMode, type Tool } from '../components/Drawing
 import { Icon, type IconName } from '../components/Icon';
 import { TextBorder } from '../components/OutlinedText';
 import { Reveal } from '../components/Reveal';
+import { TimeSheet } from '../components/TimeSheet';
 import { IconButton } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { SHAPES, type ShapeKind } from '../lib/brushes';
@@ -42,10 +43,12 @@ import {
   type Layer,
   type Stroke,
 } from '../lib/drawing';
+import { formatOpens } from '../lib/format';
 import { pickPhoto } from '../lib/photo';
 import { colors, radius, shadow } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
+import { daysUntilLocal } from '../lib/widget-data';
 
 const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
   { tool: 'pen', icon: 'brush-outline', label: 'Pen' },
@@ -61,6 +64,14 @@ const SHAPE_ICONS: Record<ShapeKind, IconName> = {
   star: 'star-outline',
   line: 'remove-outline',
 };
+
+/** "2026-12-24" and "19:30" on this phone's clock. */
+function localMoment(day: string, time: string): Date {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  const [hour, minute] = time.split(':').map(Number) as [number, number];
+  return new Date(y, m - 1, d, hour, minute);
+}
+const isAhead = (d: Date) => d.getTime() > Date.now();
 
 export default function Draw() {
   const params = useLocalSearchParams<{ photo?: string }>();
@@ -86,6 +97,7 @@ export default function Draw() {
   /** Text being typed: a new one (id null) or an existing layer being edited. */
   const [editing, setEditing] = useState<{ id: string | null; value: string; color: string; border: boolean } | null>(null);
 
+  const partnerName = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : null;
   const photos = layers.filter((l) => l.kind === 'photo');
   const texts = layers.filter((l) => l.kind === 'text');
   const hasPhoto = photos.length > 0;
@@ -238,7 +250,36 @@ export default function Draw() {
     };
   }, [typing]);
 
-  const send = async () => {
+  /** Asks when it should open, then sends it with that time. Your partner sees nothing until then. */
+  const openLater = async () => {
+    const now = new Date();
+    const midnight = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+    const countdown = couple?.countdown;
+    const special = countdown?.date && daysUntilLocal(countdown.date) > 1 ? countdown.date : null;
+    const choice = await dialog.choose<'midnight' | 'morning' | 'special' | 'pick'>(
+      'When should it open?',
+      [
+        { label: 'Tonight at midnight', value: 'midnight', icon: 'moon-outline' },
+        { label: 'Tomorrow at 9 in the morning', value: 'morning', icon: 'sunny-outline' },
+        ...(special ? [{ label: `On the day: ${countdown?.label || 'our countdown'}`, value: 'special' as const, icon: 'heart-outline' as const }] : []),
+        { label: 'Pick a day and time', value: 'pick', icon: 'calendar-outline' },
+      ],
+      `It stays a secret until then. After that it lands on ${partnerName ?? 'your love'}’s lock screen.`,
+    );
+    if (!choice) return;
+    if (choice === 'midnight') return send(midnight(1));
+    if (choice === 'morning') return send(new Date(midnight(1).setHours(9)));
+    const day = choice === 'special' ? special : await dialog.pickDate({ title: 'Which day?', value: null, minToday: true });
+    if (!day) return;
+    const time =
+      choice === 'special' ? '00:00' : await dialog.sheet<string>(({ done }) => <TimeSheet title="What time?" value={null} done={done} />);
+    if (!time) return;
+    const at = localMoment(day, time);
+    if (!isAhead(at)) return toast('Pick a time that’s still ahead');
+    await send(at);
+  };
+
+  const send = async (openAt?: Date) => {
     if (!canvasSize.width) return;
     setSending(true);
     try {
@@ -250,14 +291,14 @@ export default function Draw() {
         background,
       });
       try {
-        await api.uploadDrawing(file, { width, height, hasPhoto });
+        await api.uploadDrawing(file, { width, height, hasPhoto, openAt });
       } finally {
         try {
           file.delete();
         } catch {}
       }
-      const name = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : null;
-      toast(name ? `Sent to ${name}` : 'Sent');
+      if (openAt) toast(`Saved. It opens ${formatOpens(openAt.toISOString())}`, true);
+      else toast(partnerName ? `Sent to ${partnerName}` : 'Sent');
       router.back();
     } catch (err) {
       toast(`Couldn’t send. ${errorMessage(err)}`, true);
@@ -482,7 +523,17 @@ export default function Draw() {
             </View>
             {history}
             <Pressable
-              onPress={send}
+              onPress={() => void openLater()}
+              disabled={!hasContent || sending}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Open later"
+              style={({ pressed }) => [s.later, (!hasContent || sending) && { opacity: 0.5 }, { transform: [{ scale: pressed ? 0.92 : 1 }] }]}
+            >
+              <Icon name="time-outline" size={22} color={colors.roseDark} />
+            </Pressable>
+            <Pressable
+              onPress={() => void send()}
               disabled={!hasContent || sending}
               style={({ pressed }) => [
                 s.send,
@@ -617,8 +668,8 @@ const s = StyleSheet.create({
   },
   swatch: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: '#0001' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sizes: { flexDirection: 'row', gap: 2 },
-  sizeBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  sizes: { flexDirection: 'row' },
+  sizeBtn: { width: 36, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   sizeActive: { backgroundColor: colors.blush },
   history: { flexDirection: 'row' },
   histBtn: { width: 38, height: 42, alignItems: 'center', justifyContent: 'center' },
@@ -631,6 +682,7 @@ const s = StyleSheet.create({
     minWidth: 104,
     alignItems: 'center',
   },
+  later: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   sendRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sendText: { color: '#fff', fontWeight: '800', fontSize: 17 },
   textOverlay: { backgroundColor: 'rgba(30,14,22,0.72)', justifyContent: 'center', paddingHorizontal: 24 },

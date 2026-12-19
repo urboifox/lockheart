@@ -5,6 +5,7 @@ import { createApp } from './app';
 import { createDb } from './db';
 import { loadEnv } from './env';
 import { migrate } from './migrate';
+import { startAnnouncing } from './open-later';
 import { createExpoPusher, MemoryPusher } from './push';
 import { RateLimiter } from './rateLimit';
 import { createStorage } from './storage';
@@ -18,19 +19,22 @@ async function main() {
   const sql = createDb(env.DATABASE_URL);
   await migrate(sql, MIGRATIONS_DIR);
 
-  const app = createApp({
+  const deps = {
     env,
     sql,
     storage: createStorage(env),
     pusher: env.PUSH_DISABLED ? new MemoryPusher() : createExpoPusher(sql, env.EXPO_ACCESS_TOKEN),
     limiter: new RateLimiter(!env.RATE_LIMIT_DISABLED),
-  });
+  };
+  const app = createApp(deps);
+  const stopAnnouncing = startAnnouncing(deps);
 
   const server = serve({ fetch: app.fetch, port: env.PORT, hostname: '0.0.0.0' }, (info) => {
     console.log(`[lockheart] listening on :${info.port} (storage: ${env.STORAGE_DRIVER})`);
   });
 
   const shutdown = async () => {
+    stopAnnouncing();
     server.close();
     await sql.end({ timeout: 5 });
     process.exit(0);

@@ -1,29 +1,38 @@
 import { MOMENT_TITLE_MAX } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DayNote, HAND } from '../../components/BoardCard';
+import { HAND } from '../../components/BoardCard';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { Button, IconButton } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
-import { API_URL } from '../../lib/config';
 import { showOnBoard } from '../../lib/live';
-import { putMoment, useMoments } from '../../lib/moments';
+import { momentImage, putMoment, useMoments } from '../../lib/moments';
 import { pickPhoto } from '../../lib/photo';
-import { preparePhoto, type ReadyPhoto } from '../../lib/photo-upload';
+import { downloadMessagePhoto, preparePhoto, type ReadyPhoto } from '../../lib/photo-upload';
 import { colors, radius, shadow, space } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
 import { formatDate } from '../../lib/widget-data';
 
-/** Adds a memory (optionally with a title from the list) or edits one. You fill in the photo card itself. */
+/** Adds a memory (optionally with a title from the list, or a photo from the chat) or edits one. You fill in the photo card itself. */
 export default function EditMoment() {
-  const params = useLocalSearchParams<{ id?: string; title?: string }>();
+  const params = useLocalSearchParams<{ id?: string; title?: string; date?: string; messageId?: string }>();
   const moments = useMoments();
   const existing = params.id ? (moments?.find((m) => m.id === params.id) ?? null) : null;
   const insets = useSafeAreaInsets();
@@ -33,19 +42,38 @@ export default function EditMoment() {
   const side = Math.min(width - 112, 300);
 
   const [title, setTitle] = useState(existing?.title ?? params.title?.slice(0, MOMENT_TITLE_MAX) ?? '');
-  const [date, setDate] = useState(existing?.date ?? toIsoDate(new Date()));
+  const [date, setDate] = useState(existing?.date ?? params.date ?? toIsoDate(new Date()));
   const [photo, setPhoto] = useState<ReadyPhoto | null>(null);
-  const [preparing, setPreparing] = useState(false);
+  /** Editing: the photo it had was taken off. */
+  const [removed, setRemoved] = useState(false);
+  const [preparing, setPreparing] = useState(!!params.messageId);
   const [saving, setSaving] = useState(false);
 
+  const current = existing?.photo && !removed ? existing : null;
+  const hasPhoto = !!photo || !!current;
+
+  // Opened from a photo in the chat: fetch that one.
+  const { messageId } = params;
+  useEffect(() => {
+    if (!messageId) return;
+    downloadMessagePhoto(messageId)
+      .then(setPhoto)
+      .catch((err) => toast(errorMessage(err), true))
+      .finally(() => setPreparing(false));
+  }, [messageId]);
+
   const choosePhoto = async () => {
-    const choice = await dialog.choose<'library' | 'camera' | 'remove'>('Add a photo', [
+    const choice = await dialog.choose<'library' | 'camera' | 'remove'>(hasPhoto ? 'Change the photo' : 'Add a photo', [
       { label: 'Choose a photo', value: 'library', icon: 'images' },
       { label: 'Take a photo', value: 'camera', icon: 'camera' },
-      ...(photo ? [{ label: 'Remove photo', value: 'remove' as const, icon: 'trash-outline' as const, destructive: true }] : []),
+      ...(hasPhoto ? [{ label: 'Remove photo', value: 'remove' as const, icon: 'trash-outline' as const, destructive: true }] : []),
     ]);
     if (!choice) return;
-    if (choice === 'remove') return setPhoto(null);
+    if (choice === 'remove') {
+      setPhoto(null);
+      setRemoved(true);
+      return;
+    }
     try {
       const uri = await pickPhoto(choice);
       if (!uri) return;
@@ -68,6 +96,8 @@ export default function EditMoment() {
     if (!name) return toast('Give it a title first');
     setSaving(true);
     try {
+      if (existing && photo) await api.setMomentPhoto(existing.id, photo.uri);
+      else if (existing?.photo && removed) await api.removeMomentPhoto(existing.id);
       const saved = existing
         ? await api.updateMoment(existing.id, { title: name, date })
         : await api.addMoment({ title: name, date, photoUri: photo?.uri ?? null });
@@ -93,24 +123,25 @@ export default function EditMoment() {
       <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space(5) }]} keyboardShouldPersistTaps="handled">
         <Animated.View entering={FadeInDown.duration(360)}>
           <View style={s.card}>
-          {existing ? (
-            existing.photo && headers ? (
-              <Image
-                source={{ uri: `${API_URL}/moments/${existing.id}/image`, headers, cacheKey: `moment-${existing.id}` }}
-                placeholder={{ uri: `${API_URL}/moments/${existing.id}/thumb`, headers, cacheKey: `moment-thumb-${existing.id}` }}
-                placeholderContentFit="cover"
-                style={photoArea}
-                contentFit="cover"
-              />
-            ) : (
-              <DayNote date={date} tint={colors.blush} size={side} />
-            )
-          ) : (
-            <Pressable onPress={() => void choosePhoto()} disabled={preparing} style={photoArea} accessibilityLabel={photo ? 'Change photo' : 'Add a photo'}>
-              {photo ? (
-                <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
-              ) : preparing ? (
+            <Pressable
+              onPress={() => void choosePhoto()}
+              disabled={preparing || saving}
+              style={photoArea}
+              accessibilityRole="button"
+              accessibilityLabel={hasPhoto ? 'Change photo' : 'Add a photo'}
+            >
+              {preparing ? (
                 <ActivityIndicator color={colors.rose} />
+              ) : photo ? (
+                <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+              ) : current && headers ? (
+                <Image
+                  source={momentImage(current, 'image', headers)}
+                  placeholder={momentImage(current, 'thumb', headers)}
+                  placeholderContentFit="cover"
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                />
               ) : (
                 <>
                   <Icon name="camera-outline" size={44} color={colors.rose} />
@@ -118,21 +149,26 @@ export default function EditMoment() {
                   <Text style={s.photoSub}>or leave it empty to show the date</Text>
                 </>
               )}
+              {hasPhoto && !preparing ? (
+                <View style={s.change}>
+                  <Icon name="camera" size={15} color={colors.roseDark} />
+                  <Text style={s.changeText}>Change</Text>
+                </View>
+              ) : null}
             </Pressable>
-          )}
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="What happened?"
-            placeholderTextColor={colors.roseSoft}
-            maxLength={MOMENT_TITLE_MAX}
-            returnKeyType="done"
-            style={[s.titleInput, { width: side }]}
-            accessibilityLabel="Title"
-          />
-          <Animated.View entering={ZoomIn.delay(260).duration(240)} style={s.pin}>
-            <Icon name="heart" size={30} color={colors.rose} />
-          </Animated.View>
+            <TextInput
+              value={title}
+              onChangeText={setTitle}
+              placeholder="What happened?"
+              placeholderTextColor={colors.roseSoft}
+              maxLength={MOMENT_TITLE_MAX}
+              returnKeyType="done"
+              style={[s.titleInput, { width: side }]}
+              accessibilityLabel="Title"
+            />
+            <Animated.View entering={ZoomIn.delay(260).duration(240)} style={s.pin}>
+              <Icon name="heart" size={30} color={colors.rose} />
+            </Animated.View>
           </View>
         </Animated.View>
 
@@ -143,7 +179,15 @@ export default function EditMoment() {
         </Pressable>
 
         <View style={{ flex: 1, minHeight: space(5) }} />
-        <Button title={existing ? 'Save' : 'Pin it to our board'} icon={existing ? 'checkmark' : 'heart'} onPress={() => void save()} loading={saving} disabled={preparing} big style={{ alignSelf: 'stretch' }} />
+        <Button
+          title={existing ? 'Save' : 'Pin it to our board'}
+          icon={existing ? 'checkmark' : 'heart'}
+          onPress={() => void save()}
+          loading={saving}
+          disabled={preparing}
+          big
+          style={{ alignSelf: 'stretch' }}
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -151,13 +195,40 @@ export default function EditMoment() {
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space(5), paddingBottom: space(2) },
+  top: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space(5),
+    paddingBottom: space(2),
+  },
   heading: { fontSize: 18, fontWeight: '800', color: colors.ink },
   content: { flexGrow: 1, alignItems: 'center', paddingHorizontal: space(6), paddingTop: space(6) },
-  card: { padding: 16, paddingBottom: 10, borderRadius: 6, backgroundColor: colors.white, elevation: 6, shadowColor: '#3A1F2A', transform: [{ rotate: '-1.5deg' }] },
+  card: {
+    padding: 16,
+    paddingBottom: 10,
+    borderRadius: 6,
+    backgroundColor: colors.white,
+    elevation: 6,
+    shadowColor: '#3A1F2A',
+    transform: [{ rotate: '-1.5deg' }],
+  },
   photo: { borderRadius: 3, overflow: 'hidden', backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
   photoText: { fontSize: 16, fontWeight: '800', color: colors.roseDark, marginTop: space(2) },
   photoSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  change: {
+    position: 'absolute',
+    right: space(2.5),
+    bottom: space(2.5),
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 32,
+    paddingHorizontal: space(3),
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+  },
+  changeText: { fontSize: 13, fontWeight: '800', color: colors.roseDark },
   titleInput: { fontFamily: HAND, fontSize: 27, color: colors.ink, textAlign: 'center', paddingVertical: space(2.5), marginTop: space(1) },
   pin: { position: 'absolute', top: -14, alignSelf: 'center' },
   date: {

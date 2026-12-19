@@ -47,6 +47,7 @@ function RootNavigator() {
       <Stack.Protected guard={paired}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="list" options={{ title: 'Things to do together' }} />
+        <Stack.Screen name="question" options={{ title: 'Question of the day' }} />
         <Stack.Screen name="moment/edit" options={{ title: '', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="moment/[id]" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="photo" options={{ headerShown: false, animation: 'fade' }} />

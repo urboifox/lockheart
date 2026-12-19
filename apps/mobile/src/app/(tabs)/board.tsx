@@ -10,9 +10,8 @@ import { Icon } from '../../components/Icon';
 import { Button, IconButton, Muted } from '../../components/ui';
 import { Whiteboard } from '../../components/Whiteboard';
 import { errorMessage } from '../../lib/api';
-import { API_URL } from '../../lib/config';
 import { takeBoardFocus } from '../../lib/live';
-import { moveMoment, refreshMoments, useMoments } from '../../lib/moments';
+import { momentImage, moveMoment, refreshMoments, useMoments } from '../../lib/moments';
 import { colors, radius, shadow, space, TAB_BAR_SPACE } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
@@ -102,7 +101,7 @@ export default function Board() {
               <Pressable onPress={() => open(m)} style={({ pressed }) => [s.row, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}>
                 {m.photo ? (
                   <Image
-                    source={{ uri: `${API_URL}/moments/${m.id}/thumb`, headers, cacheKey: `moment-thumb-${m.id}` }}
+                    source={momentImage(m, 'thumb', headers)}
                     style={s.rowPhoto}
                     contentFit="cover"
                     transition={150}

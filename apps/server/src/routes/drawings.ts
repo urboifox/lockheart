@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import sharp from 'sharp';
 import {
   MAX_DRAWING_BYTES,
+  OPEN_LATER_MAX_MS,
   drawingUploadFieldsSchema,
   drawingsQuerySchema,
   loveSchema,
@@ -37,7 +38,10 @@ type DrawingRow = {
   created_at: Date;
   sent_at: Date;
   loved: boolean;
+  open_at: Date | null;
 };
+
+const isWaiting = (r: DrawingRow) => !!r.open_at && r.open_at.getTime() > Date.now();
 
 const toDrawing = (r: DrawingRow, meId: string): Drawing => ({
   id: r.id,
@@ -50,6 +54,7 @@ const toDrawing = (r: DrawingRow, meId: string): Drawing => ({
   createdAt: r.created_at.toISOString(),
   sentAt: (r.sent_at ?? r.created_at).toISOString(),
   loved: r.loved,
+  opensAt: isWaiting(r) ? r.open_at!.toISOString() : null,
 });
 
 export function drawingRoutes(deps: Deps) {
@@ -66,7 +71,8 @@ export function drawingRoutes(deps: Deps) {
       SELECT d.*, u.display_name AS sender_name
       FROM drawings d LEFT JOIN users u ON u.id = d.sender_user_id
       WHERE d.id = ${id} AND d.couple_id = ${user.couple_id} AND d.deleted_at IS NULL`;
-    if (!row) throw new ApiError(404, 'not_found');
+    // One that's still waiting is a surprise: for the partner it doesn't exist yet.
+    if (!row || (isWaiting(row) && row.sender_user_id !== user.id)) throw new ApiError(404, 'not_found');
     return row;
   }
 
@@ -96,8 +102,12 @@ export function drawingRoutes(deps: Deps) {
         width: form['width'],
         height: form['height'],
         hasPhoto: form['hasPhoto'] ?? 'false',
+        openAt: form['openAt'],
       });
       if (!fields.success) throw new ApiError(400, 'validation_failed', fields.error.issues);
+
+      const openAt = fields.data.openAt ? new Date(fields.data.openAt) : null;
+      if (openAt && (openAt.getTime() <= Date.now() || openAt.getTime() > Date.now() + OPEN_LATER_MAX_MS)) throw new ApiError(400, 'wrong_time');
 
       const png = Buffer.from(await file.arrayBuffer());
       if (png.length < 8 || !png.subarray(0, 8).equals(PNG_MAGIC)) throw new ApiError(415, 'png_required');
@@ -115,11 +125,17 @@ export function drawingRoutes(deps: Deps) {
       const storageKey = await storage.put(`couples/${coupleId}/${id}.png`, png, 'image/png');
       const thumbKey = await storage.put(`couples/${coupleId}/${id}_thumb.webp`, thumb, 'image/webp');
 
+      // An open-when drawing counts as sent when it opens, so it lands on top of the history and the lock screen then.
+      const sentAt = openAt ?? new Date();
       const [row] = await sql<DrawingRow[]>`
-        INSERT INTO drawings (id, couple_id, sender_user_id, last_sent_by, storage_key, thumb_key, width, height, has_photo)
+        INSERT INTO drawings (id, couple_id, sender_user_id, last_sent_by, storage_key, thumb_key, width, height, has_photo, created_at, sent_at, open_at)
         VALUES (${id}, ${coupleId}, ${user.id}, ${user.id}, ${storageKey}, ${thumbKey},
-                ${meta.width ?? fields.data.width}, ${meta.height ?? fields.data.height}, ${fields.data.hasPhoto})
+                ${meta.width ?? fields.data.width}, ${meta.height ?? fields.data.height}, ${fields.data.hasPhoto},
+                ${sentAt}, ${sentAt}, ${openAt})
         RETURNING *, ${user.display_name}::text AS sender_name`;
+
+      // Open-when drawings: see open-later.ts.
+      if (openAt) return c.json(toDrawing(row!, user.id), 201);
 
       // Data-only, high-priority push: wakes the partner's app (even when closed) to set the lock screen.
       const data: DrawingPushData = { type: 'drawing', drawingId: id };
@@ -140,6 +156,7 @@ export function drawingRoutes(deps: Deps) {
       SELECT d.*, u.display_name AS sender_name
       FROM drawings d LEFT JOIN users u ON u.id = d.sender_user_id
       WHERE d.couple_id = ${user.couple_id} AND d.deleted_at IS NULL
+        AND (d.open_at IS NULL OR d.open_at <= now() OR d.sender_user_id = ${user.id})
       ${
         before
           ? sql`AND (d.created_at, d.id) < (SELECT created_at, id FROM drawings WHERE id = ${before} AND couple_id = ${user.couple_id})`
@@ -161,6 +178,7 @@ export function drawingRoutes(deps: Deps) {
       FROM drawings d LEFT JOIN users u ON u.id = d.sender_user_id
       WHERE d.couple_id = ${user.couple_id} AND d.deleted_at IS NULL
         AND d.last_sent_by IS DISTINCT FROM ${user.id}
+        AND (d.open_at IS NULL OR d.open_at <= now())
       ORDER BY d.sent_at DESC, d.id DESC LIMIT 1`;
     return c.json({ drawing: row ? toDrawing(row, user.id) : null });
   });
@@ -175,7 +193,12 @@ export function drawingRoutes(deps: Deps) {
     rateLimit(deps, c, `resend:${user.id}`, 60, 60 * 60_000);
     const { partner } = await requirePaired(deps, user);
     const row = await findOwnDrawing(c);
-    await sql`UPDATE drawings SET sent_at = now(), last_sent_by = ${user.id} WHERE id = ${row.id}`;
+    // One that was still waiting goes out now, as if it was just made.
+    await sql`
+      UPDATE drawings SET sent_at = now(), last_sent_by = ${user.id},
+        created_at = CASE WHEN open_at > now() THEN now() ELSE created_at END,
+        open_at = CASE WHEN open_at > now() THEN NULL ELSE open_at END
+      WHERE id = ${row.id}`;
     const data: DrawingPushData = { type: 'drawing', drawingId: row.id };
     const tokens = await partnerPushTokens(deps, partner.id);
     await deps.pusher.send(tokens.map((to) => ({ to, data, priority: 'high' as const, ttl: 60 * 60 * 24 })));

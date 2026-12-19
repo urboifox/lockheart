@@ -126,7 +126,8 @@ export function useAppSync() {
     Notifications.clearLastNotificationResponse();
     const msg = parsePushData(opened.notification.request.content.data) ?? parsePushData(opened.notification.request.trigger);
     if (msg?.type === 'chat') router.navigate('/chat');
-    else if (msg?.type === 'love') router.navigate({ pathname: '/drawing/[id]', params: { id: msg.drawingId } });
+    else if (msg?.type === 'love' || msg?.type === 'opened') router.navigate({ pathname: '/drawing/[id]', params: { id: msg.drawingId } });
+    else if (msg?.type === 'question') router.navigate('/question');
     else if (msg?.type === 'moment') {
       if (msg.momentId) showOnBoard(msg.momentId);
       router.navigate('/board');
