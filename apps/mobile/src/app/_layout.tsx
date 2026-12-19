@@ -7,12 +7,14 @@ import { DialogProvider } from '../components/Dialog';
 import { AuthProvider, useAuth } from '../lib/auth';
 import { colors } from '../lib/theme';
 import { useAppSync } from '../lib/use-app-sync';
+import { useAutoUpdate } from '../lib/use-auto-update';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootNavigator() {
   const { status, me } = useAuth();
   useAppSync();
+  useAutoUpdate();
 
   useEffect(() => {
     if (status !== 'loading') SplashScreen.hideAsync().catch(() => {});

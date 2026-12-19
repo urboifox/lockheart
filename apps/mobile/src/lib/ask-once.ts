@@ -13,8 +13,11 @@ let open = 0;
 let closedAt = 0;
 const SETTLE_MS = 2000;
 
+/** True while one of our system popups is open or has only just closed. */
+export const popupBusy = () => open > 0 || Date.now() - closedAt <= SETTLE_MS;
+
 AppState.addEventListener('change', (state) => {
-  if (state === 'background' && open === 0 && Date.now() - closedAt > SETTLE_MS) asked.clear();
+  if (state === 'background' && !popupBusy()) asked.clear();
 });
 
 /** Whether this popup may be shown now. Saying yes uses up its turn for this visit. */
