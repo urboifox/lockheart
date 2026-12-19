@@ -7,7 +7,7 @@ import {
   MAX_DRAWING_BYTES,
   drawingUploadFieldsSchema,
   drawingsQuerySchema,
-  tapChannelId,
+  LEGACY_TAP_CHANNEL_ID,
   tapSchema,
   type Drawing,
   type DrawingPushData,
@@ -62,6 +62,13 @@ async function partnerPushTokens(deps: Deps, partnerId: string): Promise<string[
   const rows = await deps.sql<{ expo_push_token: string }[]>`
     SELECT expo_push_token FROM sessions WHERE user_id = ${partnerId} AND expo_push_token IS NOT NULL`;
   return rows.map((r) => r.expo_push_token);
+}
+
+/** Partner's phones with the heartbeat channel each one has (older builds: the original channel). */
+async function partnerTapTargets(deps: Deps, partnerId: string): Promise<{ to: string; channelId: string }[]> {
+  const rows = await deps.sql<{ expo_push_token: string; tap_channel: string | null }[]>`
+    SELECT expo_push_token, tap_channel FROM sessions WHERE user_id = ${partnerId} AND expo_push_token IS NOT NULL`;
+  return rows.map((r) => ({ to: r.expo_push_token, channelId: r.tap_channel ?? LEGACY_TAP_CHANNEL_ID }));
 }
 
 export function drawingRoutes(deps: Deps) {
@@ -223,13 +230,13 @@ export function drawingRoutes(deps: Deps) {
       INSERT INTO taps (couple_id, sender_user_id, pattern) VALUES (${coupleId}, ${user.id}, ${pattern}) RETURNING id`;
 
     const data: TapPushData = { type: 'tap', pattern, tapId: tap!.id };
-    const tokens = await partnerPushTokens(deps, partner.id);
+    const targets = await partnerTapTargets(deps, partner.id);
     await deps.pusher.send(
-      tokens.map((to) => ({
+      targets.map(({ to, channelId }) => ({
         to,
         data,
         title: `${user.display_name ?? user.username} is thinking of you ♡`,
-        channelId: tapChannelId(pattern),
+        channelId,
         priority: 'high' as const,
         ttl: 60 * 30,
       })),

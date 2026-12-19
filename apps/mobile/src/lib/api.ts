@@ -107,7 +107,8 @@ export const api = {
 
   me: () => request<Me>('/me'),
   updateMe: (displayName: string | null) => request<Me>('/me', { method: 'PUT', json: { displayName } }),
-  putPushToken: (token: string | null) => request('/me/push-token', { method: 'PUT', json: { token } }),
+  putPushToken: (token: string | null, tapChannel?: string) =>
+    request('/me/push-token', { method: 'PUT', json: { token, ...(tapChannel ? { tapChannel } : {}) } }),
   putLocation: (lat: number, lng: number) => request('/me/location', { method: 'PUT', json: { lat, lng } }),
 
   pairCreate: () => request<PairCreateResponse>('/pair/create', { method: 'POST' }),

@@ -138,6 +138,7 @@ describe('taps', () => {
     const sent = await t.req('POST', '/taps', { token: a.token, json: { pattern: 'heartbeat' } });
     expect(sent.status).toBe(201);
     const p = t.pusher.sent.find((m) => m.to === 'ExponentPushToken[tap-b]')!;
+    // An older build that didn't report its channel gets the original one.
     expect(p.channelId).toBe('tap_heartbeat_v2');
     expect(p.title).toBe(`${a.username} is thinking of you ♡`);
     expect(p.body).toBeUndefined();
@@ -148,6 +149,16 @@ describe('taps', () => {
     expect(latest.data.tap.id).toBe(sent.data.id);
     // The sender doesn't see their own tap as incoming.
     expect((await t.req('GET', '/taps/latest', { token: a.token })).data).toEqual({ tap: null });
+  });
+
+  it("uses the heartbeat channel the partner's phone reported", async () => {
+    const { a, b } = await t.couple();
+    await t.req('PUT', '/me/push-token', { token: b.token, json: { token: 'ExponentPushToken[ch-b]', tapChannel: 'tap_heartbeat_v3' } });
+    t.pusher.sent = [];
+    await t.req('POST', '/taps', { token: a.token, json: { pattern: 'heartbeat' } });
+    expect(t.pusher.sent.find((m) => m.to === 'ExponentPushToken[ch-b]')!.channelId).toBe('tap_heartbeat_v3');
+    const bad = await t.req('PUT', '/me/push-token', { token: b.token, json: { token: 'x', tapChannel: 'Bad Channel!' } });
+    expect(bad.status).toBe(400);
   });
 });
 

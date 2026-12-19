@@ -55,6 +55,12 @@ export type AuthResponse = { token: string; user: Me };
 
 export const pushTokenSchema = z.object({
   token: z.string().trim().min(1).max(300).nullable(),
+  /** The heartbeat notification channel this phone created (newer builds send it). */
+  tapChannel: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9_]{1,64}$/)
+    .optional(),
 });
 export type PushTokenInput = z.infer<typeof pushTokenSchema>;
 

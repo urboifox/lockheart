@@ -8,7 +8,11 @@ import { getJson, getString, setString } from './kv';
  * is involved. Re-done whenever the date or its name changes; works from the headless widget task too.
  */
 
-export const REMINDER_CHANNEL_ID = 'our_dates';
+/** Lockheart's own notification sound (assets/sounds, bundled by the expo-notifications plugin). */
+export const NOTIFICATION_SOUND = 'notification.wav';
+/** v2: with Lockheart's sound. A channel's sound is fixed once created, hence the new id. */
+export const REMINDER_CHANNEL_ID = 'our_dates_v2';
+const OLD_REMINDER_CHANNELS = ['our_dates'];
 const KEY = 'countdownReminders';
 const IDS_KEY = 'countdownReminderIds';
 const HOUR = 9;
@@ -18,8 +22,10 @@ export async function ensureReminderChannel(): Promise<void> {
     name: 'Our dates',
     description: 'A week before, the day before, and on the day of your countdown date.',
     importance: AndroidImportance.DEFAULT,
+    sound: NOTIFICATION_SOUND,
     showBadge: false,
   });
+  for (const id of OLD_REMINDER_CHANNELS) await Notifications.deleteNotificationChannelAsync(id).catch(() => {});
 }
 
 function at(date: string, daysBefore: number): Date {
@@ -29,7 +35,8 @@ function at(date: string, daysBefore: number): Date {
 
 /** Brings the scheduled reminders in line with the couple's countdown (null = none). */
 export async function syncCountdownReminders(date: string | null, label: string | null): Promise<void> {
-  const want = date ? `${date}|${label ?? ''}` : '';
+  // The channel is part of the key so reminders scheduled on an older channel get redone.
+  const want = date ? `${date}|${label ?? ''}|${REMINDER_CHANNEL_ID}` : '';
   if ((await getString(KEY)) === want) return; // already scheduled for this date and name
 
   for (const id of (await getJson<string[]>(IDS_KEY)) ?? []) {

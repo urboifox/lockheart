@@ -8,7 +8,7 @@
 export const HEARTBEAT = {
   id: 'heartbeat',
   label: 'Heartbeat',
-  version: 2,
+  version: 3, // v3: Lockheart's own sound
   // lub-dub ... lub-dub
   vibration: [0, 90, 110, 170, 560, 90, 110, 170],
 } as const;
@@ -22,7 +22,13 @@ export function getTapPattern(_id?: string) {
   return HEARTBEAT;
 }
 
-/** Android notification channel id for taps (shared by server and app). */
+/**
+ * The channel builds before v3 created (default system sound). The server uses it for phones that
+ * didn't report their channel, so heartbeats keep showing on older builds.
+ */
+export const LEGACY_TAP_CHANNEL_ID = 'tap_heartbeat_v2';
+
+/** Android notification channel id for taps, as created by this build (it reports it to the server). */
 export function tapChannelId(_id?: string): string {
   return `tap_${HEARTBEAT.id}_v${HEARTBEAT.version}`;
 }

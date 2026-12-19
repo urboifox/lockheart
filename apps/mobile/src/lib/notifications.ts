@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { api } from './api';
-import { ensureReminderChannel } from './reminders';
+import { ensureReminderChannel, NOTIFICATION_SOUND } from './reminders';
 
 /**
  * Creates the notification channels. The "thinking of you" channel carries the heartbeat vibration;
@@ -19,6 +19,7 @@ export async function ensureNotificationChannels(): Promise<void> {
     importance: AndroidImportance.HIGH,
     vibrationPattern: [...HEARTBEAT.vibration],
     enableVibrate: true,
+    sound: NOTIFICATION_SOUND,
     lightColor: '#E8456B',
     showBadge: false,
   });
@@ -60,7 +61,8 @@ export async function registerForPush(): Promise<string | null> {
       return null;
     }
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-    await api.putPushToken(token);
+    // Tell the server which heartbeat channel (and so which sound) this phone has.
+    await api.putPushToken(token, tapChannelId());
     pushReady = true;
     return token;
   } catch (err) {

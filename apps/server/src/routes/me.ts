@@ -75,11 +75,11 @@ export function meRoutes(deps: Deps) {
    * any other session holding the same push token (an older sign-in on this phone) is removed.
    */
   app.put('/me/push-token', async (c) => {
-    const { token } = await body(c, pushTokenSchema);
+    const { token, tapChannel } = await body(c, pushTokenSchema);
     const sessionId = c.get('sessionId');
     await sql.begin(async (tx) => {
       if (token) await tx`DELETE FROM sessions WHERE expo_push_token = ${token} AND id <> ${sessionId}`;
-      await tx`UPDATE sessions SET expo_push_token = ${token} WHERE id = ${sessionId}`;
+      await tx`UPDATE sessions SET expo_push_token = ${token}, tap_channel = ${tapChannel ?? null} WHERE id = ${sessionId}`;
     });
     return c.json({ ok: true });
   });
