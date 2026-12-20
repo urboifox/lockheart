@@ -1,6 +1,6 @@
 import { VOICE_DOTS, type Voice } from '@lockheart/shared';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { FadeIn, useAnimatedReaction, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -17,6 +17,7 @@ import { Press } from './Press';
 const sound = canVoice ? (require('../lib/voice-player') as typeof import('../lib/voice-player')) : null;
 const NOTHING = { id: null, playing: false, loading: false, dragging: false, rate: 1 };
 const usePlayer = sound?.usePlayer ?? (() => NOTHING);
+const usePlayerId = sound?.usePlayerId ?? (() => null);
 
 /** For a screen with voice messages: leaving it pauses the one that plays. */
 export function usePauseOnLeave() {
@@ -26,6 +27,25 @@ export function usePauseOnLeave() {
 /** For a list of them: when one ends, the next one plays by itself. `find` has to stay the same function. */
 export function usePlayAfter(find: (id: string) => { id: string; ms: number; localUri?: string } | null) {
   useFocusEffect(useCallback(() => sound?.playAfter(find), [find]));
+}
+
+const TOP = { elevation: 2 };
+const NEXT = { elevation: 1 };
+
+/**
+ * For a list of them: how high a row lies, so the hearts float over the messages above it. The one that just ended
+ * stays up while it fades. Elevation and not `zIndex`, which can take the row out and put it back, under your finger.
+ */
+export function useVoiceHeight() {
+  const id = usePlayerId();
+  const [{ now, before }, setRows] = useState<{ now: string | null; before: string | null }>({ now: id, before: null });
+  if (now !== id) setRows({ now: id, before: now });
+  useEffect(() => {
+    if (!before) return;
+    const faded = setTimeout(() => setRows((r) => ({ ...r, before: null })), 600);
+    return () => clearTimeout(faded);
+  }, [before]);
+  return (row: string) => (row === now ? TOP : row === before ? NEXT : null);
 }
 
 const WIDTH = VOICE_DOTS * DOT + (VOICE_DOTS - 1) * GAP;

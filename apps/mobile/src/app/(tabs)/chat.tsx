@@ -37,7 +37,7 @@ import { AnswerBar } from '../../components/AnswerBar';
 import { Composer, type ComposerHandle } from '../../components/Composer';
 import { LinkedText } from '../../components/LinkedText';
 import { Press } from '../../components/Press';
-import { usePauseOnLeave, usePlayAfter, VoiceBubble } from '../../components/VoiceBubble';
+import { usePauseOnLeave, usePlayAfter, useVoiceHeight, VoiceBubble } from '../../components/VoiceBubble';
 import type { Recording } from '../../components/VoiceRecorder';
 import { REACTION_BAR, ReactionBar, ReactionPill } from '../../components/Reactions';
 import { SwipeToReply } from '../../components/SwipeToReply';
@@ -341,6 +341,7 @@ export default function Chat() {
     },
   });
   usePlayAfter(voiceAfter);
+  const heightOf = useVoiceHeight();
 
   const night = magic.dark;
 
@@ -451,6 +452,8 @@ export default function Chat() {
                 setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 350);
               }}
               data={messages}
+              CellRendererComponentStyle={({ item }) => heightOf(item.id)}
+              extraData={heightOf}
               keyExtractor={(m) => m.id}
               contentContainerStyle={s.list}
               keyboardShouldPersistTaps="handled"

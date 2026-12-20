@@ -44,6 +44,8 @@ const subscribe = (l: () => void) => {
 };
 export const voicePlaying = () => state.playing || state.loading;
 export const usePlayer = () => useSyncExternalStore(subscribe, () => state);
+/** Only which one it is, for a screen that shouldn't be drawn again with every pause. */
+export const usePlayerId = () => useSyncExternalStore(subscribe, () => state.id);
 
 /** From where it is now to the end, as fast as it plays. */
 function glide(from: number) {

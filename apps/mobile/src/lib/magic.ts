@@ -37,7 +37,7 @@ const WORDS: [Magic, string[]][] = [
   ['kiss', ['بوسة', 'بوسه', 'امواه', 'مواه', 'kiss', 'kisses', 'mwah', 'muah']],
   ['hug', ['حضن', 'hug', 'hugs']],
   ['party', ['مبروك', 'الف مبروك', 'عيد ميلاد سعيد', 'happy birthday', 'congrats', 'congratulations']],
-  ['sad', ['زعلان', 'زعلانة', 'sad']],
+  ['sad', ['زعلان', 'زعلانة', 'متضايق', 'متضايقة', 'sad']],
 ];
 const EMOJI: [Magic, string[]][] = [
   ['kiss', ['😘', '😗', '😚', '😙', '💋']],
