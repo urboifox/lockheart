@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, pinkCaret, radius, shadow, space, TAB_BAR_SPACE } from '../lib/theme';
 import { Icon, type IconName } from './Icon';
+import { Press } from './Press';
 
 /** `tabs`: leave room for the floating tab bar. */
 export function Screen({ children, scroll = true, tabs }: { children: ReactNode; scroll?: boolean; tabs?: boolean }) {
@@ -64,8 +64,9 @@ export function Button({ title, onPress, variant = 'primary', icon, loading, dis
     variant === 'primary' ? colors.rose : variant === 'secondary' ? colors.blush : variant === 'danger' ? colors.dangerSoft : 'transparent';
   const fg = variant === 'primary' ? colors.white : variant === 'danger' ? colors.danger : colors.roseDark;
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
+      ripple={variant === 'primary' ? 'white' : variant === 'danger' ? 'red' : 'pink'}
       onPress={onPress}
       onPressIn={onHold ? () => onHold(true) : undefined}
       onPressOut={onHold ? () => onHold(false) : undefined}
@@ -88,7 +89,7 @@ export function Button({ title, onPress, variant = 'primary', icon, loading, dis
           <Text style={[styles.buttonText, big && { fontSize: 18 }, { color: fg }]}>{title}</Text>
         </View>
       )}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -110,19 +111,28 @@ export function IconButton({
 }) {
   const bg = tone === 'blush' ? colors.blush : tone === 'glass' ? 'rgba(255,255,255,0.92)' : colors.white;
   return (
-    <Pressable
+    <Press
       onPress={onPress}
       disabled={disabled}
       accessibilityLabel={label}
+
       hitSlop={6}
       style={({ pressed }) => [
-        { width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' },
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          overflow: 'hidden',
+          backgroundColor: bg,
+          alignItems: 'center',
+          justifyContent: 'center',
+        },
         tone !== 'blush' && shadow.card,
         { opacity: disabled ? 0.35 : 1, transform: [{ scale: pressed ? 0.92 : 1 }] },
       ]}
     >
       <Icon name={icon} size={Math.round(size * 0.48)} color={colors.ink} />
-    </Pressable>
+    </Press>
   );
 }
 
@@ -165,6 +175,7 @@ export const styles = StyleSheet.create({
   title: { fontSize: 30, fontWeight: '800', color: colors.ink },
   sub: { fontSize: 16, color: colors.muted, marginTop: space(2), lineHeight: 22 },
   button: {
+    overflow: 'hidden',
     minHeight: 52,
     borderRadius: radius.pill,
     paddingHorizontal: space(6),

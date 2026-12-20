@@ -34,6 +34,8 @@ type Props = {
   size: number;
   background: string;
   layers: Layer[];
+  /** A layer that stays where it is: the photo you're drawing on. */
+  fixedId?: string;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   /** Called once per gesture, right before its first change (so the whole gesture is one undo step). */
@@ -82,7 +84,7 @@ function StrokeView({ s }: { s: Stroke }) {
  * twist photos and text.
  */
 export function DrawingCanvas(props: Props) {
-  const { mode, canDraw, tool, shape, strokes, onStrokeEnd, color, size, background, layers, selectedId } = props;
+  const { mode, canDraw, tool, shape, strokes, onStrokeEnd, color, size, background, layers, fixedId, selectedId } = props;
   const { onSelect, onMoveStart, onLayersChange, onSize } = props;
   const [canvas, setCanvas] = useState({ width: 0, height: 0 });
   const [current, setCurrent] = useState<Stroke | null>(null);
@@ -166,7 +168,11 @@ export function DrawingCanvas(props: Props) {
     runOnJS: true,
     minDistance: 0,
     onBegin: (e) => {
-      const hit = layerAt(layers, e.x, e.y);
+      const hit = layerAt(
+        layers.filter((l) => l.id !== fixedId),
+        e.x,
+        e.y,
+      );
       active.current = hit?.id ?? selectedId;
       if (hit) onSelect(hit.id);
       else if (!selectedId) onSelect(null);

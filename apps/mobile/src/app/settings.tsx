@@ -19,6 +19,7 @@ import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
 import { refreshWidget } from '../lib/widget';
 import { formatDate } from '../lib/widget-data';
+import { Press } from '../components/Press';
 
 /** When the running over-the-air update was published; null when running what came with the build. */
 const UPDATED_AT =
@@ -305,7 +306,7 @@ function Row({
   onInfo?: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [s.row, pressed && { opacity: 0.7 }]}>
+    <Press onPress={onPress}  style={s.row}>
       <View style={s.rowIcon}>
         <Icon name={icon} size={18} color={colors.rose} />
       </View>
@@ -324,7 +325,7 @@ function Row({
       ) : (
         <Icon name="chevron-forward" size={18} color={colors.muted} />
       )}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -350,6 +351,11 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: space(3),
     paddingVertical: space(1.5),
+    // Room for the ripple around the words.
+    marginHorizontal: -space(2),
+    paddingHorizontal: space(2),
+    borderRadius: radius.md,
+    overflow: 'hidden',
   },
   rowIcon: {
     width: 36,

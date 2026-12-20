@@ -23,6 +23,7 @@ import { ChatLiquid } from '../../components/ChatLiquid';
 import { ChatMagic } from '../../components/ChatMagic';
 import { AnswerBar } from '../../components/AnswerBar';
 import { Composer, type ComposerHandle } from '../../components/Composer';
+import { LinkedText } from '../../components/LinkedText';
 import { REACTION_BAR, ReactionBar, ReactionPill } from '../../components/Reactions';
 import { SwipeToReply } from '../../components/SwipeToReply';
 import { TypingHearts } from '../../components/TypingHearts';
@@ -31,7 +32,8 @@ import { errorMessage } from '../../lib/api';
 import { API_URL } from '../../lib/config';
 import { formatAgo, formatDay, formatTime } from '../../lib/format';
 import { setChatOpen, useLive } from '../../lib/live';
-import { pickPhoto } from '../../lib/photo';
+import { pickPhoto, pickPhotos } from '../../lib/photo';
+import { MAX_PICKS, setPicks } from '../../lib/photo-picks';
 import { STATUS_ICONS, statusLabel } from '../../lib/status';
 import { tallText } from '../../lib/tall-text';
 import { colors, shadow, space } from '../../lib/theme';
@@ -41,11 +43,14 @@ import { useAuthHeader } from '../../lib/use-auth-header';
 import { useChat, type ChatMessage, type Mark } from '../../lib/use-chat';
 import { useCouple } from '../../lib/use-couple';
 import { clearChatNotifications } from '../../lib/clear-notifications';
+import { useNow } from '../../lib/use-now';
 import { useMagic } from '../../lib/use-magic';
 
 /** Messages this close together sit tighter, as one group. */
 const GROUP_MS = 5 * 60_000;
 const DOUBLE_TAP_MS = 300;
+/** Scrolled this far from the newest message, you're reading something else. */
+const AWAY = 60;
 type ViewRef = ComponentRef<typeof View>;
 
 /** The message you're holding, and where it is in the list's area. `newest`: if that changes, the list has moved. */
@@ -57,6 +62,9 @@ export default function Chat() {
   const dialog = useDialog();
   const { couple } = useCouple();
   const { partnerStatus } = useLive();
+  const now = useNow();
+  // Changes once a day, so "Today" does too.
+  const today = new Date(now).setHours(0, 0, 0, 0);
   const chat = useChat();
   const { messages } = chat;
   const [focused, setFocused] = useState(false);
@@ -67,11 +75,12 @@ export default function Chat() {
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   /** The message being changed, and what was in the box before. */
   const [editing, setEditing] = useState<{ message: ChatMessage; draft: string } | null>(null);
-  const [saving, setSaving] = useState(false);
   const composer = useRef<ComposerHandle>(null);
   const magic = useMagic(messages, focused);
   const list = useRef<FlatList<ChatMessage>>(null);
   const [scrolledUp, setScrolledUp] = useState(false);
+  /** Off the newest message, and which one that was: nothing moves by itself now, and what comes in is counted. */
+  const [away, setAway] = useState<{ newest?: string } | null>(null);
   const name = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : ' ';
 
   useFocusEffect(
@@ -112,16 +121,9 @@ export default function Chat() {
     setEditing(null);
   };
 
-  const saveEdit = async (message: ChatMessage, body: string) => {
-    setSaving(true);
-    try {
-      if (body !== message.text) await chat.edit(message, body);
-      stopEditing();
-    } catch (err) {
-      toast(errorMessage(err), true);
-    } finally {
-      setSaving(false);
-    }
+  const saveEdit = (message: ChatMessage, body: string) => {
+    stopEditing();
+    if (body !== message.text) chat.edit(message, body).catch((err) => toast(errorMessage(err), true));
   };
 
   const onType = (typing: boolean) => {
@@ -129,8 +131,8 @@ export default function Chat() {
   };
 
   const send = (body: string) => {
-    if (!body || saving) return;
-    if (editing) return void saveEdit(editing.message, body);
+    if (!body) return;
+    if (editing) return saveEdit(editing.message, body);
     composer.current?.setText('');
     setReplyTo(null);
     chat.tellTyping(false, true);
@@ -138,6 +140,16 @@ export default function Chat() {
     magic.play(findMagic(body));
     toNewest();
   };
+
+  const onScroll = (y: number) => {
+    setScrolledUp(y > 300);
+    const up = y > AWAY;
+    if (up === !!away) return;
+    setAway(up ? { newest: messages?.[0]?.id } : null);
+    chat.setAway(up);
+  };
+  const missed = away ? (messages ?? []).slice(0, Math.max(0, messages?.findIndex((m) => m.id === away.newest) ?? 0)) : [];
+  const fresh = missed.filter((m) => !m.fromMe).length;
 
   const startReply = useCallback((m: ChatMessage) => {
     setReplyTo(m);
@@ -150,29 +162,24 @@ export default function Chat() {
     list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
   };
 
-  const addPhoto = async () => {
-    const source = await dialog.choose<'library' | 'camera'>(
-      'Send a photo',
-      [
-        { label: 'Gallery', value: 'library', icon: 'images' },
-        { label: 'Camera', value: 'camera', icon: 'camera' },
-      ],
-      undefined,
-      true,
-    );
-    if (!source) return;
-    try {
-      const uri = await pickPhoto(source);
-      if (!uri) return;
-      setReplyTo(null);
-      await chat.sendPhoto(uri, quote);
-      toNewest();
-    } catch (err) {
-      toast(errorMessage(err), true);
-    }
+  /** Photos from your gallery or the camera go to a screen of their own first, to draw on them or add a caption. */
+  const addPhotos = async (source: 'library' | 'camera') => {
+    const shot = source === 'camera' ? await pickPhoto('camera') : null;
+    const uris = source === 'camera' ? (shot ? [shot] : []) : await pickPhotos(MAX_PICKS);
+    if (!uris.length) return;
+    setPicks({
+      uris,
+      onSend: (photos) => {
+        setReplyTo(null);
+        toNewest();
+        chat.sendPhotos(photos, quote).catch((err) => toast(errorMessage(err), true));
+      },
+    });
+    router.push('/send-photos');
   };
 
-  const selected = selection && selection.newest === messages?.[0]?.id ? (messages?.find((m) => m.id === selection.id) ?? null) : null;
+  const selected =
+    selection && (away || selection.newest === messages?.[0]?.id) ? (messages?.find((m) => m.id === selection.id) ?? null) : null;
   const isSelecting = !!selected;
   useEffect(() => {
     if (!isSelecting) return;
@@ -338,7 +345,7 @@ export default function Chat() {
                       {statusLabel(partnerStatus.id)}
                     </Animated.Text>
                     <Animated.Text style={[s.statusAgo, s.fading, night && { color: colors.blush }]}>
-                      {formatAgo(partnerStatus.at)}
+                      {formatAgo(partnerStatus.at, now)}
                     </Animated.Text>
                   </View>
                 </Animated.View>
@@ -370,7 +377,9 @@ export default function Chat() {
           ) : (
             <Animated.FlatList
               // The others glide up to make place.
-              itemLayoutAnimation={GLIDE}
+              itemLayoutAnimation={away ? undefined : GLIDE}
+              // Scrolled up, what you're reading stays where it is.
+              maintainVisibleContentPosition={away ? { minIndexForVisible: 0 } : undefined}
               ref={list}
               inverted
               // Not measured yet: go near it first, then exactly there.
@@ -383,22 +392,22 @@ export default function Chat() {
               contentContainerStyle={s.list}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="interactive"
-              onScroll={(e) => setScrolledUp(e.nativeEvent.contentOffset.y > 300)}
-              scrollEventThrottle={100}
+              onScroll={(e) => onScroll(e.nativeEvent.contentOffset.y)}
+              scrollEventThrottle={50}
               onEndReached={() => void chat.loadMore()}
               onEndReachedThreshold={0.5}
               // Upside down, so this is under the newest message. Further up it would only push things around.
-              ListHeaderComponent={<TypingHearts on={chat.partnerTyping && !scrolledUp} />}
+              ListHeaderComponent={<TypingHearts on={chat.partnerTyping && !away} />}
               ListFooterComponent={chat.hasMore ? <ActivityIndicator color={colors.rose} style={{ margin: 16 }} /> : undefined}
               renderItem={({ item, index }) => {
                 const older = messages[index + 1];
                 const newer = messages[index - 1];
-                const day = formatDay(item.createdAt);
+                const day = formatDay(item.createdAt, new Date(today));
                 return (
                   <Bubble
                     message={item}
                     headers={headers}
-                    day={!older || formatDay(older.createdAt) !== day ? day : null}
+                    day={!older || formatDay(older.createdAt, new Date(today)) !== day ? day : null}
                     first={!older || !sameGroup(older, item)}
                     last={!newer || !sameGroup(item, newer)}
                     mark={chat.marks(item)}
@@ -417,7 +426,19 @@ export default function Chat() {
             />
           )}
 
-          {scrolledUp && !selected ? (
+          {fresh && !selected ? (
+            <Animated.View entering={ZoomIn.duration(180)} exiting={ZoomOut.duration(140)} style={s.fresh} pointerEvents="box-none">
+              <Pressable
+                onPress={toNewest}
+                accessibilityRole="button"
+                hitSlop={8}
+                style={({ pressed }) => [s.freshButton, { opacity: pressed ? 0.7 : 1 }]}
+              >
+                <Text style={s.freshText}>{fresh === 1 ? '1 new message' : `${fresh} new messages`}</Text>
+                <Icon name="arrow-down" size={16} color={colors.white} />
+              </Pressable>
+            </Animated.View>
+          ) : scrolledUp && !selected ? (
             <Animated.View entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(140)} style={s.down}>
               <Pressable
                 onPress={toNewest}
@@ -443,10 +464,9 @@ export default function Chat() {
         <AnswerBar
           kind={editing ? 'edit' : replyTo ? 'reply' : null}
           text={(editing ? editing.message.text : replyTo?.text) ?? 'Photo'}
-          disabled={saving}
           onClose={() => (editing ? stopEditing() : setReplyTo(null))}
         />
-        <Composer ref={composer} busy={saving} onSend={send} onPhoto={() => void addPhoto()} onType={onType} />
+        <Composer ref={composer} onSend={send} onPhoto={(source) => void addPhotos(source)} onType={onType} />
       </KeyboardAvoidingView>
     </View>
   );
@@ -506,6 +526,8 @@ const Bubble = memo(function Bubble({
 }: BubbleProps) {
   const mine = m.fromMe;
   const k = m.photo ? Math.min(PHOTO_MAX.width / m.photo.width, PHOTO_MAX.height / m.photo.height) : 1;
+  /** A photo without words: the time lies on it. */
+  const bare = !!m.photo && !m.text;
   const quote = m.replyTo;
   const box = useRef<ViewRef>(null);
   const hold = () => onHold(m, box.current);
@@ -554,19 +576,34 @@ const Bubble = memo(function Bubble({
                     width: Math.max(90, m.photo.width * k),
                     height: Math.max(90, m.photo.height * k),
                     backgroundColor: colors.blush,
+                    borderRadius: R - PHOTO_FRAME,
                   }}
                   contentFit="cover"
                   transition={m.localUri ? 0 : 150}
                 />
               ) : null}
               {/* The time sits next to a short text, and on its own line when there's no room. */}
-              <View style={m.photo ? s.photoMeta : s.textRow}>
-                {m.photo ? null : <Text style={[s.text, tallText(m.text ?? '', 16)]}>{m.text}</Text>}
-                <View style={m.photo ? null : s.beside}>
+              <View style={bare ? s.photoMeta : [s.textRow, m.photo && [s.captionRow, { maxWidth: Math.max(90, m.photo.width * k) }]]}>
+                {bare ? null : (
+                  <LinkedText style={[s.text, tallText(m.text ?? '', 16)]} onLongPress={hold}>
+                    {m.text ?? ''}
+                  </LinkedText>
+                )}
+                <View style={bare ? null : s.beside}>
                   <Meta message={m} mark={mark} />
                 </View>
               </View>
             </Pressable>
+            {/* On the corner, out of the line: there it made the bubble too narrow for its own time. */}
+            {m.saved ? (
+              <Animated.View
+                entering={ZoomIn.duration(160)}
+                exiting={ZoomOut.duration(120)}
+                style={[s.saved, mine ? { left: -7 } : { right: -7 }]}
+              >
+                <Icon name="bookmark" size={10} color={colors.rose} />
+              </Animated.View>
+            ) : null}
             <ReactionPill theirs={m.reactions.theirs} mine={m.reactions.mine} />
           </View>
           {m.state === 'failed' ? (
@@ -580,17 +617,16 @@ const Bubble = memo(function Bubble({
   );
 });
 
-const MARKS = { sent: 'Sent', arrived: 'Arrived', seen: 'Seen' };
+const MARKS = { waiting: 'Sending', sent: 'Sent', arrived: 'Arrived', seen: 'Seen' };
 
 /** The time, and on your own messages the checks: one is sent, two arrived, two pink ones seen. */
 function Meta({ message: m, mark }: { message: ChatMessage; mark: Mark }) {
-  const color = m.photo ? colors.white : m.fromMe ? 'rgba(58,31,42,0.62)' : colors.muted;
-  const seen = m.photo ? colors.roseSoft : colors.roseDark;
+  const color = m.photo && !m.text ? colors.muted : m.fromMe ? 'rgba(58,31,42,0.62)' : colors.muted;
+  const seen = colors.roseDark;
   return (
     <View style={s.meta}>
-      {m.saved ? <Icon name="bookmark" size={11} color={color} /> : null}
       <Text style={[s.time, { color }]}>{(m.edited ? 'Edited ' : '') + formatTime(m.createdAt)}</Text>
-      {!m.fromMe ? null : m.state ? (
+      {!m.fromMe ? null : m.state === 'failed' || mark === 'waiting' ? (
         <Icon name={m.state === 'failed' ? 'alert-circle-outline' : 'time-outline'} size={14} color={color} />
       ) : (
         <View accessible accessibilityLabel={MARKS[mark]}>
@@ -603,6 +639,8 @@ function Meta({ message: m, mark }: { message: ChatMessage; mark: Mark }) {
 
 const R = 20;
 const r = 7;
+/** The bubble's color around a photo. */
+const PHOTO_FRAME = 4;
 
 /** The header line's own color, see-through: fading from plain `transparent` passes through gray. */
 const CLEAR = `${colors.line}00`;
@@ -629,6 +667,18 @@ const s = StyleSheet.create({
     backgroundColor: colors.white,
     ...shadow.card,
   },
+  fresh: { position: 'absolute', left: 0, right: 0, bottom: space(3), alignItems: 'center' },
+  freshButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(1.5),
+    height: 38,
+    paddingHorizontal: space(4),
+    borderRadius: 19,
+    backgroundColor: colors.rose,
+    ...shadow.float,
+  },
+  freshText: { fontSize: 14, fontWeight: '800', color: colors.white },
   barSpot: { position: 'absolute' },
   title: { fontSize: 26, fontWeight: '800', color: colors.ink },
   fading: { transitionProperty: 'color', transitionDuration: 350 },
@@ -652,21 +702,37 @@ const s = StyleSheet.create({
   bubble: { borderRadius: R, paddingHorizontal: 15, paddingVertical: 9, overflow: 'hidden' },
   mine: { backgroundColor: colors.mine },
   theirs: { backgroundColor: colors.white },
-  photoBubble: { paddingHorizontal: 0, paddingVertical: 0 },
+  photoBubble: { paddingHorizontal: PHOTO_FRAME, paddingVertical: PHOTO_FRAME },
   textRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'flex-end', columnGap: 7 },
+  captionRow: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 4 },
   // A percentage is a bit more while the bubble is being measured than in the finished one. Without that
   // room a rounding error could push the time to a second line the bubble has no height for.
   beside: { marginLeft: '2%' },
   // Never squeezed to fit the time beside it: the height was measured for this width.
   text: { flexGrow: 1, flexShrink: 0, maxWidth: '100%', fontSize: 16, lineHeight: 22, color: colors.ink },
+  // A little white pill on the photo.
   photoMeta: {
     position: 'absolute',
-    right: 8,
-    bottom: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    right: PHOTO_FRAME + 7,
+    bottom: PHOTO_FRAME + 7,
+    height: 24,
+    justifyContent: 'center',
+    paddingHorizontal: 9,
     borderRadius: 12,
-    backgroundColor: 'rgba(58,31,42,0.5)',
+    backgroundColor: 'rgba(255,255,255,0.94)',
+  },
+  saved: {
+    position: 'absolute',
+    top: -6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.white,
+    borderWidth: 1.5,
+    borderColor: colors.cream,
+    ...shadow.card,
   },
   quote: {
     borderRadius: 10,

@@ -36,7 +36,7 @@ export function createApp(deps: Deps) {
   authed.use('*', requireAuth(deps));
   authed.route('/', drawingRoutes(deps));
   authed.route('/', meRoutes(deps));
-  const chatRooms = new ChatRooms();
+  const chatRooms = new ChatRooms(deps.sql);
   authed.route('/', togetherRoutes(deps, chatRooms));
   authed.route('/', questionRoutes(deps));
   const jarRooms = new JarRooms((coupleId) => openJar(deps, coupleId));

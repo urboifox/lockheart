@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import {
   CHAT_CHANNEL_ID,
+  MESSAGE_MAX,
   messageCreateSchema,
   messageEditSchema,
   messagesQuerySchema,
@@ -31,6 +32,7 @@ import type { ChatRooms } from '../chat-rooms';
 import type { Deps, HonoEnv, UserRow } from '../context';
 import { deleteFiles, notifyCoupleUpdated, partnerPushTokens, requirePaired, toStatus } from '../couples';
 import { ApiError, body, rateLimit } from '../http';
+import { loadJar } from './jar';
 import { isUuid, photoBodyLimit, readPhotoForm, storePhoto, streamObject } from '../photos';
 
 type TodoRow = { id: string; title: string; created_at: Date; done_at: Date | null };
@@ -142,7 +144,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   app.get('/live', async (c) => {
     const user = c.get('user');
     const { coupleId, partner } = await requirePaired(deps, user);
-    const [[tap], [count]] = await Promise.all([
+    const [[tap], [count], , jar] = await Promise.all([
       sql<{ id: string; created_at: Date }[]>`
         SELECT id, created_at FROM taps WHERE couple_id = ${coupleId} AND sender_user_id = ${partner.id}
         ORDER BY created_at DESC LIMIT 1`,
@@ -151,11 +153,13 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
         WHERE m.couple_id = ${coupleId} AND m.sender_user_id = ${partner.id}
           AND (me.chat_read_at IS NULL OR m.created_at > me.chat_read_at)`,
       markDelivered(user.id, coupleId),
+      loadJar(deps, coupleId),
     ]);
     const live: Live = {
       tap: tap ? { id: tap.id, createdAt: tap.created_at.toISOString(), senderName: partner.display_name } : null,
       unread: count!.n,
       partnerStatus: toStatus(partner),
+      jar,
     };
     return c.json(live);
   });
@@ -327,12 +331,13 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
 
   /** This user's phone has everything their partner sent so far. */
   async function markDelivered(userId: string, coupleId: string) {
-    const { count } = await sql`
+    const [row] = await sql<{ chat_read_at: Date | null; chat_delivered_at: Date }[]>`
     UPDATE users u SET chat_delivered_at = newest.at
     FROM (SELECT max(created_at) AS at FROM messages WHERE couple_id = ${coupleId} AND sender_user_id <> ${userId}) newest
-    WHERE u.id = ${userId} AND newest.at IS NOT NULL AND (u.chat_delivered_at IS NULL OR u.chat_delivered_at < newest.at)`;
+    WHERE u.id = ${userId} AND newest.at IS NOT NULL AND (u.chat_delivered_at IS NULL OR u.chat_delivered_at < newest.at)
+    RETURNING u.chat_read_at, u.chat_delivered_at`;
     // Only when it was news, or two open chats would keep each other fetching.
-    if (count) chat.changed(coupleId, userId);
+    if (row) chat.marks(coupleId, userId, row.chat_read_at, row.chat_delivered_at);
   }
 
   const fullMessages = (meId: string) => sql`
@@ -433,7 +438,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     return c.json(await answerWith(id, user), row ? 201 : 200);
   });
 
-  /** Multipart: id, `image` and an optional replyTo. */
+  /** Multipart: id, `image`, and optionally replyTo and a caption (`text`). */
   app.post('/messages/photo', photoBodyLimit, async (c) => {
     const user = c.get('user');
     rateLimit(deps, c, `photos:${user.id}`, 120, 60 * 60_000);
@@ -443,13 +448,15 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     if (!isUuid(id)) throw new ApiError(400, 'validation_failed');
     if (!image) throw new ApiError(400, 'missing_image');
     const replyTo = typeof fields.replyTo === 'string' && isUuid(fields.replyTo) ? fields.replyTo : null;
+    const caption = (typeof fields.text === 'string' && fields.text.trim()) || null;
+    if (caption && caption.length > MESSAGE_MAX) throw new ApiError(400, 'validation_failed');
     if (await alreadySent(id, user)) return c.json(await answerWith(id, user));
 
     // Its own random name, so two uploads racing with the same id can't touch each other's files.
     const photo = await storePhoto(deps, `couples/${coupleId}/chat/${randomUUID()}`, image);
     const [row] = await sql<MessageRow[]>`
-      INSERT INTO messages (id, couple_id, sender_user_id, storage_key, thumb_key, width, height, reply_to)
-      VALUES (${id}, ${coupleId}, ${user.id}, ${photo.storage_key}, ${photo.thumb_key}, ${photo.width}, ${photo.height},
+      INSERT INTO messages (id, couple_id, sender_user_id, body, storage_key, thumb_key, width, height, reply_to)
+      VALUES (${id}, ${coupleId}, ${user.id}, ${caption}, ${photo.storage_key}, ${photo.thumb_key}, ${photo.width}, ${photo.height},
               ${replyTarget(replyTo, coupleId)})
       ON CONFLICT (id) DO NOTHING RETURNING *`;
     if (!row) {
@@ -458,14 +465,13 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
       return c.json(await answerWith(id, user));
     }
     await showPartner(id, coupleId, user.id, partner.id);
-    await pushMessage(user, partner.id, id, 'Sent a photo');
+    await pushMessage(user, partner.id, id, caption ? `Photo: ${caption}` : 'Sent a photo');
     return c.json(await answerWith(id, user), 201);
   });
 
   app.put('/messages/read', async (c) => {
-    await sql`UPDATE users SET chat_read_at = now() WHERE id = ${c.get('user').id}`;
     const { id, couple_id: coupleId } = c.get('user');
-    if (coupleId) chat.changed(coupleId, id);
+    if (coupleId) await chat.read(coupleId, id);
     return c.json({ ok: true });
   });
 

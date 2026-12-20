@@ -53,7 +53,7 @@ export function useAppSync() {
   useEffect(() => {
     if (!signedIn) {
       pushRegistered.current = false;
-      setLive({ unread: 0, partnerStatus: undefined });
+      setLive({ unread: 0, partnerStatus: undefined, jar: null });
       return;
     }
     let cancelled = false;
@@ -92,8 +92,8 @@ export function useAppSync() {
       const justOpened = first;
       first = false;
       try {
-        const { tap, unread, partnerStatus } = await api.live();
-        setLive({ unread, partnerStatus });
+        const { tap, unread, partnerStatus, jar } = await api.live();
+        setLive({ unread, partnerStatus, jar });
         if (tap && tap.id !== (await getLastSeenTap())) {
           await markTapSeen(tap.id);
           // One from before you opened the app already buzzed as a notification, if push works.

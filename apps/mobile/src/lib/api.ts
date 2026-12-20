@@ -200,8 +200,8 @@ export const api = {
     request<MessagesPage>(`/messages${opts.before ? `?before=${encodeURIComponent(opts.before)}` : opts.here ? '?here=1' : ''}`),
   sendMessage: (id: string, text: string, replyTo?: string) =>
     request<Message>('/messages', { method: 'POST', json: { id, text, replyTo } }),
-  sendPhoto: (id: string, uri: string, replyTo?: string) =>
-    upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id, ...(replyTo ? { replyTo } : {}) }),
+  sendPhoto: (id: string, uri: string, caption: string | null, replyTo?: string) =>
+    upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id, ...(caption ? { text: caption } : {}), ...(replyTo ? { replyTo } : {}) }),
   react: (id: string, reaction: Reaction | null) => request<Message>(`/messages/${id}/reaction`, { method: 'PUT', json: { reaction } }),
   saveMessage: (id: string, saved: boolean) => request<Message>(`/messages/${id}/saved`, { method: 'PUT', json: { saved } }),
   savedMessages: (before?: string) => request<SavedMessagesPage>(`/messages/saved${before ? `?before=${before}` : ''}`),

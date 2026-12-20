@@ -129,6 +129,15 @@ describe('chat replies and reactions', () => {
     const photo = randomUUID();
     await t.req('POST', '/messages/photo', { token: a.token, body: form({ id: photo }, await jpeg()) });
     expect((await t.req('PUT', `/messages/${photo}`, { token: a.token, json: { text: 'x' } })).status).toBe(400);
+
+    // With a caption, that's the text: it can be changed too.
+    const captioned = randomUUID();
+    const withWords = await t.req('POST', '/messages/photo', { token: a.token, body: form({ id: captioned, text: '  Us  ' }, await jpeg()) });
+    expect(withWords.data).toMatchObject({ text: 'Us', photo: { width: expect.any(Number) } });
+    expect(sentToB().map((m) => m.body)).toContain('Photo: Us');
+    expect((await t.req('PUT', `/messages/${captioned}`, { token: a.token, json: { text: 'Us two' } })).data.text).toBe('Us two');
+    const long = form({ id: randomUUID(), text: 'x'.repeat(5000) }, await jpeg());
+    expect((await t.req('POST', '/messages/photo', { token: a.token, body: long })).status).toBe(400);
   });
 
   it('one reaction each, announced once, and only your couple', async () => {

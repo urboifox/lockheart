@@ -57,6 +57,7 @@ function RootNavigator() {
         <Stack.Screen name="moment/edit" options={{ title: '', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="moment/[id]" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="photo" options={{ headerShown: false, animation: 'fade' }} />
+        <Stack.Screen name="send-photos" options={{ headerShown: false, animation: 'fade_from_bottom' }} />
         <Stack.Screen name="draw" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="history" options={{ title: 'Our drawings' }} />
         <Stack.Screen name="drawing/[id]" options={{ headerShown: false, animation: 'fade' }} />

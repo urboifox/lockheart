@@ -5,7 +5,9 @@ import Animated, { ZoomIn } from 'react-native-reanimated';
 import { formatAgo } from '../lib/format';
 import { STATUS_ICONS, statusLabel } from '../lib/status';
 import { colors, radius, shadow, space } from '../lib/theme';
+import { useNow } from '../lib/use-now';
 import { Icon } from './Icon';
+import { Press } from './Press';
 
 type Props = {
   partnerName: string;
@@ -29,9 +31,11 @@ export function StatusCard({ partnerName, partner, mine, onPressMine, onPressPar
 type HalfProps = { name: string; status: Status | null; empty: string; onPress: () => void; add?: boolean };
 
 function Half({ name, status, empty, onPress, add }: HalfProps) {
+  const now = useNow();
   return (
-    <Pressable
+    <Press
       onPress={onPress}
+
       style={({ pressed }) => [s.half, { transform: [{ scale: pressed ? 0.96 : 1 }] }]}
       accessibilityRole="button"
       accessibilityLabel={`${name}: ${status ? statusLabel(status.id) : empty}`}
@@ -48,13 +52,13 @@ function Half({ name, status, empty, onPress, add }: HalfProps) {
       <View style={{ flex: 1 }}>
         <Text style={s.name} numberOfLines={1}>
           {name}
-          {status ? ` · ${formatAgo(status.at)}` : ''}
+          {status ? ` · ${formatAgo(status.at, now)}` : ''}
         </Text>
         <Text style={[s.label, !status && s.labelEmpty]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
           {status ? statusLabel(status.id) : empty}
         </Text>
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -99,7 +103,7 @@ export function StatusPicker({ current, onPick }: { current: StatusId | null; on
 
 const s = StyleSheet.create({
   card: { flexDirection: 'row', marginTop: space(2.5), backgroundColor: colors.white, borderRadius: radius.lg, ...shadow.card },
-  half: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space(2), paddingVertical: space(2.5), paddingHorizontal: space(3) },
+  half: { flex: 1, borderRadius: radius.lg, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', gap: space(2), paddingVertical: space(2.5), paddingHorizontal: space(3) },
   divider: { width: 1, marginVertical: space(3.5), backgroundColor: colors.line },
   icon: { width: 48, height: 48 },
   blank: {

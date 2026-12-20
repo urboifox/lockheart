@@ -193,18 +193,23 @@ export function pointsToPath(points: Point[]): string {
   return d;
 }
 
-/**
- * Renders the drawing offscreen at `outWidth` px wide (keeping the on-screen aspect ratio),
- * with the photo (if any) underneath, and returns PNG bytes.
- */
-export function renderPng(opts: {
+type RenderOptions = {
   strokes: Stroke[];
   canvasWidth: number;
   canvasHeight: number;
   layers: Layer[];
   background: string;
   outWidth: number;
-}): { bytes: Uint8Array; width: number; height: number } {
+};
+
+/** The drawing as PNG bytes. */
+export function renderPng(opts: RenderOptions): { bytes: Uint8Array; width: number; height: number } {
+  const image = renderImage(opts);
+  return { bytes: image.encodeToBytes(ImageFormat.PNG, 100), width: image.width(), height: image.height() };
+}
+
+/** Renders the drawing offscreen at `outWidth` px wide (keeping the on-screen aspect ratio), with the photos underneath. */
+export function renderImage(opts: RenderOptions): SkImage {
   const { strokes, canvasWidth, canvasHeight, layers, background, outWidth } = opts;
   const scale = outWidth / canvasWidth;
   const W = Math.round(outWidth);
@@ -268,8 +273,7 @@ export function renderPng(opts: {
   }
   surface.flush();
 
-  const image = surface.makeImageSnapshot();
-  return { bytes: image.encodeToBytes(ImageFormat.PNG, 100), width: W, height: H };
+  return surface.makeImageSnapshot();
 }
 
 function strokePaint(color: string, width: number): ReturnType<typeof Skia.Paint> {

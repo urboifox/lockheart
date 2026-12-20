@@ -1,8 +1,8 @@
-import type { DailyQuestion, Drawing, Jar, Status, StatusId, Todo } from '@lockheart/shared';
+import type { DailyQuestion, Drawing, Status, StatusId, Todo } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { BatteryNote } from '../../components/BatteryNote';
 import { toIsoDate } from '../../components/CalendarSheet';
@@ -21,6 +21,7 @@ import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
 import { useCouple } from '../../lib/use-couple';
 import { daysTogether, daysUntilLocal, formatDistance, isTogether } from '../../lib/widget-data';
+import { Press } from '../../components/Press';
 
 export default function Home() {
   const { me } = useAuth();
@@ -31,7 +32,6 @@ export default function Home() {
   const [recent, setRecent] = useState<Drawing[] | null>(null);
   const [todos, setTodos] = useState<Todo[] | null>(null);
   const [question, setQuestion] = useState<DailyQuestion | null>(null);
-  const [jar, setJar] = useState<Jar | null>(null);
   // Your status right after you change it, until the next visit brings the saved one.
   const [picked, setPicked] = useState<{ status: Status | null } | null>(null);
 
@@ -44,10 +44,6 @@ export default function Home() {
       api
         .question(toIsoDate(new Date()))
         .then(setQuestion)
-        .catch(() => {});
-      api
-        .jar()
-        .then(setJar)
         .catch(() => {});
       api
         .todos()
@@ -88,7 +84,7 @@ export default function Home() {
           </Text>
         </View>
         <View style={s.corner}>
-          {jar ? <JarButton hearts={jar.hearts} onPress={() => router.push('/jar')} /> : null}
+          {live.jar ? <JarButton hearts={live.jar.hearts} onPress={() => router.push('/jar')} /> : null}
           <IconButton icon="settings-outline" label="Settings" onPress={goSettings} />
         </View>
       </Animated.View>
@@ -139,8 +135,9 @@ export default function Home() {
 
       {question ? (
         <Animated.View entering={FadeInDown.duration(380)}>
-          <Pressable
+          <Press
             onPress={() => router.push('/question')}
+
             style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
             accessibilityRole="button"
             accessibilityLabel="Question of the day"
@@ -163,14 +160,15 @@ export default function Home() {
               </View>
               <Icon name="chevron-forward" size={20} color={colors.muted} />
             </View>
-          </Pressable>
+          </Press>
         </Animated.View>
       ) : null}
 
       <Animated.View entering={FadeInDown.delay(340).duration(450)}>
-        <Pressable
+        <Press
           onPress={() => router.push('/history')}
-          style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
+
+            style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
           accessibilityRole="button"
           accessibilityLabel="Our drawings"
         >
@@ -202,13 +200,14 @@ export default function Home() {
               ))}
             </View>
           ) : null}
-        </Pressable>
+        </Press>
       </Animated.View>
 
       <Animated.View entering={FadeInDown.delay(400).duration(450)}>
-        <Pressable
+        <Press
           onPress={() => router.push('/list')}
-          style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
+
+            style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
           accessibilityRole="button"
           accessibilityLabel="Things to do together"
         >
@@ -229,7 +228,7 @@ export default function Home() {
             ) : null}
             <Icon name="chevron-forward" size={20} color={colors.muted} />
           </View>
-        </Pressable>
+        </Press>
       </Animated.View>
     </Screen>
   );
@@ -245,7 +244,7 @@ function countdownSmall(days: number | null, label: string | null): string {
 function Stat({ i, icon, big, small, onPress }: { i: number; icon: IconName; big: string; small: string; onPress?: () => void }) {
   return (
     <Animated.View entering={FadeInDown.delay(60 + i * 60).duration(400)} style={{ flex: 1 }}>
-      <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [s.stat, { transform: [{ scale: pressed ? 0.96 : 1 }] }]}>
+      <Press onPress={onPress} disabled={!onPress}  style={({ pressed }) => [s.stat, { transform: [{ scale: pressed ? 0.96 : 1 }] }]}>
         <Icon name={icon} size={18} color={colors.rose} />
         <Text style={s.statBig} numberOfLines={1} adjustsFontSizeToFit>
           {big}
@@ -253,7 +252,7 @@ function Stat({ i, icon, big, small, onPress }: { i: number; icon: IconName; big
         <Text style={s.statSmall} numberOfLines={1}>
           {small}
         </Text>
-      </Pressable>
+      </Press>
     </Animated.View>
   );
 }
@@ -263,10 +262,10 @@ const s = StyleSheet.create({
   hello: { fontSize: 15, color: colors.muted, fontWeight: '600' },
   title: { fontSize: 26, fontWeight: '800', color: colors.ink },
   stats: { flexDirection: 'row', gap: space(2.5) },
-  stat: { backgroundColor: colors.white, borderRadius: radius.lg, paddingVertical: space(3.5), paddingHorizontal: space(2.5), alignItems: 'center', height: 104, ...shadow.card },
+  stat: { overflow: 'hidden', backgroundColor: colors.white, borderRadius: radius.lg, paddingVertical: space(3.5), paddingHorizontal: space(2.5), alignItems: 'center', height: 104, ...shadow.card },
   statBig: { fontSize: 22, fontWeight: '800', color: colors.ink, marginTop: space(1.5) },
   statSmall: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 2, lineHeight: 16 },
-  drawings: { marginTop: space(3), backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },
+  drawings: { overflow: 'hidden', marginTop: space(3), backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },
   corner: { flexDirection: 'row', gap: space(2.5) },
   pair: { flexDirection: 'row', gap: space(3) },
   half: { flex: 1, paddingHorizontal: space(2) },

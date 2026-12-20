@@ -1,4 +1,4 @@
-import { ImageFormat, Skia } from '@shopify/react-native-skia';
+import { ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
 import { File, Paths } from 'expo-file-system';
 import { API_URL } from './config';
 import { getToken } from './session';
@@ -7,6 +7,14 @@ import { uuid } from './uuid';
 const MAX_SIDE = 1600;
 
 export type ReadyPhoto = { uri: string; width: number; height: number };
+
+/** Keeps an image as a JPEG file in the cache. */
+export function saveJpeg(image: SkImage): ReadyPhoto {
+  const file = new File(Paths.cache, `photo-${uuid()}.jpg`);
+  file.create({ overwrite: true });
+  file.write(image.encodeToBytes(ImageFormat.JPEG, 86));
+  return { uri: file.uri, width: image.width(), height: image.height() };
+}
 
 /** Shrinks a picked photo to a JPEG of at most 1600 px, so it uploads fast on mobile data. */
 export async function preparePhoto(uri: string): Promise<ReadyPhoto> {
@@ -23,10 +31,7 @@ export async function preparePhoto(uri: string): Promise<ReadyPhoto> {
   paint.setAntiAlias(true);
   canvas.drawImageRect(img, Skia.XYWHRect(0, 0, img.width(), img.height()), Skia.XYWHRect(0, 0, width, height), paint);
   surface.flush();
-  const file = new File(Paths.cache, `photo-${uuid()}.jpg`);
-  file.create({ overwrite: true });
-  file.write(surface.makeImageSnapshot().encodeToBytes(ImageFormat.JPEG, 86));
-  return { uri: file.uri, width, height };
+  return saveJpeg(surface.makeImageSnapshot());
 }
 
 /** A photo from the chat, ready to be uploaded somewhere else. */

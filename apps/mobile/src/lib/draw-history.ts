@@ -4,7 +4,7 @@ import type { Layer, Stroke } from './drawing';
 /** Everything on the canvas. Never mutated, so keeping old versions for undo costs almost nothing. */
 export type Doc = { strokes: Stroke[]; layers: Layer[]; background: string };
 
-type State = { doc: Doc; past: Doc[]; future: Doc[] };
+export type DrawState = { doc: Doc; past: Doc[]; future: Doc[] };
 type Action =
   /** One undoable change. */
   | { type: 'edit'; fn: (d: Doc) => Doc }
@@ -17,7 +17,7 @@ type Action =
 
 const MAX_STEPS = 200;
 
-export function reduceHistory(s: State, a: Action): State {
+export function reduceHistory(s: DrawState, a: Action): DrawState {
   switch (a.type) {
     case 'edit': {
       const doc = a.fn(s.doc);
@@ -38,8 +38,10 @@ export function reduceHistory(s: State, a: Action): State {
   }
 }
 
+export const emptyDrawing = (background: string): DrawState => ({ doc: { strokes: [], layers: [], background }, past: [], future: [] });
+
 /** The canvas with undo and redo for every change: strokes, clear, background, photos and text. */
-export function useDrawHistory(background: string) {
-  const [state, dispatch] = useReducer(reduceHistory, { doc: { strokes: [], layers: [], background }, past: [], future: [] });
+export function useDrawHistory(start: string | DrawState) {
+  const [state, dispatch] = useReducer(reduceHistory, start, (s) => (typeof s === 'string' ? emptyDrawing(s) : s));
   return { ...state, dispatch };
 }

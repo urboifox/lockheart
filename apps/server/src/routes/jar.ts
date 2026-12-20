@@ -11,7 +11,7 @@ const total = ({ sql }: Deps, coupleId: string) => sql`(
   + (SELECT count(*) FROM taps WHERE couple_id = ${coupleId})
 )::int`;
 
-async function load(deps: Deps, coupleId: string): Promise<Jar> {
+export async function loadJar(deps: Deps, coupleId: string): Promise<Jar> {
   const [row] = await deps.sql<{ n: number; opened: number }[]>`
     SELECT ${total(deps, coupleId)} - jar_used AS n, jars_opened AS opened FROM couples WHERE id = ${coupleId}`;
   return { hearts: Math.max(0, Math.min(JAR_SIZE, row!.n)), opened: row!.opened };
@@ -31,7 +31,7 @@ export async function openJar(deps: Deps, coupleId: string): Promise<OpenedJar |
         SELECT id FROM drawings WHERE couple_id = ${coupleId} AND deleted_at IS NULL AND (open_at IS NULL OR open_at <= now())
         ORDER BY random() LIMIT 1`;
   const memory: JarMemory | null = moment ? { kind: 'moment', id: moment.id } : drawing ? { kind: 'drawing', id: drawing.id } : null;
-  return { ...(await load(deps, coupleId)), memory };
+  return { ...(await loadJar(deps, coupleId)), memory };
 }
 
 /** The love jar: every message, drawing and heart tap is a heart in it. Full, you open it together (see JarRooms). */
@@ -40,7 +40,7 @@ export function jarRoutes(deps: Deps, rooms: JarRooms) {
 
   app.get('/jar', async (c) => {
     const { coupleId } = await requirePaired(deps, c.get('user'));
-    return c.json(await load(deps, coupleId));
+    return c.json(await loadJar(deps, coupleId));
   });
 
   // Apps from before you opened it together still ask for this.

@@ -1,10 +1,10 @@
-import type { Status } from '@lockheart/shared';
+import type { Jar, Status } from '@lockheart/shared';
 import { useSyncExternalStore } from 'react';
 
 /** What the open app keeps up to date every few seconds, shared by the tab bar and the screens. */
-type LiveState = { unread: number; partnerStatus: Status | null | undefined };
+type LiveState = { unread: number; partnerStatus: Status | null | undefined; jar: Jar | null };
 
-let state: LiveState = { unread: 0, partnerStatus: undefined };
+let state: LiveState = { unread: 0, partnerStatus: undefined, jar: null };
 let chatOpen = false;
 const listeners = new Set<() => void>();
 const chatListeners = new Set<() => void>();
@@ -12,7 +12,9 @@ const chatListeners = new Set<() => void>();
 export function setLive(patch: Partial<LiveState>) {
   const next = { ...state, ...patch };
   if (chatOpen) next.unread = 0;
-  if (next.unread === state.unread && next.partnerStatus?.id === state.partnerStatus?.id && next.partnerStatus?.at === state.partnerStatus?.at) {
+  // The same one when nothing changed, so nobody draws it again.
+  if (next.jar && state.jar && next.jar.hearts === state.jar.hearts && next.jar.opened === state.jar.opened) next.jar = state.jar;
+  if (next.jar === state.jar && next.unread === state.unread && next.partnerStatus?.id === state.partnerStatus?.id && next.partnerStatus?.at === state.partnerStatus?.at) {
     if ((next.partnerStatus === undefined) === (state.partnerStatus === undefined)) return;
   }
   state = next;

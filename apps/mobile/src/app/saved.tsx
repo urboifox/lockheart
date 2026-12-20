@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinkedText } from '../components/LinkedText';
 import { Icon } from '../components/Icon';
 import { Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
@@ -90,7 +91,12 @@ export default function SavedMessages() {
       renderItem={({ item: m }) => {
         const k = m.photo ? Math.min(PHOTO_MAX.width / m.photo.width, PHOTO_MAX.height / m.photo.height) : 1;
         return (
-          <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} layout={LinearTransition.duration(200)} style={s.card}>
+          <Animated.View
+            entering={FadeIn.duration(200)}
+            exiting={FadeOut.duration(150)}
+            layout={LinearTransition.duration(200)}
+            style={s.card}
+          >
             <View style={s.head}>
               <Text style={s.who} numberOfLines={1}>
                 {m.fromMe ? 'You' : name}
@@ -114,11 +120,12 @@ export default function SavedMessages() {
                   transition={150}
                 />
               </Pressable>
-            ) : (
-              <Text style={[s.text, tallText(m.text ?? '', 16)]} selectable>
+            ) : null}
+            {m.text ? (
+              <LinkedText style={[s.text, tallText(m.text, 16)]} selectable>
                 {m.text}
-              </Text>
-            )}
+              </LinkedText>
+            ) : null}
           </Animated.View>
         );
       }}

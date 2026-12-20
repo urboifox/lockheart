@@ -4,6 +4,7 @@ import { api, ApiRequestError, setUnauthorizedHandler } from './api';
 import { getJson, setJson } from './kv';
 import { setHandledSentAt, setLastAppliedDrawingId } from './prefs';
 import { getToken, setToken } from './session';
+import { clearChat } from './chat-cache';
 import { clearMoments } from './moments';
 import { resetWidgets } from './widget';
 
@@ -26,7 +27,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading', me: null });
 
   const setMe = useCallback((me: Me) => {
-    if (!me.paired) clearMoments();
+    if (!me.paired) {
+      clearMoments();
+      clearChat();
+    }
     setState({ status: 'signedIn', me });
     void setJson(ME_KEY, me);
   }, []);
@@ -37,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await setLastAppliedDrawingId(null);
     await setHandledSentAt(null);
     clearMoments();
+    clearChat();
     setState({ status: 'signedOut', me: null });
     void resetWidgets();
   }, []);

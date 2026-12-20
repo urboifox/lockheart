@@ -347,7 +347,7 @@ export type PastQuestionsPage = {
 
 // ---------- Live check (polled while the app is open) ----------
 
-export type Live = LatestTap & { unread: number; partnerStatus: Status | null };
+export type Live = LatestTap & { unread: number; partnerStatus: Status | null; jar: Jar };
 
 // ---------- Love jar ----------
 
@@ -365,10 +365,21 @@ export type JarEvent = { type: 'state'; here: boolean; ready: boolean; shaking: 
 
 // ---------- Chat, live ----------
 
-/** From the phone with the chat open: typing or not anymore, nothing for "still here". */
-export const chatLineSchema = z.object({ typing: z.boolean().optional() });
-/** `message`: a new one from your partner, complete. `changed`: anything else (seen, reaction, edit, delete), time to fetch again. */
-export type ChatEvent = { type: 'typing'; typing: boolean } | { type: 'message'; message: Message } | { type: 'changed' };
+/**
+ * From the phone with the chat open, nothing for "still here". `looking`: the newest message is on screen (not scrolled up).
+ * `read`: saw everything so far.
+ */
+export const chatLineSchema = z.object({ typing: z.boolean().optional(), looking: z.boolean().optional(), read: z.literal(true).optional() });
+/**
+ * `message`: a new one from your partner, complete. `marks`: how far your messages got. `here`: whether your partner has the
+ * chat open, and whether they're looking at the newest message. `changed`: anything else (reaction, edit, delete), fetch again.
+ */
+export type ChatEvent =
+  | { type: 'typing'; typing: boolean }
+  | { type: 'message'; message: Message }
+  | { type: 'marks'; readAt: string | null; deliveredAt: string | null }
+  | { type: 'here'; here: boolean; looking: boolean }
+  | { type: 'changed' };
 
 // ---------- Touch ----------
 

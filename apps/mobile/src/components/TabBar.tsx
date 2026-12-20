@@ -1,11 +1,12 @@
 import type { Tabs } from 'expo-router/js-tabs';
 import { useEffect, useState, type ComponentProps } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text } from 'react-native';
+import { Keyboard, StyleSheet, Text } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLive } from '../lib/live';
 import { colors, radius, shadow, space, TAB_BAR_HEIGHT } from '../lib/theme';
 import { Icon, type IconName } from './Icon';
+import { Press } from './Press';
 
 type Props = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -82,8 +83,9 @@ function TabItem({ label, icon, focused, badge, onPress }: ItemProps) {
   }, [focused, pop]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: pop.get() }] }));
   return (
-    <Pressable
+    <Press
       onPress={onPress}
+
       style={s.item}
       accessibilityRole="tab"
       accessibilityState={{ selected: focused }}
@@ -98,7 +100,7 @@ function TabItem({ label, icon, focused, badge, onPress }: ItemProps) {
         ) : null}
       </Animated.View>
       <Text style={[s.label, focused && s.labelActive]}>{label}</Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -116,7 +118,7 @@ const s = StyleSheet.create({
     ...shadow.float,
   },
   bubble: { position: 'absolute', left: PAD, top: PAD, bottom: PAD, borderRadius: radius.pill, backgroundColor: colors.blush },
-  item: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  item: { flex: 1, borderRadius: radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: 2 },
   label: { fontSize: 11, fontWeight: '700', color: colors.muted },
   labelActive: { color: colors.roseDark },
   badge: {

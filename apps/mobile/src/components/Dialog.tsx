@@ -6,6 +6,7 @@ import { tallText } from '../lib/tall-text';
 import { colors, radius, shadow, space } from '../lib/theme';
 import { CalendarSheet } from './CalendarSheet';
 import { Icon, type IconName } from './Icon';
+import { Press } from './Press';
 
 type Action<T> = {
   label: string;
@@ -143,18 +144,19 @@ export function DialogProvider({ children }: { children: ReactNode }) {
                   {req.message ? <Text style={[s.message, tallText(req.message, 15)]}>{req.message}</Text> : null}
                   <View style={{ marginTop: space(3), gap: space(2) }}>
                     {req.actions.map((a, i) => (
-                      <Pressable
+                      <Press
                         key={i}
                         onPress={() => close(a.value)}
-                        style={({ pressed }) => [s.action, a.destructive && s.actionDanger, pressed && { opacity: 0.7 }]}
+                        ripple={a.destructive ? 'red' : 'pink'}
+                        style={[s.action, a.destructive && s.actionDanger]}
                       >
                         {a.icon ? <Icon name={a.icon} size={22} color={a.destructive ? colors.danger : colors.roseDark} /> : null}
                         <Text style={[s.actionText, a.destructive && { color: colors.danger }]}>{a.label}</Text>
-                      </Pressable>
+                      </Press>
                     ))}
-                    <Pressable onPress={() => close(null)} style={({ pressed }) => [s.cancel, pressed && { opacity: 0.6 }]}>
+                    <Press onPress={() => close(null)} style={s.cancel}>
                       <Text style={s.cancelText}>Cancel</Text>
-                    </Pressable>
+                    </Press>
                   </View>
                 </>
               )}
@@ -186,34 +188,37 @@ function Popup({ title, message, actions, onDone }: Pick<Request, 'title' | 'mes
         {single ? null : (
           <View style={s.tiles}>
             {actions.map((a, i) => (
-              <Pressable
+              <Press
                 key={i}
                 onPress={() => onDone(a.value)}
                 accessibilityRole="button"
-                style={({ pressed }) => [s.tile, a.destructive && s.actionDanger, pressed && s.pressed]}
+                ripple={a.destructive ? 'red' : 'pink'}
+                style={[s.tile, a.destructive && s.actionDanger]}
               >
                 {a.icon ? <Icon name={a.icon} size={28} color={a.destructive ? colors.danger : colors.rose} /> : null}
                 <Text style={[s.tileText, a.destructive && { color: colors.danger }]}>{a.label}</Text>
-              </Pressable>
+              </Press>
             ))}
           </View>
         )}
         <View style={s.popupRow}>
-          <Pressable
+          <Press
             onPress={() => onDone(null)}
             accessibilityRole="button"
-            style={({ pressed }) => [s.popupButton, single && { backgroundColor: colors.blush }, pressed && s.pressed]}
+
+            style={[s.popupButton, single && { backgroundColor: colors.blush }]}
           >
             <Text style={[s.cancelText, single && { color: colors.roseDark }]}>Cancel</Text>
-          </Pressable>
+          </Press>
           {single ? (
-            <Pressable
+            <Press
               onPress={() => onDone(single.value)}
               accessibilityRole="button"
-              style={({ pressed }) => [s.popupButton, { backgroundColor: colors.rose }, pressed && s.pressed]}
+              ripple="white"
+              style={[s.popupButton, { backgroundColor: colors.rose }]}
             >
               <Text style={[s.cancelText, { color: colors.white, fontWeight: '800' }]}>{single.label}</Text>
-            </Pressable>
+            </Press>
           ) : null}
         </View>
       </Animated.View>
@@ -245,10 +250,10 @@ const s = StyleSheet.create({
   },
   popupText: { textAlign: 'center' },
   popupRow: { flexDirection: 'row', gap: space(2.5), marginTop: space(4) },
-  popupButton: { flex: 1, minHeight: 48, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: 0.65 },
+  popupButton: { overflow: 'hidden', flex: 1, minHeight: 48, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   tiles: { flexDirection: 'row', gap: space(2.5), marginTop: space(4), marginBottom: -space(2) },
   tile: {
+    overflow: 'hidden',
     flex: 1,
     minHeight: 92,
     gap: space(2),
@@ -287,6 +292,7 @@ const s = StyleSheet.create({
     lineHeight: 21,
   },
   action: {
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     gap: space(3),
@@ -297,6 +303,6 @@ const s = StyleSheet.create({
   },
   actionDanger: { backgroundColor: colors.dangerSoft },
   actionText: { fontSize: 17, fontWeight: '700', color: colors.ink },
-  cancel: { alignItems: 'center', justifyContent: 'center', minHeight: 50 },
+  cancel: { borderRadius: radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', minHeight: 50 },
   cancelText: { fontSize: 16, fontWeight: '600', color: colors.muted },
 });

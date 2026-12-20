@@ -4,6 +4,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import { JAR_SHAKE_MS, type JarEvent } from '@lockheart/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
+import { findLinks } from '../../mobile/src/lib/links';
 import { findMagic } from '../../mobile/src/lib/magic';
 import { makeTestApp, type TestCtx } from './helpers';
 
@@ -41,7 +42,8 @@ describe('live chat', () => {
     const { a, b } = await t.couple();
     const one = await look(a.token, '?room=chat');
     const two = await look(b.token, '?room=chat');
-    const heard = (w: typeof one) => w.got as unknown[];
+    // Who's here comes in by itself; that has its own test.
+    const heard = (w: typeof one) => (w.got as { type: string }[]).filter((e) => e.type !== 'here');
     one.say({ typing: true });
     await vi.waitFor(() => expect(heard(two)).toEqual([{ type: 'typing', typing: true }]));
     const id = randomUUID();
@@ -51,15 +53,36 @@ describe('live chat', () => {
     // Fetching tells the sender it arrived, but only the first time.
     await t.req('GET', '/messages', { token: b.token });
     await t.req('GET', '/messages', { token: b.token });
-    await vi.waitFor(() => expect(heard(one)).toEqual([{ type: 'changed' }]));
+    await vi.waitFor(() => expect(heard(one)).toMatchObject([{ type: 'marks', readAt: null }]));
     await t.req('PUT', '/messages/read', { token: b.token });
     await t.req('PUT', `/messages/${id}/reaction`, { token: b.token, json: { reaction: 'heart' } });
     await vi.waitFor(() => expect(heard(one)).toHaveLength(3));
+    expect(heard(one)[1]).toMatchObject({ type: 'marks', readAt: expect.any(String) });
+    expect(heard(one)[2]).toEqual({ type: 'changed' });
     one.say({ typing: true });
     await vi.waitFor(() => expect(heard(two).at(-1)).toEqual({ type: 'typing', typing: true }));
     one.ws.close();
     await vi.waitFor(() => expect(heard(two).at(-1)).toEqual({ type: 'typing', typing: false }));
     two.ws.close();
+  });
+});
+
+describe('who is in the chat', () => {
+  it('is known at once, and reading over the line marks the messages', async () => {
+    const { a, b } = await t.couple();
+    const one = await look(a.token, '?room=chat');
+    const last = (w: typeof one) => (w.got as unknown[]).at(-1);
+    const two = await look(b.token, '?room=chat');
+    await vi.waitFor(() => expect(last(one)).toEqual({ type: 'here', here: true, looking: false }));
+    two.say({ looking: true });
+    await vi.waitFor(() => expect(last(one)).toEqual({ type: 'here', here: true, looking: true }));
+    const sent = await t.req('POST', '/messages', { token: a.token, json: { id: randomUUID(), text: 'hi' } });
+    two.say({ read: true });
+    await vi.waitFor(() => expect(last(one)).toMatchObject({ type: 'marks' }));
+    expect((last(one) as { readAt: string }).readAt >= sent.data.createdAt).toBe(true);
+    two.ws.close();
+    await vi.waitFor(() => expect(last(one)).toEqual({ type: 'here', here: false, looking: false }));
+    one.ws.close();
   });
 });
 
@@ -177,4 +200,31 @@ describe('magic words', () => {
   it.each(['اللهههه', 'ok', 'design', 'family', 'huge', 'haha', 'هو هنا', 'Saad called', '', 'sadly', 'واحد'])('nothing: %s', (text) =>
     expect(findMagic(text)).toBeNull(),
   );
+});
+
+describe('links in messages', () => {
+  const urls = (text: string) => findLinks(text).flatMap((p) => p.url ?? []);
+  it.each([
+    ['https://example.com/a?b=c#d', ['https://example.com/a?b=c#d']],
+    ['look: https://maps.app.goo.gl/AbC1, nice!', ['https://maps.app.goo.gl/AbC1']],
+    ['youtu.be/xyz and WWW.Google.com.', ['https://youtu.be/xyz', 'https://WWW.Google.com']],
+    ['شوفي ده https://x.com/a؟ حلو', ['https://x.com/a']],
+    ['(https://en.wikipedia.org/wiki/Heart_(symbol))', ['https://en.wikipedia.org/wiki/Heart_(symbol)']],
+    ['mail me at fox@example.com', []],
+    ['ok.so 3.5.kg see you... wait.what', []],
+    ['javascript:alert(1) http:// www.', []],
+  ])('%s', (text, found) => {
+    expect(urls(text)).toEqual(found);
+    expect(findLinks(text).map((p) => p.text).join('')).toBe(text);
+  });
+});
+
+describe('the live check', () => {
+  it('brings the jar, so the open app sees it fill up', async () => {
+    const { a, b } = await t.couple();
+    const jar = async () => (await t.req('GET', '/live', { token: b.token })).data.jar;
+    expect(await jar()).toEqual({ hearts: 0, opened: 0 });
+    await t.req('POST', '/messages', { token: a.token, json: { id: randomUUID(), text: 'hi' } });
+    expect(await jar()).toEqual({ hearts: 1, opened: 0 });
+  });
 });

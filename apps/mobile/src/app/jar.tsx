@@ -20,6 +20,7 @@ import { JarHearts } from '../components/JarHearts';
 import { Button, Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { refreshMoments } from '../lib/moments';
+import { useLive } from '../lib/live';
 import { colors, space } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
@@ -62,6 +63,14 @@ export default function LoveJar() {
     if (memory?.kind === 'moment') router.push({ pathname: '/moment/[id]', params: { id: memory.id } });
     else if (memory) router.push({ pathname: '/drawing/[id]', params: { id: memory.id } });
   };
+
+  // More hearts while you're looking. Not while it's open: the next jar waits its turn.
+  const { jar: latest } = useLive();
+  const [seen, setSeen] = useState(latest);
+  if (latest && latest !== seen && !open) {
+    setSeen(latest);
+    if (jar) setJar(latest);
+  }
 
   const full = !!jar && jar.hearts >= JAR_SIZE;
   const together = useJar(full, ({ memory, hearts, opened }) => {

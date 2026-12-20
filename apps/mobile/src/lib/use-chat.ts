@@ -3,8 +3,9 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { api, ApiRequestError, errorMessage } from './api';
+import { loadChat, saveChat } from './chat-cache';
 import { onChatPing } from './live';
-import { preparePhoto } from './photo-upload';
+import type { PhotoToSend } from './photo-picks';
 import { toast } from './toast';
 import { usePoll } from './use-poll';
 import { useSocket } from './use-socket';
@@ -13,8 +14,11 @@ import { uuid } from './uuid';
 /** A message on screen: one from the server, or one still on its way there. */
 export type ChatMessage = Message & { state?: 'sending' | 'failed'; localUri?: string };
 
-/** How far your own message got. */
-export type Mark = 'sent' | 'arrived' | 'seen';
+/** How far your own message got. `waiting`: not on the server yet. */
+export type Mark = 'waiting' | 'sent' | 'arrived' | 'seen';
+
+/** This long the checks may be ahead of the server's answer. After that they show what's really known. */
+const TRUST_MS = 4000;
 
 const POLL_MS = 3000;
 /** While you write, your partner's phone hears it again this often. */
@@ -35,12 +39,18 @@ function keepSame(prev: Message[] | null, next: Message[]): Message[] {
 
 /** The conversation, newest first. Your own messages appear at once and are sent in order behind the scenes. */
 export function useChat() {
-  const [items, setItems] = useState<Message[] | null>(null);
+  const [cached] = useState(loadChat);
+  const [items, setItems] = useState<Message[] | null>(cached?.items ?? null);
   const [outbox, setOutbox] = useState<ChatMessage[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [partnerReadAt, setPartnerReadAt] = useState<string | null>(null);
-  const [partnerDeliveredAt, setPartnerDeliveredAt] = useState<string | null>(null);
+  // The server's cursor is the oldest message you have.
+  const [cursor, setCursor] = useState<string | null>(cached?.items.at(-1)?.id ?? null);
+  const [partnerReadAt, setPartnerReadAt] = useState<string | null>(cached?.readAt ?? null);
+  const [partnerDeliveredAt, setPartnerDeliveredAt] = useState<string | null>(cached?.deliveredAt ?? null);
   const [partnerHere, setPartnerHere] = useState(false);
+  /** The same over the live line, so it's right at once. `looking`: the newest message is on their screen. */
+  const [partnerLive, setPartnerLive] = useState({ here: false, looking: false });
+  /** What the checks of messages you just sent show until the server answers: it nearly always goes that way. */
+  const [trusted, setTrusted] = useState<Record<string, Mark>>({});
   /** The newest message when the chat was opened. Newer ones move in, these are just there. */
   const [openedAt, setOpenedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +63,8 @@ export function useChat() {
   const loadingMore = useRef(false);
   const lastRead = useRef<string | null>(null);
   const visible = useRef(false);
+  /** Scrolled up: new messages aren't on your screen, so they're not seen yet. */
+  const away = useRef(false);
   const queue = useRef(Promise.resolve());
 
   // Before usePoll below, so its first request already says you're here.
@@ -74,15 +86,68 @@ export function useChat() {
     }, []),
   );
   /** On screen and the app is open. A push can also refresh the chat while the phone is in a pocket. */
-  const looking = () => visible.current && AppState.currentState === 'active';
+  const inChat = () => visible.current && AppState.currentState === 'active';
+  const looking = () => inChat() && !away.current;
+
+  const newestTheirs = useRef<string | null>(null);
+  /** The newest `refresh` below, for whatever happens later. */
+  const latest = useRef(async () => {});
+
+  // The live line: your partner's typing, and news right when it happens. The poll above stays as a safety net.
+  const [partnerTyping, setPartnerTyping] = useState(false);
+  const { state: line, say } = useSocket<{ typing?: boolean; looking?: boolean; read?: true }, ChatEvent>('/touch?room=chat', {
+    open: () => {
+      say({ looking: !away.current });
+      // Whatever happened while the line was down.
+      void latest.current();
+    },
+    event: (event) => {
+      if (event.type === 'typing') return setPartnerTyping(event.typing);
+      if (event.type === 'message') {
+        // Answers already on their way don't have it yet.
+        version.current++;
+        setItems((prev) => prev && [event.message, ...prev.filter((m) => m.id !== event.message.id)]);
+        setPartnerTyping(false);
+        newestTheirs.current = event.message.id;
+        if (looking()) {
+          lastRead.current = event.message.id;
+          say({ read: true });
+        }
+        return;
+      }
+      if (event.type === 'marks') {
+        setPartnerReadAt(event.readAt);
+        return setPartnerDeliveredAt(event.deliveredAt);
+      }
+      if (event.type === 'here') return setPartnerLive({ here: event.here, looking: event.looking });
+      void latest.current();
+    },
+    lost: () => {
+      setPartnerTyping(false);
+      setPartnerLive({ here: false, looking: false });
+    },
+  });
+  /** Tells your partner you saw their newest message, if you did. Over the live line when it's there: that's faster. */
+  const markRead = async () => {
+    const id = newestTheirs.current;
+    if (!id || id === lastRead.current || !looking()) return;
+    lastRead.current = id;
+    if (line === 'open') return say({ read: true });
+    try {
+      await api.readMessages();
+    } catch (err) {
+      lastRead.current = null;
+      throw err;
+    }
+  };
 
   const refresh = async () => {
     const v = version.current;
     const n = ++asked.current;
     try {
-      const page = await api.messages({ here: looking() });
+      const page = await api.messages({ here: inChat() });
       setError(null);
-      setPartnerHere(page.partnerHere && looking());
+      setPartnerHere(page.partnerHere && inChat());
       // A message was sent or deleted while this was loading: it may be missing here, so skip it.
       if (v !== version.current || n < shown.current) return;
       shown.current = n;
@@ -99,39 +164,34 @@ export function useChat() {
         const at = prev.findIndex((m) => m.id === oldest.id);
         return keepSame(prev, [...page.items, ...prev.slice(at + 1)]);
       });
-      const newest = page.items.find((m) => !m.fromMe);
-      if (newest && newest.id !== lastRead.current && looking()) {
-        await api.readMessages();
-        lastRead.current = newest.id;
-      }
+      newestTheirs.current = page.items.find((m) => !m.fromMe)?.id ?? null;
+      await markRead();
     } catch (err) {
       setError(errorMessage(err));
     }
   };
   usePoll(() => void refresh(), POLL_MS);
 
-  const latest = useRef(refresh);
   useEffect(() => {
     latest.current = refresh;
   });
   useEffect(() => onChatPing(() => void latest.current()), []);
 
-  // The live line: your partner's typing, and news right when it happens. The poll above stays as a safety net.
-  const [partnerTyping, setPartnerTyping] = useState(false);
-  const { say } = useSocket<{ typing: boolean }, ChatEvent>('/touch?room=chat', {
-    open: () => {},
-    event: (event) => {
-      if (event.type === 'typing') return setPartnerTyping(event.typing);
-      if (event.type === 'message') {
-        // Answers already on their way don't have it yet.
-        version.current++;
-        setItems((prev) => prev && [event.message, ...prev.filter((m) => m.id !== event.message.id)]);
-        setPartnerTyping(false);
-      }
-      void refresh();
-    },
-    lost: () => setPartnerTyping(false),
-  });
+  /** You scrolled up, or came back down to the newest message. */
+  const setAway = (next: boolean) => {
+    if (away.current === next) return;
+    away.current = next;
+    say({ looking: !next });
+    void markRead().catch(() => {});
+  };
+
+  // Kept on the phone a moment after things settle.
+  useEffect(() => {
+    if (!items) return;
+    const timer = setTimeout(() => saveChat({ items, readAt: partnerReadAt, deliveredAt: partnerDeliveredAt }), 800);
+    return () => clearTimeout(timer);
+  }, [items, partnerReadAt, partnerDeliveredAt]);
+
   const toldTyping = useRef(0);
   const stopTyping = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** `sent`: the message is on its way, and that already says you're done. */
@@ -173,7 +233,7 @@ export function useChat() {
     const send = async () => {
       try {
         const sent = msg.localUri
-          ? await api.sendPhoto(msg.id, msg.localUri, msg.replyTo?.id)
+          ? await api.sendPhoto(msg.id, msg.localUri, msg.text, msg.replyTo?.id)
           : await api.sendMessage(msg.id, msg.text!, msg.replyTo?.id);
         version.current++;
         setItems((prev) => [sent, ...(prev ?? []).filter((m) => m.id !== sent.id)]);
@@ -200,12 +260,20 @@ export function useChat() {
     };
     if (part.localUri) setLocalUris((prev) => ({ ...prev, [msg.id]: part.localUri! }));
     setOutbox((prev) => [msg, ...prev]);
+    // With the line open it's as good as there. If it isn't after all, the checks go back to what's true.
+    if (line === 'open' && !part.localUri) {
+      setTrusted((prev) => ({ ...prev, [msg.id]: partnerLive.looking ? 'seen' : 'sent' }));
+      setTimeout(() => setTrusted(({ [msg.id]: _, ...rest }) => rest), TRUST_MS);
+    }
     deliver(msg);
   };
   const sendText = (text: string, replyTo: ChatMessage['replyTo']) => post({ text, photo: null, replyTo });
-  const sendPhoto = async (uri: string, replyTo: ChatMessage['replyTo']) => {
-    const { uri: localUri, width, height } = await preparePhoto(uri);
-    post({ text: null, photo: { width, height }, localUri, replyTo });
+  /** One message each. They show up as soon as they're ready; the first one carries the reply. */
+  const sendPhotos = async (photos: PhotoToSend[], replyTo: ChatMessage['replyTo']) => {
+    for (const [i, { make, caption }] of photos.entries()) {
+      const { uri: localUri, width, height } = await make();
+      post({ text: caption || null, photo: { width, height }, localUri, replyTo: i ? null : replyTo });
+    }
   };
 
   const retry = (msg: ChatMessage) => {
@@ -231,20 +299,36 @@ export function useChat() {
   };
 
   const save = async (msg: ChatMessage, saved: boolean) => {
-    await api.saveMessage(msg.id, saved);
-    version.current++;
-    setItems((prev) => prev?.map((m) => (m.id === msg.id ? { ...m, saved } : m)) ?? null);
+    const show = (now: boolean) => {
+      version.current++;
+      setItems((prev) => prev?.map((m) => (m.id === msg.id ? { ...m, saved: now } : m)) ?? null);
+    };
+    show(saved);
+    try {
+      await api.saveMessage(msg.id, saved);
+      version.current++;
+    } catch (err) {
+      show(!saved);
+      throw err;
+    }
   };
 
   const edit = async (msg: ChatMessage, text: string) => {
-    const saved = await api.editMessage(msg.id, text);
-    version.current++;
-    setItems(
-      (prev) =>
-        prev?.map((m) =>
-          m.id === saved.id ? saved : m.replyTo?.id === saved.id ? { ...m, replyTo: { ...m.replyTo, text: saved.text } } : m,
-        ) ?? null,
-    );
+    const show = (now: Message) => {
+      version.current++;
+      setItems(
+        (prev) =>
+          prev?.map((m) => (m.id === now.id ? now : m.replyTo?.id === now.id ? { ...m, replyTo: { ...m.replyTo, text: now.text } } : m)) ??
+          null,
+      );
+    };
+    show({ ...msg, text, edited: true });
+    try {
+      show(await api.editMessage(msg.id, text));
+    } catch (err) {
+      show(msg);
+      throw err;
+    }
   };
 
   const remove = async (msg: ChatMessage) => {
@@ -252,9 +336,16 @@ export function useChat() {
       setOutbox((prev) => prev.filter((m) => m.id !== msg.id));
       return;
     }
-    await api.deleteMessage(msg.id);
     version.current++;
     setItems((prev) => prev?.filter((m) => m.id !== msg.id) ?? null);
+    try {
+      await api.deleteMessage(msg.id);
+      version.current++;
+    } catch (err) {
+      version.current++;
+      setItems((prev) => [...(prev ?? []), msg].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+      throw err;
+    }
   };
 
   const waiting = new Set(outbox.map((m) => m.id));
@@ -263,12 +354,17 @@ export function useChat() {
     ...items.filter((m) => !waiting.has(m.id)).map((m) => (localUris[m.id] ? { ...m, localUri: localUris[m.id] } : m)),
   ];
   const isNew = (m: ChatMessage) => !!m.state || (openedAt != null && m.createdAt > openedAt);
-  const marks = (m: ChatMessage): Mark =>
-    partnerReadAt && partnerReadAt >= m.createdAt ? 'seen' : partnerDeliveredAt && partnerDeliveredAt >= m.createdAt ? 'arrived' : 'sent';
+  const marks = (m: ChatMessage): Mark => {
+    const hope = trusted[m.id];
+    if (m.state) return hope ?? 'waiting';
+    if (hope === 'seen' || (partnerReadAt && partnerReadAt >= m.createdAt)) return 'seen';
+    return partnerDeliveredAt && partnerDeliveredAt >= m.createdAt ? 'arrived' : 'sent';
+  };
   return {
     messages,
     marks,
-    partnerHere,
+    partnerHere: partnerHere || partnerLive.here,
+    setAway,
     partnerTyping,
     tellTyping,
     isNew,
@@ -276,7 +372,7 @@ export function useChat() {
     hasMore: !!cursor,
     loadMore,
     sendText,
-    sendPhoto,
+    sendPhotos,
     retry,
     react,
     save,
