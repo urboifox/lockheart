@@ -43,7 +43,7 @@ your status, your taps and hearts, the date you got together and the countdown's
 Nothing is sold, used for ads, or shared with anyone else. Push notifications are delivered through Expo and Google Firebase Cloud Messaging, which see only the push token and the notification itself (with end-to-end encryption it only says that a message, photo or drawing came; without it, a chat message's notification includes its text).
 Emails with codes are sent through Resend, which sees your email address and that email.</p>
 <h2>Where it's stored</h2>
-<p>On Lockheart's own server, over encrypted (HTTPS) connections.</p>
+<p>On Lockheart's own server, over encrypted (HTTPS) connections. Once a week it makes one backup of everything on it, on the same server, which replaces the backup from the week before. What's locked stays locked in the backup too.</p>
 <h2>Deleting your data</h2>
 <p>You can delete your account at any time in the app: <b>Settings → Delete account</b>. This permanently removes your account and everything you sent.
 See <a href="/delete-account">how to delete your account</a>.</p>
@@ -62,7 +62,7 @@ const DELETE_ACCOUNT = page(
   <li>Your chat messages, voice messages, reactions and answers, and everything you added to your board and list.</li>
   <li>Your "thinking of you" taps and your last known location.</li>
 </ul>
-<p>What your partner sent or added stays in your partner's account. Deletion is immediate and permanent; nothing is kept.</p>
+<p>What your partner sent or added stays in your partner's account. Deletion is immediate and permanent. It can stay in the weekly backup for up to a week, until that backup is replaced, and it's never brought back from there.</p>
 <p>Can't open the app anymore? Open an issue at <a href="https://github.com/urboifox/lockheart">github.com/urboifox/lockheart</a> with your username and we'll delete it for you.</p>`,
 );
 
