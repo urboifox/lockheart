@@ -14,7 +14,7 @@ import { Press } from './Press';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- only in builds that have it, see lib/voice
 const sound = canVoice ? (require('../lib/voice-player') as typeof import('../lib/voice-player')) : null;
-const NOTHING = { id: null, playing: false, loading: false, rate: 1 };
+const NOTHING = { id: null, playing: false, loading: false, dragging: false, rate: 1 };
 const usePlayer = sound?.usePlayer ?? (() => NOTHING);
 
 const WIDTH = VOICE_DOTS * DOT + (VOICE_DOTS - 1) * GAP;
@@ -120,7 +120,7 @@ export function VoiceBubble({ id, voice, mine, localUri, onListen, onLongPress, 
                 <PlayingWave
                   wave={voice.wave}
                   progress={sound.progress}
-                  playing={player.playing}
+                  playing={player.playing || player.dragging}
                   grip={grip}
                   off={mine ? QUIET.mine : QUIET.theirs}
                 />

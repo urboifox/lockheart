@@ -36,8 +36,8 @@ export const voiceAt = (wave: number[], progress: number, t: number) => {
 
 /**
  * Over the still dots of the voice message that's playing: they fill bit by bit and rise like a wave where the voice is,
- * with a soft glow, and hearts float up from there. The rest keeps still. `life`: 0 paused, 1 playing. `grip`: 1 while your finger drags the
- * round handle.
+ * with a soft glow, and hearts float up from there. The rest keeps still. `life`: 0 paused, 1 playing. `grip`: 1 while your finger drags
+ * along it, which only makes the dots there a tiny bit bigger.
  */
 function draw(canvas: SkCanvas, wave: number[], progress: number, t: number, life: number, grip: number, off: number[]) {
   'worklet';
@@ -59,17 +59,13 @@ function draw(canvas: SkCanvas, wave: number[], progress: number, t: number, lif
     const near = Math.exp(-((i + 0.5 - at) ** 2) / 9) * life;
     const k = Math.max(0, Math.min(1, at - i));
     if (k === 0 && near < 0.02) continue;
-    const h = tall(wave[i]! / 100) + near * (4 + 9 * loud + 2 * Math.sin(t * 6 - i * 0.9));
-    const w = DOT * (1 + 0.3 * near);
+    const h = tall(wave[i]! / 100) + near * (4 + 9 * loud + 2 * Math.sin(t * 6 - i * 0.9) + 4 * grip);
+    const w = DOT * (1 + (0.3 + 0.2 * grip) * near);
     const full = Math.max(k, 0.7 * near);
     const [r, g, b] = off.map((v, n) => Math.round(v + (ROSE[n]! - v) * full));
     paint.setColor(Skia.Color(`rgb(${r}, ${g}, ${b})`));
     canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(ROOM + i * step + (DOT - w) / 2, middle - h / 2, w, h), w / 2, w / 2), paint);
   }
-  paint.setColor(Skia.Color('#FFFFFF'));
-  canvas.drawCircle(x, middle, 6.5 + 3 * grip, paint);
-  paint.setColor(Skia.Color('#E8456B'));
-  canvas.drawCircle(x, middle, 5 + 3 * grip, paint);
   if (life < 0.02) return;
   for (let n = 0; n < 5; n++) {
     const round = t / 1.9 + n / 5;

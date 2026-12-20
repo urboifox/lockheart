@@ -4,12 +4,12 @@ import { cancelAnimation, Easing, makeMutable, withTiming } from 'react-native-r
 import { fetchVoice, voiceOnPhone } from './voice-files';
 
 /** One player for the whole app: starting a voice message stops the other one. Only for builds with sound (lib/voice). */
-type State = { id: string | null; playing: boolean; loading: boolean; rate: number };
+type State = { id: string | null; playing: boolean; loading: boolean; dragging: boolean; rate: number };
 const RATES = [1, 1.5, 2];
 /** After a tap, how long the player gets before its own reports count again. */
 const SURE_MS = 500;
 
-let state: State = { id: null, playing: false, loading: false, rate: 1 };
+let state: State = { id: null, playing: false, loading: false, dragging: false, rate: 1 };
 let player: AudioPlayer | null = null;
 let length = 1;
 /** What you last asked for. The player only follows a moment later, and its reports can be older than your tap. */
@@ -60,7 +60,7 @@ export function stopVoice() {
   silence();
   cancelAnimation(progress);
   progress.set(0);
-  set({ id: null, playing: false, loading: false });
+  set({ id: null, playing: false, loading: false, dragging: false });
 }
 
 /** Plays or pauses the current one. What you see changes right away. */
@@ -160,7 +160,7 @@ export function grabVoice(voice: Voice, to: number) {
     length = Math.max(0.1, voice.ms / 1000);
     progress.set(to);
     held = { resume: true };
-    return set({ id: voice.id });
+    return set({ id: voice.id, playing: true, dragging: true });
   }
   held = { resume: wanted };
   // Not there yet: it starts anew when you let go.
@@ -168,13 +168,15 @@ export function grabVoice(voice: Voice, to: number) {
   player?.pause();
   cancelAnimation(progress);
   progress.set(to);
-  set({ playing: false, loading: false });
+  // Looks as if it plays on, because it will.
+  set({ loading: false, dragging: true });
 }
 
 export async function dropVoice(voice: Voice, to: number) {
   if (!held || state.id !== voice.id) return;
   const { resume } = held;
   held = null;
+  set({ dragging: false });
   if (!player) return start(voice, to);
   await seek(to);
   if (resume && !held) await go(true);
