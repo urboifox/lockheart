@@ -7,6 +7,7 @@ import {
   AppState,
   BackHandler,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Pressable,
   StyleSheet,
@@ -603,7 +604,14 @@ const Bubble = memo(function Bubble({
     <Animated.View entering={animate ? (mine ? popInRight : popInLeft) : undefined}>
       {day ? <Text style={s.day}>{day}</Text> : null}
       <SwipeToReply enabled={!m.state} onReply={() => onReply(m)}>
-        <View style={[s.line, { alignItems: mine ? 'flex-end' : 'flex-start', marginTop: first ? space(2.5) : 3 }]}>
+        {/* Holding beside the bubble counts too. A tap there only closes the keyboard, as anywhere in the list. */}
+        <Pressable
+          onPress={() => Keyboard.dismiss()}
+          onLongPress={hold}
+          delayLongPress={300}
+          accessible={false}
+          style={[s.line, { alignItems: mine ? 'flex-end' : 'flex-start', marginTop: first ? space(2.5) : 3 }]}
+        >
           {selected ? <Animated.View entering={FadeIn.duration(120)} exiting={FadeOut.duration(120)} style={s.highlight} /> : null}
           <View ref={box} collapsable={false} style={s.box}>
             <Pressable
@@ -686,7 +694,7 @@ const Bubble = memo(function Bubble({
               Not sent. Tap to try again
             </Text>
           ) : null}
-        </View>
+        </Pressable>
       </SwipeToReply>
     </Animated.View>
   );

@@ -15,6 +15,7 @@ import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import expo.modules.kotlin.modules.Module
@@ -47,7 +48,10 @@ class VoiceEarModule : Module() {
         stop()
         sendEvent("onAway")
       } else {
+        val before = atEar
         route(near && !hasHeadphones())
+        // Again what you missed while the phone was on its way to your ear.
+        if (atEar && !before) player?.let { if (it.playbackState == Player.STATE_READY) it.seekTo(maxOf(0, it.currentPosition - MOVING_MS)) }
       }
     }
 
@@ -141,6 +145,8 @@ class VoiceEarModule : Module() {
   }
 
   private companion object {
+    const val MOVING_MS = 1000L
+
     val CALL: AudioAttributes = AudioAttributes.Builder()
       .setUsage(C.USAGE_VOICE_COMMUNICATION)
       .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)

@@ -3,7 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { FadeIn, useAnimatedReaction, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, useAnimatedReaction, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { errorMessage } from '../lib/api';
 import { colors } from '../lib/theme';
@@ -166,16 +166,18 @@ export function VoiceBubble({ id, voice, mine, localUri, onListen, onLongPress, 
           {current && place ? (
             <>
               <Elapsed ms={voice.ms} place={place} />
-              <Animated.View entering={FadeIn.duration(160)}>
-                <Pressable
-                  onPress={() => sound?.nextRate()}
-                  hitSlop={{ top: 8, bottom: 12, left: 8, right: 14 }}
-                  style={[s.rate, { backgroundColor: mine ? 'rgba(255,255,255,0.62)' : colors.blush }]}
-                  accessibilityLabel={`Speed ${player.rate}`}
-                >
-                  <Text style={s.rateText}>{player.rate}×</Text>
-                </Pressable>
-              </Animated.View>
+              {player.playing ? (
+                <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(160)}>
+                  <Pressable
+                    onPress={() => sound?.nextRate()}
+                    hitSlop={{ top: 8, bottom: 12, left: 8, right: 14 }}
+                    style={[s.rate, { backgroundColor: mine ? 'rgba(255,255,255,0.62)' : colors.blush }]}
+                    accessibilityLabel={`Speed ${player.rate}`}
+                  >
+                    <Text style={s.rateText}>{player.rate}×</Text>
+                  </Pressable>
+                </Animated.View>
+              ) : null}
             </>
           ) : (
             <Text style={[s.length, fresh && s.fresh]}>{voiceTime(Math.max(1000, voice.ms))}</Text>

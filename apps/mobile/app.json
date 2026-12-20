@@ -159,6 +159,12 @@
           ]
         }
       ],
+      [
+        "./plugins/with-pink-accent.js",
+        {
+          "color": "#E8456B"
+        }
+      ],
       "./plugins/with-gradle-memory"
     ],
     "experiments": {

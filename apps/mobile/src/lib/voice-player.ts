@@ -143,7 +143,6 @@ export function pauseVoice() {
 AppState.addEventListener('change', (now) => {
   if (now === 'background') pauseVoice();
 });
-Ear?.addListener('onAway', pauseVoice);
 
 export type Voice = { id: string; ms: number; localUri?: string };
 
@@ -236,6 +235,13 @@ async function seek(to: number) {
     seeking--;
   }
 }
+
+/** What you miss while the phone moves away from your ear, in seconds. On its way there, the native side goes back as much. */
+const MOVING = 1;
+Ear?.addListener('onAway', () => {
+  pauseVoice();
+  if (player) void seek(Math.max(0, progress.get() - MOVING / length));
+});
 
 /** A tap on the wave: from there, and playing if it wasn't this one. */
 export async function jumpVoice(voice: Voice, to: number) {
