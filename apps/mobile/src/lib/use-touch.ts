@@ -1,10 +1,19 @@
 import type { Finger, Ink, TouchEvent } from '@lockheart/shared';
 import { useCallback, useRef, useState } from 'react';
+import { isEncrypted, lockText, openText } from './crypt/vault';
 import { useSocket } from './use-socket';
+
+const safeInk = (text: string): Ink | null => {
+  try {
+    return JSON.parse(text) as Ink;
+  } catch {
+    return null;
+  }
+};
 
 const SEND_MS = 33;
 
-type Message = { at?: Finger | null; draw?: boolean; keep?: boolean; ink?: Ink };
+type Message = { at?: Finger | null; draw?: boolean; keep?: boolean; ink?: Ink; locked?: { n: number; end?: boolean; text: string } };
 
 /** The live line for Touch. */
 export function useTouch(on: {
@@ -20,6 +29,8 @@ export function useTouch(on: {
   const drawing = useRef(false);
   const keeping = useRef(false);
   const lastSent = useRef(0);
+  const locking = useRef(Promise.resolve());
+  const opening = useRef(Promise.resolve());
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const gone = () => {
@@ -42,8 +53,20 @@ export function useTouch(on: {
       else if (event.type === 'keep') {
         keeping.current = event.keep;
         on.keep(event.keep);
-      } else if (event.type === 'ink') on.ink(event.ink, !!event.again, !!event.mine);
-      else if (event.type === 'kiss') on.kiss();
+      } else if (event.type === 'ink') {
+        const { ink, again, mine } = event;
+        // With your key on, a line that isn't locked isn't your partner's.
+        void isEncrypted().then((locked) => locked || on.ink(ink, !!again, !!mine));
+      } else if (event.type === 'locked') {
+        const { n, text, again, mine } = event;
+        // In the order they came, or a line would jump.
+        opening.current = opening.current
+          .then(async () => {
+            const ink = safeInk(await openText({ kind: 'ink', id: String(n), mine: !!mine }, text));
+            if (ink) on.ink(ink, !!again, !!mine);
+          })
+          .catch(() => {});
+      } else if (event.type === 'kiss') on.kiss();
     },
     lost: (left) => {
       if (left) {
@@ -86,7 +109,18 @@ export function useTouch(on: {
   const setKeep = useCallback((keep: boolean) => say({ keep }), [say]);
 
   /** The next piece of the line you're drawing. */
-  const sendInk = useCallback((ink: Ink) => say({ ink }), [say]);
+  const sendInk = useCallback(
+    (ink: Ink) => {
+      locking.current = locking.current
+        .then(async () => {
+          if (!(await isEncrypted())) return say({ ink });
+          const text = await lockText({ kind: 'ink', id: String(ink.n), mine: true }, JSON.stringify(ink));
+          say({ locked: { n: ink.n, text, ...(ink.end ? { end: true } : {}) } });
+        })
+        .catch(() => {});
+    },
+    [say],
+  );
 
   return { state, partnerHere, move, setDraw, setKeep, sendInk };
 }

@@ -1,29 +1,16 @@
-import { File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
 import { isLockScreenAvailable, setLockScreen } from '../../modules/lock-screen';
 import { api } from './api';
-import { API_URL } from './config';
+import { fetchPicture } from './pictures';
 import { getAutoLockScreen, getHandledSentAt, getLastAppliedDrawingId, setHandledSentAt, setLastAppliedDrawingId } from './prefs';
-import { getToken } from './session';
 
 export { isLockScreenAvailable };
 
-/** Downloads a drawing's full PNG (authenticated) and sets it as this phone's lock screen. */
+/** Sets a drawing as this phone's lock screen. */
 export async function applyDrawingToLockScreen(drawingId: string): Promise<void> {
-  const token = await getToken();
-  if (!token) throw new Error('Not signed in');
-  const dest = new File(Paths.cache, `lock-${drawingId}.png`);
-  try {
-    const file = await File.downloadFileAsync(`${API_URL}/drawings/${drawingId}/image`, dest, {
-      headers: { Authorization: `Bearer ${token}` },
-      idempotent: true,
-    });
-    await setLockScreen(await file.base64());
-    await setLastAppliedDrawingId(drawingId);
-  } finally {
-    try {
-      if (dest.exists) dest.delete();
-    } catch {}
-  }
+  const file = new File(await fetchPicture({ of: 'drawings', id: drawingId, size: 'image' }));
+  await setLockScreen(await file.base64());
+  await setLastAppliedDrawingId(drawingId);
 }
 
 let running: Promise<'applied' | 'up-to-date' | 'none' | 'disabled'> | null = null;

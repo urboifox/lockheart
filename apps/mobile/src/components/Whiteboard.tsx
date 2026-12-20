@@ -36,7 +36,6 @@ half4 main(float2 p) {
 
 type Props = {
   moments: Moment[];
-  headers: Record<string, string>;
   size: { width: number; height: number };
   /** Room kept free for the header and the tab bar when everything is fitted on screen. */
   inset: { top: number; bottom: number };
@@ -65,7 +64,7 @@ function cameraFor(moments: Moment[], size: Props['size'], inset: Props['inset']
 }
 
 /** The board itself: drag to look around, pinch to zoom, tap a photo to open it, hold it to move it. */
-export function Whiteboard({ moments, headers, size, inset, fitKey, focusId, onOpen, onMove }: Props) {
+export function Whiteboard({ moments, size, inset, fitKey, focusId, onOpen, onMove }: Props) {
   const start = useState(() => cameraFor(moments, size, inset))[0];
   const x = useSharedValue(start.x);
   const y = useSharedValue(start.y);
@@ -212,7 +211,7 @@ export function Whiteboard({ moments, headers, size, inset, fitKey, focusId, onO
         </Canvas>
         <Animated.View style={[s.origin, boardStyle]} pointerEvents="none">
           {moments.map((m) => (
-            <BoardCard key={m.id} moment={m} headers={headers} drag={drag} isNew={!knownIds.has(m.id)} />
+            <BoardCard key={m.id} moment={m} drag={drag} isNew={!knownIds.has(m.id)} />
           ))}
         </Animated.View>
       </View>

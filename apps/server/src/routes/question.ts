@@ -11,7 +11,7 @@ import {
   type QuestionPushData,
 } from '@lockheart/shared';
 import type { Deps, HonoEnv, UserRow } from '../context';
-import { partnerPushTokens, requirePaired } from '../couples';
+import { mustBeSealed, nowTrue, partnerPushTokens, requirePaired } from '../couples';
 import { ApiError, body, rateLimit } from '../http';
 import { questionFor } from '../questions';
 
@@ -59,7 +59,8 @@ export function questionRoutes(deps: Deps) {
     rateLimit(deps, c, `answer:${user.id}`, 60, 60 * 60_000);
     const { day, answer } = await body(c, answerSchema);
     checkDay(day);
-    const { coupleId, partner } = await requirePaired(deps, user);
+    const { coupleId, partner, sealed } = await requirePaired(deps, user);
+    mustBeSealed(sealed, answer);
     const { saved, isNew, question } = await sql.begin(async (tx) => {
       // One at a time per couple: nobody can change an answer while the other one is being revealed.
       await tx`SELECT id FROM couples WHERE id = ${coupleId} FOR UPDATE`;
@@ -73,6 +74,7 @@ export function questionRoutes(deps: Deps) {
       return { saved: true, isNew: !mine, question: text };
     });
     if (!saved) throw new ApiError(409, 'already_open');
+    await nowTrue(deps, coupleId, `${day}/${user.id}`);
 
     const result = await load(user, coupleId, partner.id, day);
     if (isNew) {

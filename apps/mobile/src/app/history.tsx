@@ -1,23 +1,20 @@
 import type { Drawing } from '@lockheart/shared';
-import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { Icon } from '../components/Icon';
+import { Picture } from '../components/Picture';
 import { Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
-import { API_URL } from '../lib/config';
 import { formatCard, formatOpens, formatWhen } from '../lib/format';
 import { colors, radius } from '../lib/theme';
-import { useAuthHeader } from '../lib/use-auth-header';
 
 const COLS = 3;
 const GAP = 8;
 const initialOf = (name: string | null | undefined) => (Array.from(name?.trim() ?? '')[0] ?? '♥').toUpperCase();
 
 export default function History() {
-  const headers = useAuthHeader();
   const { width } = useWindowDimensions();
   const tile = (width - GAP * (COLS + 1)) / COLS;
   const [items, setItems] = useState<Drawing[]>([]);
@@ -62,7 +59,7 @@ export default function History() {
     }
   };
 
-  if (loading || !headers) {
+  if (loading) {
     return (
       <View style={s.center}>
         <ActivityIndicator color={colors.rose} size="large" />
@@ -107,8 +104,10 @@ export default function History() {
               { width: tile, height: tile * 1.6, margin: GAP / 2, transform: [{ scale: pressed ? 0.96 : 1 }] },
             ]}
           >
-            <Image
-              source={{ uri: `${API_URL}/drawings/${item.id}/thumb`, headers, cacheKey: `thumb-${item.id}` }}
+            <Picture
+              of="drawings"
+              id={item.id}
+              size="thumb"
               style={StyleSheet.absoluteFill}
               contentFit="cover"
               transition={150}

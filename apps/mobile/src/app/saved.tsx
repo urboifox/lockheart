@@ -1,5 +1,4 @@
 import type { Message } from '@lockheart/shared';
-import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -8,14 +7,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePauseOnLeave, VoiceBubble } from '../components/VoiceBubble';
 import { LinkedText } from '../components/LinkedText';
 import { Icon } from '../components/Icon';
+import { Picture } from '../components/Picture';
 import { Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
-import { API_URL } from '../lib/config';
 import { formatDay, formatTime } from '../lib/format';
 import { tallText } from '../lib/tall-text';
 import { colors, radius, shadow, space } from '../lib/theme';
 import { toast } from '../lib/toast';
-import { useAuthHeader } from '../lib/use-auth-header';
 import { useCouple } from '../lib/use-couple';
 
 const PHOTO_MAX = { width: 240, height: 280 };
@@ -24,7 +22,6 @@ const PHOTO_MAX = { width: 240, height: 280 };
 export default function SavedMessages() {
   usePauseOnLeave();
   const insets = useSafeAreaInsets();
-  const headers = useAuthHeader();
   const { couple } = useCouple();
   const name = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : ' ';
   const [items, setItems] = useState<Message[] | null>(null);
@@ -70,7 +67,7 @@ export default function SavedMessages() {
     }
   };
 
-  if (!items || !headers) {
+  if (!items) {
     return <View style={s.center}>{error ? <Muted>{error}</Muted> : <ActivityIndicator color={colors.rose} size="large" />}</View>;
   }
   if (!items.length) {
@@ -112,11 +109,13 @@ export default function SavedMessages() {
             </View>
             {m.photo ? (
               <Pressable
-                onPress={() => router.push({ pathname: '/photo', params: { path: `/messages/${m.id}`, key: `message-${m.id}` } })}
+                onPress={() => router.push({ pathname: '/photo', params: { of: 'messages', id: m.id } })}
                 accessibilityLabel="Open photo"
               >
-                <Image
-                  source={{ uri: `${API_URL}/messages/${m.id}/thumb`, headers, cacheKey: `message-thumb-${m.id}` }}
+                <Picture
+                  of="messages"
+                  id={m.id}
+                  size="thumb"
                   style={[s.photo, { width: m.photo.width * k, height: m.photo.height * k }]}
                   contentFit="cover"
                   transition={150}

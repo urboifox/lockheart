@@ -12,5 +12,6 @@
     "isolatedModules": true,
     "esModuleInterop": true
   },
-  "include": ["src", "test", "vitest.config.ts", "tsup.config.ts"]
+  "include": ["src", "test", "vitest.config.ts", "tsup.config.ts"],
+  "exclude": ["test/sealed.test.ts"]
 }

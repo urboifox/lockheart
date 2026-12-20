@@ -9,6 +9,18 @@ export * from './status';
 
 export const PASSWORD_MIN = 8;
 
+/**
+ * A text only the two phones can open: "e1:" and then base64. It travels in the same fields as plain text did.
+ * Longer than the text itself: 33 bytes around it, every letter up to 4 bytes, and base64.
+ */
+export const SEALED = 'e1:';
+export const isSealed = (text: string | null | undefined): text is string => !!text && text.startsWith(SEALED);
+const sealedText = (max: number) =>
+  z
+    .string()
+    .regex(/^e1:[A-Za-z0-9+/]+={0,2}$/)
+    .max(SEALED.length + Math.ceil((max * 4 + 33) / 3) * 4 + 4);
+
 export const usernameSchema = z
   .string()
   .trim()
@@ -87,6 +99,8 @@ export const locationSchema = z.object({
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
 });
+/** Locked: the server only passes it on. `moved`: far enough for your partner's phone to look again. */
+export const placeSchema = z.object({ place: sealedText(100), moved: z.boolean() });
 export type LocationInput = z.infer<typeof locationSchema>;
 
 export const updateMeSchema = z.object({
@@ -128,7 +142,7 @@ export const isoDateSchema = z
 
 export const countdownSchema = z.object({
   date: isoDateSchema.nullable(),
-  label: z.string().trim().max(40).nullable(),
+  label: z.union([sealedText(40), z.string().trim().max(40)]).nullable(),
 });
 export type CountdownInput = z.infer<typeof countdownSchema>;
 
@@ -148,6 +162,8 @@ export type CoupleInfo = {
   /** Pair code, only present while waiting for the partner to join. */
   pairCode: string | null;
   partner: Partner | null;
+  /** Both locked places; the phone works out `distanceKm` from them. */
+  places?: { mine: string | null; partner: string | null };
   /** Kilometres, rounded to 1 decimal; null if either location is unknown. */
   distanceKm: number | null;
   countdown: { date: string | null; label: string | null; daysLeft: number | null };
@@ -168,6 +184,7 @@ export const drawingUploadFieldsSchema = z.object({
     .transform((v) => v === true || v === 'true' || v === '1'),
   /** Open-when drawings: stays hidden from your partner until then. */
   openAt: z.iso.datetime({ offset: true }).optional(),
+  id: z.uuid().optional(),
 });
 /** How far ahead a drawing can be left. */
 export const OPEN_LATER_MAX_MS = 5 * 366 * 24 * 60 * 60_000;
@@ -215,8 +232,9 @@ export const MAX_PHOTO_BYTES = 6 * 1024 * 1024;
 // ---------- Things to do together ----------
 
 export const TODO_MAX = 120;
-const todoTitle = z.string().trim().min(1, 'Write something first').max(TODO_MAX);
-export const todoCreateSchema = z.object({ title: todoTitle });
+const todoTitle = z.union([sealedText(TODO_MAX), z.string().trim().min(1, 'Write something first').max(TODO_MAX)]);
+/** The phone makes the id: a locked title is bound to it. */
+export const todoCreateSchema = z.object({ title: todoTitle, id: z.uuid().optional() });
 export const todoUpdateSchema = z.object({ title: todoTitle.optional(), done: z.boolean().optional() });
 export type TodoUpdate = z.infer<typeof todoUpdateSchema>;
 
@@ -225,9 +243,12 @@ export type Todo = { id: string; title: string; createdAt: string; doneAt: strin
 // ---------- Board of special dates ----------
 
 export const MOMENT_TITLE_MAX = 60;
-const momentTitle = z.string().trim().min(1, 'Give it a title').max(MOMENT_TITLE_MAX);
+/** Locked, it holds the title, date and color together ({@link MomentSecret}), and the date next to it is only a filler. */
+const momentTitle = z.union([sealedText(MOMENT_TITLE_MAX + 100), z.string().trim().min(1, 'Give it a title').max(MOMENT_TITLE_MAX)]);
+export type MomentSecret = { title: string; date: string; color: string | null };
+export const FILLER_DATE = '2000-01-01';
 const cardColor = z.string().regex(/^#[0-9A-F]{6}$/);
-export const momentFieldsSchema = z.object({ title: momentTitle, date: isoDateSchema, color: cardColor.optional() });
+export const momentFieldsSchema = z.object({ title: momentTitle, date: isoDateSchema, color: cardColor.optional(), id: z.uuid().optional() });
 const boardCoord = z.number().finite().min(-1_000_000).max(1_000_000);
 export const momentUpdateSchema = z.object({
   title: momentTitle.optional(),
@@ -265,7 +286,7 @@ export const MESSAGE_MAX = 2000;
 /** The phone makes the id, so sending again after a lost answer never posts twice. */
 export const messageCreateSchema = z.object({
   id: z.uuid(),
-  text: z.string().trim().min(1).max(MESSAGE_MAX),
+  text: z.union([sealedText(MESSAGE_MAX), z.string().trim().min(1).max(MESSAGE_MAX)]),
   replyTo: z.uuid().nullish(),
 });
 
@@ -274,12 +295,14 @@ export const messageEditSchema = messageCreateSchema.pick({ text: true });
 /** 'heart' is a plain heart, the others are status characters. */
 export const REACTIONS = ['heart', 'overjoyed', 'missing', 'sad', 'upset'] as const;
 export type Reaction = (typeof REACTIONS)[number];
-export const reactionSchema = z.object({ reaction: z.enum(REACTIONS).nullable() });
+export const reactionSchema = z.object({ reaction: z.union([z.enum(REACTIONS), sealedText(16)]).nullable() });
 export const savedSchema = z.object({ saved: z.boolean() });
 export const savedMessagesQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(40), before: z.uuid().optional() });
 export const messagesQuerySchema = z.object({
   /** Sent while the chat is on screen, so your partner can see you're there. */
   here: z.literal('1').optional(),
+  /** The newest messages go right onto the screen: seen. */
+  read: z.literal('1').optional(),
   limit: z.coerce.number().int().min(1).max(100).default(40),
   before: z.uuid().optional(),
 });
@@ -294,8 +317,16 @@ export const voiceSchema = z.object({
   ms: z.coerce.number().int().min(MIN_VOICE_MS).max(MAX_VOICE_MS + 5000),
   wave: z.array(z.number().int().min(0).max(100)).length(VOICE_DOTS),
 });
+/** A locked recording: its dots are in the locked text. */
+export const sealedVoiceSchema = voiceSchema.pick({ ms: true }).extend({ text: sealedText(400) });
+/** A locked picture comes with its small version in front of it, because the server can't make one. Its size in pixels too. */
+export const sealedPhotoSchema = z.object({
+  width: z.coerce.number().int().min(1).max(8192),
+  height: z.coerce.number().int().min(1).max(8192),
+  thumb: z.coerce.number().int().min(34).max(400_000),
+});
 /** `wave`: loudness along the way, 0 to 100. `played`: the one it was sent to listened. */
-export type Voice = { ms: number; wave: number[]; played: boolean };
+export type Voice = { ms: number; wave: number[]; played: boolean; /** The dots, locked. */ sealed?: string };
 
 export type Message = {
   id: string;
@@ -331,7 +362,7 @@ export type MessagesPage = {
 export const ANSWER_MAX = 500;
 /** `day`: today's date on the phone that asks. */
 export const questionQuerySchema = z.object({ day: isoDateSchema });
-export const answerSchema = z.object({ day: isoDateSchema, answer: z.string().trim().min(1, 'Write something first').max(ANSWER_MAX) });
+export const answerSchema = z.object({ day: isoDateSchema, answer: z.union([sealedText(ANSWER_MAX), z.string().trim().min(1, 'Write something first').max(ANSWER_MAX)]) });
 
 export type DailyQuestion = {
   day: string;
@@ -361,7 +392,7 @@ export type PastQuestionsPage = {
 
 // ---------- Live check (polled while the app is open) ----------
 
-export type Live = LatestTap & { unread: number; partnerStatus: Status | null; jar: Jar };
+export type Live = LatestTap & { unread: number; partnerStatus: Status | null; jar: Jar; /** Changes whenever there's something new about the key. */ keys: string };
 
 // ---------- Love jar ----------
 
@@ -427,7 +458,7 @@ const inkSchema = z.object({
 });
 export type Ink = z.infer<typeof inkSchema>;
 /** From the phone: where the fingers are (0 to 1 across the screen), null when it lifts, nothing for "still here". `draw`: from now on this finger draws, or not anymore. `keep`: whether drawn lines stay, for both phones. */
-export const touchSchema = z.object({ at: fingerSchema.nullable().optional(), draw: z.boolean().optional(), keep: z.boolean().optional(), ink: inkSchema.optional() });
+export const touchSchema = z.object({ at: fingerSchema.nullable().optional(), draw: z.boolean().optional(), keep: z.boolean().optional(), ink: inkSchema.optional(), locked: z.object({ n: z.number().int().min(0), end: z.boolean().optional(), text: z.string().max(8000).regex(/^e1:[A-Za-z0-9+/]+={0,2}$/) }).optional() });
 export type OneFinger = z.infer<typeof oneFingerSchema>;
 export type Finger = z.infer<typeof fingerSchema>;
 /** The two fingers closest to each other, one of each of you, and how far apart they are in screen widths. */
@@ -441,7 +472,88 @@ export function closestFingers(a: Finger, b: Finger): { far: number; a: OneFinge
   return best;
 }
 /** `mode`: whether your partner's finger draws. An `ink` with `again` is a whole line from before you came (back), `mine` if you drew it yourself. */
-export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'mode'; draw: boolean } | { type: 'keep'; keep: boolean } | { type: 'ink'; ink: Ink; again?: true; mine?: boolean } | { type: 'kiss' };
+export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'mode'; draw: boolean } | { type: 'keep'; keep: boolean } | { type: 'ink'; ink: Ink; again?: true; mine?: boolean } | { type: 'locked'; n: number; text: string; again?: true; mine?: boolean } | { type: 'kiss' };
+
+// ---------- Encryption keys ----------
+
+/** Everything about keys travels as hex. The server only ever gets public halves and locked boxes. */
+const hex = (bytes: number) => z.string().regex(new RegExp(`^[0-9a-f]{${bytes * 2}}$`));
+const lockedHex = z.string().regex(/^([0-9a-f]{2})+$/).max(40_000);
+export const phoneKeySchema = z.object({ open: hex(32) });
+export const askKeySchema = z.object({ promise: hex(32) });
+export const helloSchema = z.object({ open: hex(32), random: hex(32) });
+export type HelloHex = z.infer<typeof helloSchema>;
+const keyBoxSchema = z.object({ to: hex(32), from: hex(32), box: lockedHex });
+export type KeyBox = z.infer<typeof keyBoxSchema>;
+/** `base`: the version it was made from, so two phones can't both make the next one. */
+export const keysCreateSchema = z.object({
+  base: z.number().int().min(0),
+  boxes: z.array(keyBoxSchema).min(1).max(3),
+  roster: lockedHex,
+  intro: lockedHex.nullable(),
+});
+export type KeysCreate = z.infer<typeof keysCreateSchema>;
+export type KeyHandover = { mine: boolean; promise: string; answer: HelloHex | null; shown: HelloHex | null };
+export type KeysInfo = {
+  version: number;
+  mine: string | null;
+  partner: string | null;
+  /** Only locked content is accepted. */
+  sealed: boolean;
+  /** There's something from before encryption that everyone with the server could read. */
+  readable: boolean;
+  boxes: KeyBox[];
+  roster: string | null;
+  intro: string | null;
+  handover: KeyHandover | null;
+};
+
+// ---------- Encrypting what was there before ----------
+
+const sealedString = sealedText(MESSAGE_MAX);
+const moveReactionsSchema = z.array(z.object({ by: z.uuid(), reaction: sealedText(16) })).max(2);
+/** Next to the locked file. `reactions` as JSON, because it's a form. */
+export const movedFieldsSchema = z.object({
+  text: sealedString.optional(),
+  reactions: z
+    .string()
+    .max(2000)
+    .default('[]')
+    .transform((text, ctx) => {
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        ctx.addIssue('not JSON');
+        return z.NEVER;
+      }
+    })
+    .pipe(moveReactionsSchema),
+});
+export const moveTextSchema = z.object({ kind: z.enum(['todo', 'answer', 'countdown']), item: z.string().max(80), text: sealedString });
+export const moveCheckedSchema = z.object({
+  kind: z.enum(['message', 'drawing', 'moment', 'todo', 'answer', 'countdown']),
+  item: z.string().max(80),
+  same: z.boolean(),
+});
+export type MoveKind = z.infer<typeof moveCheckedSchema>['kind'];
+/** Something that's still readable on the server. */
+export type MoveItem = {
+  kind: MoveKind;
+  item: string;
+  by?: string | null;
+  text?: string | null;
+  wave?: number[] | null;
+  voice?: boolean;
+  file?: boolean;
+  width?: number | null;
+  height?: number | null;
+  date?: string;
+  color?: string | null;
+  reactions?: { by: string; reaction: string }[] | null;
+};
+export type MoveNext = { items: MoveItem[]; left: number };
+/** Rows as they're stored: before, and now (null when it was deleted meanwhile). */
+export type MoveOriginals = { items: { kind: MoveKind; item: string; was: Record<string, unknown>; now: Record<string, unknown> | null }[]; left: number; leftForPartner: number };
 
 // ---------- Push payloads ----------
 

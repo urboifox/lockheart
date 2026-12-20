@@ -1,5 +1,4 @@
 import type { Drawing } from '@lockheart/shared';
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -9,15 +8,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDialog } from '../../components/Dialog';
 import { Icon, type IconName } from '../../components/Icon';
 import { LoveButton } from '../../components/LoveButton';
+import { Picture } from '../../components/Picture';
 import { IconButton } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
-import { API_URL } from '../../lib/config';
 import { formatOpens, formatWhen } from '../../lib/format';
 import { saveDrawingToGallery } from '../../lib/gallery';
 import { applyDrawingToLockScreen } from '../../lib/lockscreen';
 import { colors, radius } from '../../lib/theme';
 import { toast } from '../../lib/toast';
-import { useAuthHeader } from '../../lib/use-auth-header';
 import { useCouple } from '../../lib/use-couple';
 import { useOnlyPicture } from '../../lib/use-only-picture';
 import { refreshDrawingWidget } from '../../lib/widget';
@@ -25,7 +23,6 @@ import { refreshDrawingWidget } from '../../lib/widget';
 export default function Viewer() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const headers = useAuthHeader();
   const dialog = useDialog();
   const { alone, toggle, above, below, top, touches } = useOnlyPicture();
   const [drawing, setDrawing] = useState<Drawing | null>(null);
@@ -101,17 +98,9 @@ export default function Viewer() {
   return (
     <View style={{ flex: 1, backgroundColor: '#1A1014' }}>
       <StatusBar hidden={alone} />
-      {headers ? (
-        <Animated.View entering={FadeIn.duration(300)} style={StyleSheet.absoluteFill}>
-          <Image
-            source={{ uri: `${API_URL}/drawings/${id}/image`, headers, cacheKey: `image-${id}` }}
-            placeholder={{ uri: `${API_URL}/drawings/${id}/thumb`, headers, cacheKey: `thumb-${id}` }}
-            style={StyleSheet.absoluteFill}
-            contentFit="contain"
-            transition={200}
-          />
-        </Animated.View>
-      ) : null}
+      <Animated.View entering={FadeIn.duration(300)} style={StyleSheet.absoluteFill}>
+        <Picture of="drawings" id={id} size="image" style={StyleSheet.absoluteFill} contentFit="contain" transition={200} />
+      </Animated.View>
 
       <Pressable style={StyleSheet.absoluteFill} onPress={toggle} accessibilityLabel={alone ? 'Show the buttons' : 'Only the picture'} />
 

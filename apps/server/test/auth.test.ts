@@ -55,12 +55,18 @@ describe('login / logout', () => {
     expect(ok.data.token).toBeTruthy();
   });
 
-  it('logout deletes only that session', async () => {
+  it('one phone per person: signing in signs the other one out, and logging out ends it', async () => {
     const { username, password, token } = await t.signup();
+    const someoneElse = await t.signup();
     const second = (await t.req('POST', '/auth/login', { json: { username, password } })).data.token;
-    expect((await t.req('POST', '/auth/logout', { token })).status).toBe(200);
     expect((await t.req('GET', '/me', { token })).status).toBe(401);
     expect((await t.req('GET', '/me', { token: second })).status).toBe(200);
+    // A wrong password signs nobody out.
+    await t.req('POST', '/auth/login', { json: { username, password: 'wrong password' } });
+    expect((await t.req('GET', '/me', { token: second })).status).toBe(200);
+    expect((await t.req('POST', '/auth/logout', { token: second })).status).toBe(200);
+    expect((await t.req('GET', '/me', { token: second })).status).toBe(401);
+    expect((await t.req('GET', '/me', { token: someoneElse.token })).status).toBe(200);
   });
 
   it('rejects missing or bogus tokens', async () => {

@@ -54,6 +54,7 @@ export function authRoutes(deps: Deps) {
     return c.json({ token, user: toMe(user, false) }, 201);
   });
 
+  /** One phone per person: signing in here signs the other one out. */
   app.post('/login', async (c) => {
     const ip = clientIp(c, deps.env.TRUST_PROXY);
     rateLimit(deps, c, `login-ip:${ip}`, 30, 15 * MIN);
@@ -67,6 +68,7 @@ export function authRoutes(deps: Deps) {
     if (!(await verifyPassword(user.password_hash, input.password))) {
       throw new ApiError(401, 'invalid_credentials');
     }
+    await sql`DELETE FROM sessions WHERE user_id = ${user.id}`;
     const token = await createSession(user.id);
     return c.json({ token, user: toMe(user, await isPaired(user.couple_id)) });
   });

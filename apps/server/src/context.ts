@@ -24,6 +24,7 @@ export type UserRow = {
   last_lat: number | null;
   last_lng: number | null;
   location_updated_at: Date | null;
+  chat_read_at: Date | null;
 };
 
 export type HonoEnv = {

@@ -1,19 +1,18 @@
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Picture } from '../../components/Picture';
 import { cardColor, DayNote, HAND } from '../../components/BoardCard';
 import { useDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
-import { momentImage, refreshMoments, removeMoment, useMoments } from '../../lib/moments';
+import { refreshMoments, removeMoment, useMoments } from '../../lib/moments';
 import { tallText } from '../../lib/tall-text';
 import { colors, space } from '../../lib/theme';
 import { toast } from '../../lib/toast';
-import { useAuthHeader } from '../../lib/use-auth-header';
 import { formatDate, sinceDate } from '../../lib/widget-data';
 
 /** One memory up close: the whole photo, its title, and how long ago it was. */
@@ -23,7 +22,6 @@ export default function MomentViewer() {
   const moment = moments?.find((m) => m.id === id);
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const headers = useAuthHeader();
   const dialog = useDialog();
   const [deleting, setDeleting] = useState(false);
 
@@ -36,7 +34,7 @@ export default function MomentViewer() {
     if (gone) router.back();
   }, [gone]);
 
-  if (!moment || !headers) {
+  if (!moment) {
     return (
       <View style={[s.screen, { alignItems: 'center', justifyContent: 'center' }]}>
         <ActivityIndicator color={colors.rose} size="large" />
@@ -78,10 +76,12 @@ export default function MomentViewer() {
         <Animated.View entering={FadeInUp.duration(380)}>
           <View style={[s.card, { transform: [{ rotate: `${moment.tilt / 3}deg` }] }]}>
           {moment.photo ? (
-            <Pressable onPress={() => router.push({ pathname: '/photo', params: { path: `/moments/${id}`, key: `moment-${id}-${moment.photo!.version}`, v: moment.photo!.version } })} accessibilityLabel="Open photo">
-              <Image
-                source={momentImage(moment, 'image', headers)}
-                placeholder={momentImage(moment, 'thumb', headers)}
+            <Pressable onPress={() => router.push({ pathname: '/photo', params: { of: 'moments', id, v: moment.photo!.version } })} accessibilityLabel="Open photo">
+              <Picture
+                of="moments"
+                id={id}
+                size="image"
+                version={moment.photo.version}
                 placeholderContentFit="cover"
                 style={{ width: photoW, height: photoW / ratio, borderRadius: 3, backgroundColor: colors.blush }}
                 contentFit="cover"

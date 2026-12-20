@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import {
+  isSealed,
+  sealedVoiceSchema,
   CHAT_CHANNEL_ID,
-  MESSAGE_MAX,
   messageCreateSchema,
   messageEditSchema,
   messagesQuerySchema,
@@ -31,15 +32,44 @@ import {
 import { freeSpot, randomTilt } from '../board';
 import type { ChatRooms } from '../chat-rooms';
 import type { Deps, HonoEnv, UserRow } from '../context';
-import { deleteFiles, notifyCoupleUpdated, partnerPushTokens, requirePaired, toStatus } from '../couples';
+import {
+  deleteFiles,
+  dropOriginals,
+  mustBeSealed,
+  nowTrue,
+  notifyCoupleUpdated,
+  partnerPushTokens,
+  requirePaired,
+  toStatus,
+} from '../couples';
 import { ApiError, body, rateLimit } from '../http';
 import { loadJar } from './jar';
-import { isUuid, photoBodyLimit, readPhotoForm, storePhoto, streamObject, voiceBodyLimit } from '../photos';
+import { isSealedFile, isUuid, photoBodyLimit, readPhotoForm, storeAnyPhoto, streamObject, voiceBodyLimit } from '../photos';
 
 type TodoRow = { id: string; title: string; created_at: Date; done_at: Date | null };
 type PhotoCols = { storage_key: string | null; thumb_key: string | null; width: number | null; height: number | null };
-type MomentRow = PhotoCols & { id: string; title: string; date: string; x: number; y: number; tilt: number; color: string | null; placed_at: Date; created_at: Date };
-type MessageRow = PhotoCols & { id: string; couple_id: string; sender_user_id: string | null; body: string | null; created_at: Date; voice_ms: number | null; voice_wave: number[] | null; played_at: Date | null };
+type MomentRow = PhotoCols & {
+  couple_id: string;
+  id: string;
+  title: string;
+  date: string;
+  x: number;
+  y: number;
+  tilt: number;
+  color: string | null;
+  placed_at: Date;
+  created_at: Date;
+};
+type MessageRow = PhotoCols & {
+  id: string;
+  couple_id: string;
+  sender_user_id: string | null;
+  body: string | null;
+  created_at: Date;
+  voice_ms: number | null;
+  voice_wave: number[] | null;
+  played_at: Date | null;
+};
 /** A message with what's shown around it: what it answers, and both reactions. */
 type FullMessageRow = MessageRow & {
   edited_at: Date | null;
@@ -79,12 +109,20 @@ const toMoment = (r: MomentRow): Moment => ({
 const toMessage = (r: FullMessageRow, meId: string): Message => ({
   id: r.id,
   fromMe: r.sender_user_id === meId,
-  text: r.body,
+  text: r.voice_ms == null ? r.body : null,
   photo: r.voice_ms == null ? photoOf(r) : null,
-  voice: r.voice_ms == null ? null : { ms: r.voice_ms, wave: r.voice_wave ?? [], played: !!r.played_at },
+  voice:
+    r.voice_ms == null ? null : { ms: r.voice_ms, wave: r.voice_wave ?? [], ...(r.body ? { sealed: r.body } : {}), played: !!r.played_at },
   createdAt: r.created_at.toISOString(),
   edited: !!r.edited_at,
-  replyTo: r.reply_id ? { id: r.reply_id, fromMe: r.reply_sender === meId, text: r.reply_body, ...(r.reply_voice ? { voice: true } : {}) } : null,
+  replyTo: r.reply_id
+    ? {
+        id: r.reply_id,
+        fromMe: r.reply_sender === meId,
+        text: r.reply_voice ? null : r.reply_body,
+        ...(r.reply_voice ? { voice: true } : {}),
+      }
+    : null,
   reactions: { mine: r.my_reaction, theirs: r.their_reaction },
   saved: r.saved,
 });
@@ -133,7 +171,9 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     rateLimit(deps, c, `status:${user.id}`, 60, 60 * 60_000);
     const { status } = await body(c, statusSchema);
     const at = status ? new Date() : null;
-    const [before] = await sql<{ status: string | null; status_at: Date | null }[]>`SELECT status, status_at FROM users WHERE id = ${user.id}`;
+    const [before] = await sql<
+      { status: string | null; status_at: Date | null }[]
+    >`SELECT status, status_at FROM users WHERE id = ${user.id}`;
     const changed = status !== (toStatus(before!)?.id ?? null);
     await sql`UPDATE users SET status = ${status}, status_at = ${at} WHERE id = ${user.id}`;
     if (user.couple_id) {
@@ -147,7 +187,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   app.get('/live', async (c) => {
     const user = c.get('user');
     const { coupleId, partner } = await requirePaired(deps, user);
-    const [[tap], [count], , jar] = await Promise.all([
+    const [[tap], [count], , jar, [key]] = await Promise.all([
       sql<{ id: string; created_at: Date }[]>`
         SELECT id, created_at FROM taps WHERE couple_id = ${coupleId} AND sender_user_id = ${partner.id}
         ORDER BY created_at DESC LIMIT 1`,
@@ -157,12 +197,16 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
           AND (me.chat_read_at IS NULL OR m.created_at > me.chat_read_at)`,
       markDelivered(user.id, coupleId),
       loadJar(deps, coupleId),
+      sql<{ mark: string }[]>`
+        SELECT concat_ws('/', key_version, sealed_at IS NOT NULL, (SELECT key_open FROM users WHERE id = ${partner.id}),
+          (SELECT left(promise, 8) FROM key_handovers WHERE couple_id = ${coupleId})) AS mark FROM couples WHERE id = ${coupleId}`,
     ]);
     const live: Live = {
       tap: tap ? { id: tap.id, createdAt: tap.created_at.toISOString(), senderName: partner.display_name } : null,
       unread: count!.n,
       partnerStatus: toStatus(partner),
       jar,
+      keys: key!.mark,
     };
     return c.json(live);
   });
@@ -180,22 +224,27 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   app.post('/todos', async (c) => {
     const user = c.get('user');
     rateLimit(deps, c, `todos:${user.id}`, 120, 60 * 60_000);
-    const { title } = await body(c, todoCreateSchema);
-    const { coupleId } = await requirePaired(deps, user);
+    const { title, id } = await body(c, todoCreateSchema);
+    const { coupleId, sealed } = await requirePaired(deps, user);
+    mustBeSealed(sealed, title);
     const [row] = await sql<TodoRow[]>`
-      INSERT INTO todos (couple_id, created_by, title) VALUES (${coupleId}, ${user.id}, ${title}) RETURNING *`;
+      INSERT INTO todos (id, couple_id, created_by, title) VALUES (${id ?? randomUUID()}, ${coupleId}, ${user.id}, ${title})
+      ON CONFLICT (id) DO NOTHING RETURNING *`;
+    if (!row) throw new ApiError(409, 'id_taken');
     return c.json(toTodo(row!), 201);
   });
 
   app.put('/todos/:id', async (c) => {
     const { coupleId, id } = target(c);
     const { title, done } = await body(c, todoUpdateSchema);
+    mustBeSealed((await requirePaired(deps, c.get('user'))).sealed, title);
     const [row] = await sql<TodoRow[]>`
       UPDATE todos SET
         title = COALESCE(${title ?? null}, title),
         done_at = CASE ${done ?? null}::boolean WHEN true THEN COALESCE(done_at, now()) WHEN false THEN NULL ELSE done_at END
       WHERE id = ${id} AND couple_id = ${coupleId} RETURNING *`;
     if (!row) throw new ApiError(404, 'not_found');
+    if (title) await nowTrue(deps, coupleId, id);
     return c.json(toTodo(row));
   });
 
@@ -203,6 +252,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     const { coupleId, id } = target(c);
     const rows = await sql`DELETE FROM todos WHERE id = ${id} AND couple_id = ${coupleId} RETURNING id`;
     if (!rows.length) throw new ApiError(404, 'not_found');
+    await dropOriginals(deps, [id]);
     return c.json({ ok: true });
   });
 
@@ -226,14 +276,16 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   app.post('/moments', photoBodyLimit, async (c) => {
     const user = c.get('user');
     rateLimit(deps, c, `moments:${user.id}`, 60, 60 * 60_000);
-    const { coupleId, partner } = await requirePaired(deps, user);
+    const { coupleId, partner, sealed } = await requirePaired(deps, user);
     const { fields, image } = await readPhotoForm(c);
     const parsed = momentFieldsSchema.safeParse(fields);
     if (!parsed.success) throw new ApiError(400, 'validation_failed', parsed.error.issues);
     const { title, date, color } = parsed.data;
+    mustBeSealed(sealed, title);
 
-    const id = randomUUID();
-    const photo = image ? await storePhoto(deps, `couples/${coupleId}/moments/${id}`, image) : null;
+    const id = parsed.data.id ?? randomUUID();
+    if ((await sql`SELECT 1 FROM moments WHERE id = ${id}`).length) throw new ApiError(409, 'id_taken');
+    const photo = image ? await storeAnyPhoto(deps, `couples/${coupleId}/moments/${id}`, image, fields, sealed) : null;
     const row = await sql.begin(async (tx) => {
       // One at a time per couple, so two cards added together never land on the same spot.
       await tx`SELECT id FROM couples WHERE id = ${coupleId} FOR UPDATE`;
@@ -253,7 +305,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
         to,
         data,
         title: `${nameOf(user)} added to your board`,
-        body: title,
+        ...(isSealed(title) ? {} : { body: title }),
         channelId: 'default',
         priority: 'high' as const,
         ttl: 60 * 60 * 24,
@@ -265,6 +317,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   app.put('/moments/:id', async (c) => {
     const { coupleId, id } = target(c);
     const { title, date, color, position } = await body(c, momentUpdateSchema);
+    mustBeSealed((await requirePaired(deps, c.get('user'))).sealed, title);
     const [row] = await sql<MomentRow[]>`
       UPDATE moments SET
         title = COALESCE(${title ?? null}, title),
@@ -275,6 +328,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
         placed_at = CASE WHEN ${!!position} THEN now() ELSE placed_at END
       WHERE id = ${id} AND couple_id = ${coupleId} RETURNING *`;
     if (!row) throw new ApiError(404, 'not_found');
+    if (title) await nowTrue(deps, coupleId, id);
     return c.json(toMoment(row));
   });
 
@@ -283,10 +337,17 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     const user = c.get('user');
     rateLimit(deps, c, `moments:${user.id}`, 60, 60 * 60_000);
     const before = await findMoment(c);
-    const { image } = await readPhotoForm(c);
+    const { sealed } = await requirePaired(deps, user);
+    const { fields, image } = await readPhotoForm(c);
     if (!image) throw new ApiError(400, 'missing_image');
     // A new name each time: the old photo stays in phones' caches under the old one.
-    const photo = await storePhoto(deps, `couples/${user.couple_id}/moments/${before.id}-${randomUUID().slice(0, 8)}`, image);
+    const photo = await storeAnyPhoto(
+      deps,
+      `couples/${user.couple_id}/moments/${before.id}-${randomUUID().slice(0, 8)}`,
+      image,
+      fields,
+      sealed,
+    );
     return c.json(toMoment(await replacePhoto(before.id, photo)));
   });
 
@@ -305,6 +366,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
       return { old, row };
     });
     await deleteFiles(deps, [result.old ?? photo]);
+    if (result.row) await nowTrue(deps, result.row.couple_id, id);
     if (!result.row) throw new ApiError(404, 'not_found'); // deleted meanwhile
     return result.row;
   }
@@ -312,7 +374,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   app.delete('/moments/:id', async (c) => {
     const row = await findMoment(c);
     await sql`DELETE FROM moments WHERE id = ${row.id}`;
-    await deleteFiles(deps, [row]);
+    await deleteFiles(deps, [row, ...(await dropOriginals(deps, [row.id]))]);
     return c.json({ ok: true });
   });
 
@@ -344,7 +406,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   }
 
   const fullMessages = (meId: string) => sql`
-    SELECT m.*, r.id AS reply_id, r.sender_user_id AS reply_sender, left(r.body, 160) AS reply_body, r.voice_ms IS NOT NULL AS reply_voice,
+    SELECT m.*, r.id AS reply_id, r.sender_user_id AS reply_sender, CASE WHEN r.body LIKE 'e1:%' THEN r.body ELSE left(r.body, 160) END AS reply_body, r.voice_ms IS NOT NULL AS reply_voice,
       (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id = ${meId}) AS my_reaction,
       (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id <> ${meId} LIMIT 1) AS their_reaction,
       EXISTS (SELECT 1 FROM saved_messages WHERE message_id = m.id AND user_id = ${meId}) AS saved
@@ -380,22 +442,43 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     const arrived: ArrivedPushData = { type: 'arrived', ...(voice ? { voiceId: id } : {}) };
     const tokens = await partnerPushTokens(deps, partnerId);
     // Not high priority: Android limits silent high ones, and drawings need those.
-    const silent = isNew && !isInChat(partnerId) ? tokens.map((to) => ({ to, data: arrived, priority: 'normal' as const, ttl: 60 * 60 * 24 })) : [];
+    const silent =
+      isNew && !isInChat(partnerId) ? tokens.map((to) => ({ to, data: arrived, priority: 'normal' as const, ttl: 60 * 60 * 24 })) : [];
     // Not waited for: the sender's phone shouldn't hang on the push service.
     void deps.pusher
       .send([
-      ...tokens.map((to) => ({
-        to,
-        data,
-        title: nameOf(user),
-        body: shorten(text, 180),
-        channelId: CHAT_CHANNEL_ID,
-        priority: 'high' as const,
-        ttl: 60 * 60 * 24,
-      })),
-      ...silent,
+        ...tokens.map((to) => ({
+          to,
+          data,
+          title: nameOf(user),
+          body: shorten(text, 180),
+          channelId: CHAT_CHANNEL_ID,
+          priority: 'high' as const,
+          ttl: 60 * 60 * 24,
+        })),
+        ...silent,
       ])
       .catch((err) => console.error('[push] message', err));
+  }
+
+  /** The fields of a voice message, locked (its dots are in the text) or not. */
+  function readVoice(fields: Record<string, unknown>, sound: Buffer, sealed: boolean) {
+    if (isSealedFile(sound)) {
+      const locked = sealedVoiceSchema.safeParse(fields);
+      if (!locked.success) throw new ApiError(400, 'validation_failed');
+      return { ms: locked.data.ms, wave: null, text: locked.data.text };
+    }
+    let wave: unknown;
+    try {
+      wave = JSON.parse(String(fields.wave));
+    } catch {
+      // Refused right below.
+    }
+    const voice = voiceSchema.safeParse({ ms: fields.ms, wave });
+    // An MP4 file says "ftyp" right after its first four bytes.
+    if (!voice.success || sound.toString('latin1', 4, 8) !== 'ftyp') throw new ApiError(400, 'validation_failed');
+    if (sealed) throw new ApiError(409, 'must_be_sealed');
+    return { ...voice.data, text: null };
   }
 
   app.get('/messages', async (c) => {
@@ -403,7 +486,8 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     const { coupleId, partner } = await requirePaired(deps, user);
     const q = messagesQuerySchema.safeParse(c.req.query());
     if (!q.success) throw new ApiError(400, 'validation_failed', q.error.issues);
-    const { limit, before, here } = q.data;
+    const { limit, before, here, read } = q.data;
+    const askedAt = new Date();
     if (here) inChat.set(user.id, Date.now());
     const rows = await sql<FullMessageRow[]>`
       ${fullMessages(user.id)} WHERE m.couple_id = ${coupleId}
@@ -414,6 +498,9 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
       }
       ORDER BY m.created_at DESC, m.id DESC LIMIT ${limit + 1}`;
     const items = rows.slice(0, limit).map((r) => toMessage(r, user.id));
+    const newest = items.find((m) => !m.fromMe)?.createdAt;
+    const unseen = newest && (!user.chat_read_at || user.chat_read_at.toISOString() < newest);
+    if (!before && read && unseen) await chat.read(coupleId, user.id, askedAt);
     if (!before) await markDelivered(user.id, coupleId);
     const page: MessagesPage = {
       items,
@@ -429,14 +516,15 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     const user = c.get('user');
     rateLimit(deps, c, `messages:${user.id}`, 90, 60_000);
     const { id, text, replyTo } = await body(c, messageCreateSchema);
-    const { coupleId, partner } = await requirePaired(deps, user);
+    const { coupleId, partner, sealed } = await requirePaired(deps, user);
+    mustBeSealed(sealed, text);
     const [row] = await sql<MessageRow[]>`
       INSERT INTO messages (id, couple_id, sender_user_id, body, reply_to)
       VALUES (${id}, ${coupleId}, ${user.id}, ${text}, ${replyTarget(replyTo, coupleId)})
       ON CONFLICT (id) DO NOTHING RETURNING *`;
     if (row) {
       await showPartner(id, coupleId, user.id, partner.id);
-      await pushMessage(user, partner.id, id, text);
+      await pushMessage(user, partner.id, id, isSealed(text) ? 'Sent you a message' : text);
     } else await alreadySent(id, user);
     return c.json(await answerWith(id, user), row ? 201 : 200);
   });
@@ -445,18 +533,19 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   app.post('/messages/photo', photoBodyLimit, async (c) => {
     const user = c.get('user');
     rateLimit(deps, c, `photos:${user.id}`, 120, 60 * 60_000);
-    const { coupleId, partner } = await requirePaired(deps, user);
+    const { coupleId, partner, sealed } = await requirePaired(deps, user);
     const { fields, image } = await readPhotoForm(c);
     const id = typeof fields.id === 'string' ? fields.id.toLowerCase() : '';
     if (!isUuid(id)) throw new ApiError(400, 'validation_failed');
     if (!image) throw new ApiError(400, 'missing_image');
     const replyTo = typeof fields.replyTo === 'string' && isUuid(fields.replyTo) ? fields.replyTo : null;
     const caption = (typeof fields.text === 'string' && fields.text.trim()) || null;
-    if (caption && caption.length > MESSAGE_MAX) throw new ApiError(400, 'validation_failed');
+    if (caption && !messageEditSchema.safeParse({ text: caption }).success) throw new ApiError(400, 'validation_failed');
+    mustBeSealed(sealed, caption);
     if (await alreadySent(id, user)) return c.json(await answerWith(id, user));
 
     // Its own random name, so two uploads racing with the same id can't touch each other's files.
-    const photo = await storePhoto(deps, `couples/${coupleId}/chat/${randomUUID()}`, image);
+    const photo = await storeAnyPhoto(deps, `couples/${coupleId}/chat/${randomUUID()}`, image, fields, sealed);
     const [row] = await sql<MessageRow[]>`
       INSERT INTO messages (id, couple_id, sender_user_id, body, storage_key, thumb_key, width, height, reply_to)
       VALUES (${id}, ${coupleId}, ${user.id}, ${caption}, ${photo.storage_key}, ${photo.thumb_key}, ${photo.width}, ${photo.height},
@@ -468,7 +557,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
       return c.json(await answerWith(id, user));
     }
     await showPartner(id, coupleId, user.id, partner.id);
-    await pushMessage(user, partner.id, id, caption ? `Photo: ${caption}` : 'Sent a photo');
+    await pushMessage(user, partner.id, id, caption && !isSealed(caption) ? `Photo: ${caption}` : 'Sent a photo');
     return c.json(await answerWith(id, user), 201);
   });
 
@@ -476,26 +565,21 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   app.post('/messages/voice', voiceBodyLimit, async (c) => {
     const user = c.get('user');
     rateLimit(deps, c, `voice:${user.id}`, 240, 60 * 60_000);
-    const { coupleId, partner } = await requirePaired(deps, user);
+    const { coupleId, partner, sealed } = await requirePaired(deps, user);
     const { fields, image: sound } = await readPhotoForm(c);
     const id = typeof fields.id === 'string' ? fields.id.toLowerCase() : '';
-    let wave: unknown;
-    try {
-      wave = JSON.parse(String(fields.wave));
-    } catch {
-      // Refused right below.
-    }
-    const voice = voiceSchema.safeParse({ ms: fields.ms, wave });
-    // An MP4 file says "ftyp" right after its first four bytes.
-    if (!isUuid(id) || !voice.success || sound?.toString('latin1', 4, 8) !== 'ftyp') throw new ApiError(400, 'validation_failed');
+    if (!isUuid(id) || !sound) throw new ApiError(400, 'validation_failed');
     const replyTo = typeof fields.replyTo === 'string' && isUuid(fields.replyTo) ? fields.replyTo : null;
     if (await alreadySent(id, user)) return c.json(await answerWith(id, user));
 
-    const { ms } = voice.data;
-    const key = await deps.storage.put(`couples/${coupleId}/voice/${randomUUID()}.m4a`, sound, 'audio/mp4');
+    const { ms, wave, text } = readVoice(fields, sound, sealed);
+    const path = `couples/${coupleId}/voice/${randomUUID()}`;
+    const key = text
+      ? await deps.storage.put(`${path}.sealed`, sound, 'application/octet-stream')
+      : await deps.storage.put(`${path}.m4a`, sound, 'audio/mp4');
     const [row] = await sql<MessageRow[]>`
-      INSERT INTO messages (id, couple_id, sender_user_id, storage_key, voice_ms, voice_wave, reply_to)
-      VALUES (${id}, ${coupleId}, ${user.id}, ${key}, ${ms}, ${voice.data.wave}, ${replyTarget(replyTo, coupleId)})
+      INSERT INTO messages (id, couple_id, sender_user_id, body, storage_key, voice_ms, voice_wave, reply_to)
+      VALUES (${id}, ${coupleId}, ${user.id}, ${text}, ${key}, ${ms}, ${wave}, ${replyTarget(replyTo, coupleId)})
       ON CONFLICT (id) DO NOTHING RETURNING *`;
     if (!row) {
       await deleteFiles(deps, [{ storage_key: key, thumb_key: null }]);
@@ -504,7 +588,9 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     }
     await showPartner(id, coupleId, user.id, partner.id);
     const seconds = Math.max(1, Math.round(ms / 1000));
-    await pushMessage(user, partner.id, id, `Voice message (${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')})`, { voice: true });
+    await pushMessage(user, partner.id, id, `Voice message (${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')})`, {
+      voice: true,
+    });
     return c.json(await answerWith(id, user), 201);
   });
 
@@ -575,7 +661,8 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     const user = c.get('user');
     rateLimit(deps, c, `react:${user.id}`, 60, 60_000);
     const { reaction } = await body(c, reactionSchema);
-    const { partner } = await requirePaired(deps, user);
+    const { partner, sealed } = await requirePaired(deps, user);
+    mustBeSealed(sealed, reaction);
     const row = await findMessage(c);
     if (reaction) {
       const [r] = await sql<{ is_new: boolean }[]>`
@@ -583,7 +670,19 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
         ON CONFLICT (message_id, user_id) DO UPDATE SET reaction = EXCLUDED.reaction
         RETURNING (xmax = 0) AS is_new`;
       if (r!.is_new && row.sender_user_id === partner.id) {
-        await pushMessage(user, partner.id, row.id, row.body ? `Reacted to “${shorten(row.body, 60)}”` : row.voice_ms ? 'Reacted to your voice message' : 'Reacted to your photo', { isNew: false });
+        await pushMessage(
+          user,
+          partner.id,
+          row.id,
+          row.voice_ms
+            ? 'Reacted to your voice message'
+            : row.storage_key && (!row.body || isSealed(row.body))
+              ? 'Reacted to your photo'
+              : isSealed(row.body)
+                ? 'Reacted to your message'
+                : `Reacted to “${shorten(row.body!, 60)}”`,
+          { isNew: false },
+        );
       }
     } else {
       await sql`DELETE FROM message_reactions WHERE message_id = ${row.id} AND user_id = ${user.id}`;
@@ -598,9 +697,11 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     rateLimit(deps, c, `edit:${user.id}`, 60, 60_000);
     const { text } = await body(c, messageEditSchema);
     const row = await findMessage(c);
+    mustBeSealed((await requirePaired(deps, user)).sealed, text);
     if (row.sender_user_id !== user.id) throw new ApiError(403, 'not_yours');
-    if (row.body == null) throw new ApiError(400, 'not_text');
+    if (row.body == null || row.voice_ms != null) throw new ApiError(400, 'not_text');
     await sql`UPDATE messages SET body = ${text}, edited_at = now() WHERE id = ${row.id} AND body <> ${text}`;
+    await nowTrue(deps, row.couple_id, row.id);
     chat.changed(row.couple_id, user.id);
     return c.json(await answerWith(row.id, user));
   });
@@ -610,7 +711,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     if (row.sender_user_id !== c.get('user').id) throw new ApiError(403, 'not_yours');
     await sql`DELETE FROM messages WHERE id = ${row.id}`;
     chat.changed(row.couple_id, row.sender_user_id);
-    await deleteFiles(deps, [row]);
+    await deleteFiles(deps, [row, ...(await dropOriginals(deps, [row.id]))]);
     return c.json({ ok: true });
   });
 

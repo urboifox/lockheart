@@ -18,7 +18,8 @@ export function loadChat(): CachedChat | null {
 
 export function saveChat(chat: CachedChat) {
   try {
-    file().write(JSON.stringify({ ...chat, items: chat.items.slice(0, KEEP) }));
+    // At once: written later, it could bring the messages back after signing out.
+    file().writeSync(JSON.stringify({ ...chat, items: chat.items.slice(0, KEEP) }));
   } catch (err) {
     console.warn('[chat] could not keep the messages', err);
   }

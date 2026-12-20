@@ -58,7 +58,7 @@ export async function saveWidgetDrawing(d: Drawing | null, thumb: Uint8Array | n
     return;
   }
   f.create({ overwrite: true });
-  f.write(thumb);
+  await f.write(thumb);
   const meta: WidgetDrawing = { id: d.id, senderName: d.senderName, createdAt: d.createdAt, width: d.width, height: d.height };
   await setJson(DRAWING_KEY, meta);
 }

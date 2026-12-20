@@ -19,21 +19,28 @@ const PRIVACY = page(
 <p class="muted">Last updated: December 2026</p>
 <p>Lockheart is a private app for two people: you draw something, and it becomes your partner's lock screen.
 This page explains what the app stores and why.</p>
+<h2>What only the two of you can read</h2>
+<p>From version 1.1.0 on, the two of you can turn on end-to-end encryption; couples who pair with it start with it. From then on your messages, photos, voice messages,
+drawings, board, list, answers, the name of your countdown and your location are locked on your phone with a key that only your two phones have.
+Our server stores and passes on what it can't open, and neither can we. If you both lose your phones and your recovery code, nobody can bring it back.</p>
+<p>What you sent before that stays readable on our server until you choose to lock it too. The readable originals are then kept as a safety copy until we delete them.</p>
+<p>The server always sees what it needs to deliver things: who you are paired with, when something is sent, seen or listened to, what kind of thing it is, its size and length,
+your status, your taps and hearts, the date you got together and the countdown's date, and where your finger is while you're both in Touch.</p>
 <h2>What we store</h2>
 <ul>
   <li><b>Account</b>: your username, an optional display name, and your password (stored only as a one-way hash).</li>
   <li><b>Email</b> (optional): only if you add one. It's used to sign you in and to send you codes when you confirm it or forget your password, nothing else. Your partner doesn't see it, and you can remove it in Settings.</li>
   <li><b>Drawings</b>: the drawings and photos you send to your partner, as image files.</li>
-  <li><b>Board, list and chat</b>: the special dates and photos you add to your board, the things you plan to do together, the messages, reactions, photos and voice messages you send each other, whether they arrived and were seen or listened to, and your answers to the question of the day. Details hidden inside photos, such as where they were taken, are removed.</li>
+  <li><b>Board, list and chat</b>: the special dates and photos you add to your board, the things you plan to do together, the messages, reactions, photos and voice messages you send each other, whether they arrived and were seen or listened to, and your answers to the question of the day. Details hidden inside photos, such as where they were taken, are removed on your phone or when they arrive.</li>
   <li><b>Voice messages</b>: the microphone is only on while you record one, and you decide whether to send it. Nothing is recorded in the background.</li>
   <li><b>Status</b>: the feeling or activity you pick. Your partner stops seeing it after a day.</li>
-  <li><b>Location</b> (precise, if you allow it): your phone's last known position, updated when you open the app and sometimes when a drawing arrives. It is stored on our server and used only to show the distance between you and your partner. Your partner sees that distance, never your exact location.</li>
+  <li><b>Location</b> (precise, if you allow it): your phone's last known position, updated when you open the app and sometimes when a drawing arrives. It is used only to show the distance between you and your partner. With end-to-end encryption it is first rounded to about 1 km and locked, and your partner's phone works out the distance; without it, it is stored on our server. Your partner never gets your exact location.</li>
   <li><b>Taps and dates</b>: when you send a "thinking of you" tap, and the dates you set (together since, countdown).</li>
   <li><b>Push token</b>: an identifier so your phone can receive your partner's drawings, taps and messages.</li>
 </ul>
 <h2>Who can see it</h2>
 <p>Only you and the one person you paired with. Images are never public: they're only served to the two of you after sign-in.
-Nothing is sold, used for ads, or shared with anyone else. Push notifications are delivered through Expo and Google Firebase Cloud Messaging, which see only the push token and the notification itself (for a chat message, that includes its text).
+Nothing is sold, used for ads, or shared with anyone else. Push notifications are delivered through Expo and Google Firebase Cloud Messaging, which see only the push token and the notification itself (with end-to-end encryption it only says that a message, photo or drawing came; without it, a chat message's notification includes its text).
 Emails with codes are sent through Resend, which sees your email address and that email.</p>
 <h2>Where it's stored</h2>
 <p>On Lockheart's own server, over encrypted (HTTPS) connections.</p>

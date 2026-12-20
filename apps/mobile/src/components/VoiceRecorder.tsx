@@ -43,6 +43,7 @@ const OPTIONS: RecordingOptions = {
 };
 const CANCEL_AT = 110;
 const LOCK_AT = 80;
+const BACK = { duration: 260, easing: Easing.out(Easing.cubic) };
 /** Levels kept for the moving dots. */
 const ON_SCREEN = 60;
 
@@ -58,7 +59,7 @@ type Props = {
   onRecording: (now: 'on' | 'off' | 'sent') => void;
 };
 
-/** The microphone where the send button is. Hold it and talk; slide left to cancel, up to let go of it. */
+/** The microphone where the send button is. Tap it and it records by itself, or hold it and talk: slide left to cancel, up to let go of it. */
 export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
   const recorder = useAudioRecorder(OPTIONS);
   const [phase, setPhaseState] = useState<Phase>('idle');
@@ -76,6 +77,8 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
   const stopping = useRef<Promise<string | null>>(Promise.resolve(null));
   /** Where your finger went down. The gesture itself only counts from its first move, and a quick slide is mostly that. */
   const from = useRef({ x: 0, y: 0 });
+  /** Your finger already left again. */
+  const tapped = useRef(false);
   const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
   const levels = useSharedValue<number[]>([]);
@@ -85,12 +88,17 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
   const held = useSharedValue(0);
   const blink = useSharedValue(1);
 
+  /** The button glides back to its place, without a bounce. */
+  const settle = () => {
+    held.set(withTiming(0, BACK));
+    x.set(withTiming(0, BACK));
+    y.set(withTiming(0, BACK));
+  };
+
   const calm = () => {
     clearInterval(timer.current);
-    level.set(withTiming(0, { duration: 160 }));
-    held.set(withSpring(0, { damping: 16, stiffness: 220 }));
-    x.set(withTiming(0, { duration: 160 }));
-    y.set(withTiming(0, { duration: 160 }));
+    level.set(withTiming(0, BACK));
+    settle();
     cancelAnimation(blink);
   };
 
@@ -124,6 +132,8 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
   };
 
   const send = async () => {
+    // The second tap of a double tap: it just started.
+    if (now.current === 'locked' && lasted.current < MIN_VOICE_MS) return;
     const length = lasted.current;
     const wave = shrinkWave(all.current);
     const stopped = now.current === 'ready';
@@ -133,7 +143,7 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
     const uri = stopped ? recorder.uri : await stop();
     if (length < MIN_VOICE_MS || !uri) {
       onRecording('off');
-      return toast('Hold to record, let go to send');
+      return toast('That was too short');
     }
     onRecording('sent');
     onSend({ uri, ms: length, wave });
@@ -158,7 +168,7 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
     if (!permission.granted) {
       const asked = permission.canAskAgain ? await withPopup(requestRecordingPermissionsAsync) : permission;
       // Your finger left for the popup, so this one is over either way.
-      return toast(asked.granted ? 'Now hold the microphone and talk' : 'Allow the microphone in your phone’s settings', !asked.granted);
+      return toast(asked.granted ? 'Now tap the microphone and talk' : 'Allow the microphone in your phone’s settings', !asked.granted);
     }
     if (mine !== turn.current) return;
     stopVoice();
@@ -166,9 +176,9 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
     all.current = [];
     levels.set([]);
     setMs(0);
-    setPhase('holding');
+    setPhase(tapped.current ? 'locked' : 'holding');
     Vibration.vibrate(14);
-    held.set(withSpring(1, { damping: 13, stiffness: 210 }));
+    if (!tapped.current) held.set(withSpring(1, { damping: 20, stiffness: 210 }));
     blink.set(1);
     blink.set(withRepeat(withTiming(0.25, { duration: 620, easing: Easing.inOut(Easing.quad) }), -1, true));
     try {
@@ -196,13 +206,22 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
     }
     if (dy < -LOCK_AT) {
       Vibration.vibrate(22);
-      x.set(withTiming(0, { duration: 160 }));
-      y.set(withTiming(0, { duration: 160 }));
-      held.set(withSpring(0, { damping: 16, stiffness: 220 }));
-      setPhase('locked');
+      goOn();
       return true;
     }
     return false;
+  };
+
+  /** Records on without your finger. */
+  const goOn = () => {
+    settle();
+    setPhase('locked');
+  };
+
+  /** Your finger left: after a tap it goes on by itself, after talking it's sent. */
+  const letGo = () => {
+    if (lasted.current < MIN_VOICE_MS) goOn();
+    else void send();
   };
 
   const pan = usePanGesture({
@@ -211,6 +230,7 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
     maxPointers: 1,
     onBegin: (e) => {
       from.current = { x: e.absoluteX, y: e.absoluteY };
+      tapped.current = false;
       void start();
     },
     onUpdate: (e) => {
@@ -223,13 +243,13 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
     },
     // A quick slide can end before its last move was told: where the finger ended up counts.
     onDeactivate: (e) => {
-      if (now.current === 'holding' && !slid(e.absoluteX - from.current.x, e.absoluteY - from.current.y)) void send();
+      if (now.current === 'holding' && !slid(e.absoluteX - from.current.x, e.absoluteY - from.current.y)) letGo();
     },
     // A finger that never moved only gets here.
     onFinalize: () => {
-      if (now.current === 'holding') void send();
+      if (now.current === 'holding') letGo();
       // Let go while it was still starting.
-      else if (now.current === 'idle') turn.current++;
+      else if (now.current === 'idle') tapped.current = true;
     },
   });
 
@@ -308,7 +328,7 @@ export function VoiceRecorder({ bottom, onSend, onRecording }: Props) {
       ) : (
         <GestureDetector gesture={pan}>
           {/* Only the picture goes with your finger: this stays, so holding again right after a cancel works too. */}
-          <View collapsable={false} accessibilityRole="button" accessibilityLabel="Hold to record a voice message">
+          <View collapsable={false} accessibilityRole="button" accessibilityLabel="Record a voice message">
             <Animated.View style={button} pointerEvents="none">
               <Animated.View style={[s.mic, s.halo, halo]} />
               <View style={s.mic}>

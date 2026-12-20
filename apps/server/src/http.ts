@@ -50,7 +50,7 @@ export function requireAuth(deps: Deps): MiddlewareHandler<HonoEnv> {
     const m = /^Bearer\s+(\S+)$/i.exec(header);
     if (!m) throw new ApiError(401, 'unauthorized');
     const rows = await deps.sql<(UserRow & { session_id: string; last_used_at: Date })[]>`
-      SELECT u.id, u.username, u.email, u.display_name, u.couple_id, u.last_lat, u.last_lng, u.location_updated_at,
+      SELECT u.id, u.username, u.email, u.display_name, u.couple_id, u.last_lat, u.last_lng, u.location_updated_at, u.chat_read_at,
              (SELECT email FROM email_codes WHERE user_id = u.id AND purpose = 'verify') AS email_pending,
              s.id AS session_id, s.last_used_at
       FROM sessions s JOIN users u ON u.id = s.user_id

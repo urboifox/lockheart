@@ -1,13 +1,12 @@
 import { BOARD_CARD, type Moment } from '@lockheart/shared';
-import { Image } from 'expo-image';
 import { memo, useLayoutEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, ZoomIn, type SharedValue } from 'react-native-reanimated';
-import { momentImage } from '../lib/moments';
 import { tallText } from '../lib/tall-text';
 import { colors } from '../lib/theme';
 import { formatDate } from '../lib/widget-data';
 import { Icon } from './Icon';
+import { Picture } from './Picture';
 
 /** Which card a finger is dragging and how far, in board units. */
 export type Drag = { id: SharedValue<string>; x: SharedValue<number>; y: SharedValue<number> };
@@ -21,10 +20,10 @@ export const isDark = (hex: string) => {
   return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 120;
 };
 
-type Props = { moment: Moment; headers: Record<string, string>; drag: Drag; isNew: boolean };
+type Props = { moment: Moment; drag: Drag; isNew: boolean };
 
 /** One printed photo pinned to the board. Touches are handled by the board itself. */
-export const BoardCard = memo(function BoardCard({ moment: m, headers, drag, isNew }: Props) {
+export const BoardCard = memo(function BoardCard({ moment: m, drag, isNew }: Props) {
   const x = useSharedValue(m.x);
   const y = useSharedValue(m.y);
 
@@ -59,8 +58,11 @@ export const BoardCard = memo(function BoardCard({ moment: m, headers, drag, isN
     <Animated.View style={[s.slot, style]}>
       <Animated.View entering={isNew ? ZoomIn.delay(350).duration(380) : undefined} style={s.card}>
         {m.photo ? (
-          <Image
-            source={momentImage(m, 'thumb', headers)}
+          <Picture
+            of="moments"
+            id={m.id}
+            size="thumb"
+            version={m.photo.version}
             style={s.photo}
             contentFit="cover"
             transition={180}

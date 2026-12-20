@@ -29,6 +29,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Picture } from '../../components/Picture';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
@@ -45,7 +46,6 @@ import { SwipeToReply } from '../../components/SwipeToReply';
 import { TypingHearts } from '../../components/TypingHearts';
 import { IconButton, Muted } from '../../components/ui';
 import { errorMessage } from '../../lib/api';
-import { API_URL } from '../../lib/config';
 import { formatAgo, formatDay, formatTime } from '../../lib/format';
 import { setChatOpen, useLive } from '../../lib/live';
 import { pickPhoto, pickPhotos } from '../../lib/photo';
@@ -55,7 +55,6 @@ import { tallText } from '../../lib/tall-text';
 import { colors, shadow, space } from '../../lib/theme';
 import { findMagic } from '../../lib/magic';
 import { toast } from '../../lib/toast';
-import { useAuthHeader } from '../../lib/use-auth-header';
 import { useChat, type ChatMessage, type Mark } from '../../lib/use-chat';
 import { useCouple } from '../../lib/use-couple';
 import { clearChatNotifications } from '../../lib/clear-notifications';
@@ -78,7 +77,6 @@ type Selection = { id: string; top: number; height: number; area: number; newest
 export default function Chat() {
   usePauseOnLeave();
   const insets = useSafeAreaInsets();
-  const headers = useAuthHeader();
   const dialog = useDialog();
   const { couple } = useCouple();
   const { partnerStatus } = useLive();
@@ -313,7 +311,7 @@ export default function Chat() {
     }
     const effect = findMagic(m.text);
     const open = m.photo
-      ? setTimeout(() => router.push({ pathname: '/photo', params: { path: `/messages/${m.id}`, key: `message-${m.id}` } }), DOUBLE_TAP_MS)
+      ? setTimeout(() => router.push({ pathname: '/photo', params: { of: 'messages', id: m.id } }), DOUBLE_TAP_MS)
       : effect
         ? setTimeout(() => magic.play(effect), DOUBLE_TAP_MS)
         : undefined;
@@ -429,7 +427,7 @@ export default function Chat() {
             setSelection(null);
           }}
         >
-          {!messages || !headers ? (
+          {!messages ? (
             <View style={s.center}>
               {chat.error ? <Muted>{chat.error}</Muted> : <ActivityIndicator color={colors.rose} size="large" />}
             </View>
@@ -478,7 +476,6 @@ export default function Chat() {
                 return (
                   <Bubble
                     message={item}
-                    headers={headers}
                     day={!older || formatDay(older.createdAt, new Date(today)) !== day ? day : null}
                     first={!older || !sameGroup(older, item)}
                     last={!newer || !sameGroup(item, newer)}
@@ -562,7 +559,6 @@ const sameGroup = (a: ChatMessage, b: ChatMessage) =>
 
 type BubbleProps = {
   message: ChatMessage;
-  headers: Record<string, string>;
   day: string | null;
   first: boolean;
   last: boolean;
@@ -580,7 +576,6 @@ const PHOTO_MAX = { width: 220, height: 280 };
 
 const Bubble = memo(function Bubble({
   message: m,
-  headers,
   day,
   first,
   last,
@@ -643,12 +638,11 @@ const Bubble = memo(function Bubble({
                 </Pressable>
               ) : null}
               {m.photo ? (
-                <Image
-                  source={
-                    m.localUri
-                      ? { uri: m.localUri }
-                      : { uri: `${API_URL}/messages/${m.id}/thumb`, headers, cacheKey: `message-thumb-${m.id}` }
-                  }
+                <Picture
+                  of="messages"
+                  id={m.id}
+                  size="thumb"
+                  localUri={m.localUri}
                   style={{
                     width: Math.max(90, m.photo.width * k),
                     height: Math.max(90, m.photo.height * k),

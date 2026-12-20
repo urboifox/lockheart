@@ -1,6 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
-import { API_URL } from './config';
-import { getToken } from './session';
+import { openFileBytes } from './crypt/vault';
+import { download } from './pictures';
 
 /** Voice messages on the phone: fetched as soon as they arrive, so playing one never has to wait. */
 const folder = () => new Directory(Paths.document, 'voice');
@@ -35,11 +35,9 @@ export function fetchVoice(id: string): Promise<string> {
     ready();
     // Under another name until it's complete, so half a file is never played.
     const part = new File(folder(), `${id}.part`);
-    const token = (await getToken()) ?? '';
-    await File.downloadFileAsync(`${API_URL}/messages/${id}/voice`, part, {
-      headers: { Authorization: `Bearer ${token}` },
-      idempotent: true,
-    });
+    const sound = await openFileBytes({ kind: 'voice', id }, await download(`/messages/${id}/voice`));
+    part.create({ overwrite: true });
+    await part.write(sound);
     await part.move(fileOf(id));
     return fileOf(id).uri;
   })().finally(() => onTheWay.delete(id));

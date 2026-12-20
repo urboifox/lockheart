@@ -1,20 +1,19 @@
 import type { Moment } from '@lockheart/shared';
-import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Picture } from '../../components/Picture';
 import { cardColor, DayNote, HAND } from '../../components/BoardCard';
 import { Icon } from '../../components/Icon';
 import { Button, IconButton, Muted } from '../../components/ui';
 import { Whiteboard } from '../../components/Whiteboard';
 import { errorMessage } from '../../lib/api';
 import { takeBoardFocus } from '../../lib/live';
-import { momentImage, moveMoment, refreshMoments, useMoments } from '../../lib/moments';
+import { moveMoment, refreshMoments, useMoments } from '../../lib/moments';
 import { colors, radius, shadow, space, TAB_BAR_SPACE } from '../../lib/theme';
 import { toast } from '../../lib/toast';
-import { useAuthHeader } from '../../lib/use-auth-header';
 import { usePoll } from '../../lib/use-poll';
 import { formatDate, sinceDate } from '../../lib/widget-data';
 
@@ -22,7 +21,6 @@ const HEADER = 72;
 
 export default function Board() {
   const insets = useSafeAreaInsets();
-  const headers = useAuthHeader();
   const moments = useMoments();
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<'board' | 'list'>('board');
@@ -61,7 +59,7 @@ export default function Board() {
   const empty = moments?.length === 0;
   return (
     <View style={s.screen} onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
-      {!moments || !headers || !size ? (
+      {!moments || !size ? (
         <View style={s.center}>{error ? <Muted>{error}</Muted> : <ActivityIndicator color={colors.rose} size="large" />}</View>
       ) : empty ? (
         <Animated.View entering={FadeIn.duration(300)} style={s.center}>
@@ -82,7 +80,6 @@ export default function Board() {
         <Animated.View key="board" entering={FadeIn.duration(220)} exiting={FadeOut.duration(120)} style={StyleSheet.absoluteFill}>
           <Whiteboard
             moments={pinned}
-            headers={headers}
             size={size}
             inset={inset}
             fitKey={fitKey}
@@ -100,8 +97,11 @@ export default function Board() {
             <Animated.View entering={FadeInDown.delay(Math.min(index, 8) * 35).duration(280)}>
               <Pressable onPress={() => open(m)} style={({ pressed }) => [s.row, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}>
                 {m.photo ? (
-                  <Image
-                    source={momentImage(m, 'thumb', headers)}
+                  <Picture
+                    of="moments"
+                    id={m.id}
+                    size="thumb"
+                    version={m.photo.version}
                     style={s.rowPhoto}
                     contentFit="cover"
                     transition={150}

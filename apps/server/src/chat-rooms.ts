@@ -75,9 +75,9 @@ export class ChatRooms {
   }
 
   /** `userId` saw everything so far; their partner's checks turn pink at once. */
-  async read(coupleId: string, userId: string) {
+  async read(coupleId: string, userId: string, at = new Date()) {
     const [row] = await this.sql<{ chat_read_at: Date; chat_delivered_at: Date }[]>`
-      UPDATE users SET chat_read_at = now(), chat_delivered_at = now() WHERE id = ${userId} AND couple_id = ${coupleId}
+      UPDATE users SET chat_read_at = GREATEST(chat_read_at, ${at}), chat_delivered_at = GREATEST(chat_delivered_at, ${at}) WHERE id = ${userId} AND couple_id = ${coupleId}
       RETURNING chat_read_at, chat_delivered_at`;
     if (row) this.marks(coupleId, userId, row.chat_read_at, row.chat_delivered_at);
   }

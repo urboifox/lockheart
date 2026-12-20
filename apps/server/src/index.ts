@@ -32,7 +32,7 @@ async function main() {
   const app = createApp(deps);
   const stopAnnouncing = startAnnouncing(deps);
 
-  const live = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+  const live = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   const server = serve({ fetch: app.fetch, websocket: { server: live }, port: env.PORT, hostname: '0.0.0.0' }, (info) => {
     console.log(`[lockheart] listening on :${info.port} (storage: ${env.STORAGE_DRIVER})`);
   });

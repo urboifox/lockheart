@@ -1,4 +1,5 @@
 import type { CoupleInfo } from '@lockheart/shared';
+import { File } from 'expo-file-system';
 import { createElement } from 'react';
 import { requestWidgetUpdate, type WidgetInfo } from 'react-native-android-widget';
 import {
@@ -12,7 +13,7 @@ import {
   type WidgetName,
 } from '../widget/widgets';
 import { api } from './api';
-import { API_URL } from './config';
+import { fetchPicture } from './pictures';
 import { syncCountdownReminders } from './reminders';
 import { getToken } from './session';
 import {
@@ -104,9 +105,8 @@ export async function refreshDrawingWidget(): Promise<string | null> {
     const cached = await loadWidgetDrawing();
     if (!drawing) await saveWidgetDrawing(null, null);
     else if (drawing.id !== cached?.id) {
-      const res = await fetch(`${API_URL}/drawings/${drawing.id}/thumb`, { headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) throw new Error(`thumb ${res.status}`);
-      await saveWidgetDrawing(drawing, new Uint8Array(await res.arrayBuffer()));
+      const thumb = new File(await fetchPicture({ of: 'drawings', id: drawing.id, size: 'thumb' }));
+      await saveWidgetDrawing(drawing, await thumb.bytes());
     }
   }
   await renderWidgetsFromCache([WIDGETS.drawing]);

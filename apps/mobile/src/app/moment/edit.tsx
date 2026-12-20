@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Picture } from '../../components/Picture';
 import { cardColor, HAND, isDark } from '../../components/BoardCard';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
@@ -23,12 +24,11 @@ import { Button, IconButton } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { BACKGROUNDS } from '../../lib/drawing';
 import { showOnBoard } from '../../lib/live';
-import { momentImage, putMoment, useMoments } from '../../lib/moments';
+import { putMoment, useMoments } from '../../lib/moments';
 import { pickPhoto } from '../../lib/photo';
 import { downloadMessagePhoto, preparePhoto, type ReadyPhoto } from '../../lib/photo-upload';
 import { colors, pinkCaret, radius, shadow, space } from '../../lib/theme';
 import { toast } from '../../lib/toast';
-import { useAuthHeader } from '../../lib/use-auth-header';
 import { formatDate } from '../../lib/widget-data';
 
 /** Adds a memory (optionally with a title from the list, or a photo from the chat) or edits one. You fill in the photo card itself. */
@@ -37,7 +37,6 @@ export default function EditMoment() {
   const moments = useMoments();
   const existing = params.id ? (moments?.find((m) => m.id === params.id) ?? null) : null;
   const insets = useSafeAreaInsets();
-  const headers = useAuthHeader();
   const dialog = useDialog();
   const { width } = useWindowDimensions();
   const side = Math.min(width - 112, 300);
@@ -98,11 +97,11 @@ export default function EditMoment() {
     if (!name) return toast('Give it a title first');
     setSaving(true);
     try {
-      if (existing && photo) await api.setMomentPhoto(existing.id, photo.uri);
+      if (existing && photo) await api.setMomentPhoto(existing.id, photo);
       else if (existing?.photo && removed) await api.removeMomentPhoto(existing.id);
       const saved = existing
         ? await api.updateMoment(existing.id, { title: name, date, color })
-        : await api.addMoment({ title: name, date, color, photoUri: photo?.uri ?? null });
+        : await api.addMoment({ title: name, date, color, photo });
       putMoment(saved);
       if (existing) return router.back();
       showOnBoard(saved.id);
@@ -137,10 +136,12 @@ export default function EditMoment() {
                 <ActivityIndicator color={colors.rose} />
               ) : photo ? (
                 <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
-              ) : current && headers ? (
-                <Image
-                  source={momentImage(current, 'image', headers)}
-                  placeholder={momentImage(current, 'thumb', headers)}
+              ) : current ? (
+                <Picture
+                  of="moments"
+                  id={current.id}
+                  size="image"
+                  version={current.photo?.version}
                   placeholderContentFit="cover"
                   style={StyleSheet.absoluteFill}
                   contentFit="cover"

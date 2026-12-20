@@ -18,8 +18,8 @@ import {
 } from '@lockheart/shared';
 import type { Deps, HonoEnv } from '../context';
 import { ApiError, body, rateLimit } from '../http';
-import { partnerPushTokens, partnerTapTargets, requirePaired } from '../couples';
-import { streamObject } from '../photos';
+import { deleteFiles, dropOriginals, partnerPushTokens, partnerTapTargets, requirePaired } from '../couples';
+import { isSealedFile, storeSealedPhoto, streamObject } from '../photos';
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 // Used by the history grid and the home screen drawing widget.
@@ -62,6 +62,23 @@ export function drawingRoutes(deps: Deps) {
   // Mounted behind requireAuth in app.ts.
   const app = new Hono<HonoEnv>();
 
+  /** A drawing from before encryption, with a small version made here. */
+  async function storePlain(png: Buffer, coupleId: string, id: string) {
+    const webp = png.toString('latin1', 0, 4) === 'RIFF' && png.toString('latin1', 8, 12) === 'WEBP';
+    if (!webp && !png.subarray(0, 8).equals(PNG_MAGIC)) throw new ApiError(415, 'png_required');
+    let meta: { width: number; height: number };
+    let thumb: Buffer;
+    try {
+      meta = await sharp(png, { limitInputPixels: 4096 * 8192 }).metadata();
+      thumb = await sharp(png).resize({ width: THUMB_WIDTH, withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
+    } catch {
+      throw new ApiError(415, 'invalid_image');
+    }
+    const storage_key = await storage.put(`couples/${coupleId}/${id}.${webp ? 'webp' : 'png'}`, png, webp ? 'image/webp' : 'image/png');
+    const thumb_key = await storage.put(`couples/${coupleId}/${id}_thumb.webp`, thumb, 'image/webp');
+    return { storage_key, thumb_key, width: meta.width, height: meta.height };
+  }
+
   /** A drawing only if it belongs to the caller's couple (otherwise 404, never revealing it exists). */
   async function findOwnDrawing(c: Context<HonoEnv>): Promise<DrawingRow> {
     const user = c.get('user');
@@ -87,7 +104,7 @@ export function drawingRoutes(deps: Deps) {
     async (c) => {
       const user = c.get('user');
       rateLimit(deps, c, `drawings:${user.id}`, 60, 60 * 60_000);
-      const { coupleId, partner } = await requirePaired(deps, user);
+      const { coupleId, partner, sealed } = await requirePaired(deps, user);
 
       let form: Record<string, string | File | (string | File)[]>;
       try {
@@ -103,34 +120,33 @@ export function drawingRoutes(deps: Deps) {
         height: form['height'],
         hasPhoto: form['hasPhoto'] ?? 'false',
         openAt: form['openAt'],
+        id: form['id'],
       });
       if (!fields.success) throw new ApiError(400, 'validation_failed', fields.error.issues);
 
       const openAt = fields.data.openAt ? new Date(fields.data.openAt) : null;
-      if (openAt && (openAt.getTime() <= Date.now() || openAt.getTime() > Date.now() + OPEN_LATER_MAX_MS)) throw new ApiError(400, 'wrong_time');
+      if (openAt && (openAt.getTime() <= Date.now() || openAt.getTime() > Date.now() + OPEN_LATER_MAX_MS))
+        throw new ApiError(400, 'wrong_time');
 
       const png = Buffer.from(await file.arrayBuffer());
-      if (png.length < 8 || !png.subarray(0, 8).equals(PNG_MAGIC)) throw new ApiError(415, 'png_required');
-
-      let meta: Awaited<ReturnType<ReturnType<typeof sharp>["metadata"]>>;
-      let thumb: Buffer;
-      try {
-        meta = await sharp(png, { limitInputPixels: 4096 * 8192 }).metadata();
-        thumb = await sharp(png).resize({ width: THUMB_WIDTH, withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
-      } catch {
-        throw new ApiError(415, 'invalid_image');
+      const id = fields.data.id ?? randomUUID();
+      // The phone is trying again after a lost answer.
+      const [there] = await sql<DrawingRow[]>`
+        SELECT d.*, ${user.display_name}::text AS sender_name FROM drawings d WHERE d.id = ${id}`;
+      if (there) {
+        if (there.sender_user_id !== user.id || there.couple_id !== coupleId) throw new ApiError(409, 'id_taken');
+        return c.json(toDrawing(there, user.id));
       }
-
-      const id = randomUUID();
-      const storageKey = await storage.put(`couples/${coupleId}/${id}.png`, png, 'image/png');
-      const thumbKey = await storage.put(`couples/${coupleId}/${id}_thumb.webp`, thumb, 'image/webp');
+      const locked = isSealedFile(png) ? await storeSealedPhoto(deps, `couples/${coupleId}/${id}`, png, form) : null;
+      if (!locked && sealed) throw new ApiError(409, 'must_be_sealed');
+      const { storage_key: storageKey, thumb_key: thumbKey, width, height } = locked ?? (await storePlain(png, coupleId, id));
 
       // An open-when drawing counts as sent when it opens, so it lands on top of the history and the lock screen then.
       const sentAt = openAt ?? new Date();
       const [row] = await sql<DrawingRow[]>`
         INSERT INTO drawings (id, couple_id, sender_user_id, last_sent_by, storage_key, thumb_key, width, height, has_photo, created_at, sent_at, open_at)
         VALUES (${id}, ${coupleId}, ${user.id}, ${user.id}, ${storageKey}, ${thumbKey},
-                ${meta.width ?? fields.data.width}, ${meta.height ?? fields.data.height}, ${fields.data.hasPhoto},
+                ${width}, ${height}, ${fields.data.hasPhoto},
                 ${sentAt}, ${sentAt}, ${openAt})
         RETURNING *, ${user.display_name}::text AS sender_name`;
 
@@ -238,8 +254,7 @@ export function drawingRoutes(deps: Deps) {
   app.delete('/drawings/:id', async (c) => {
     const row = await findOwnDrawing(c);
     await sql`UPDATE drawings SET deleted_at = now() WHERE id = ${row.id}`;
-    await storage.delete(row.storage_key).catch((e) => console.error('[storage] delete failed', e));
-    await storage.delete(row.thumb_key).catch((e) => console.error('[storage] delete failed', e));
+    await deleteFiles(deps, [row, ...(await dropOriginals(deps, [row.id]))]);
     return c.json({ ok: true });
   });
 

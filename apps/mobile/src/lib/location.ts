@@ -1,6 +1,10 @@
 import * as Location from 'expo-location';
 import { api } from './api';
 import { mayAsk, withPopup } from './ask-once';
+import { getString, setString } from './kv';
+
+/** The last place your partner's phone was told to look at (about a kilometre exact). */
+const PLACE = 'place';
 
 /**
  * Sends the phone's last known position to the server (used only for the distance between you).
@@ -24,7 +28,9 @@ export async function reportLocation({ prompt }: { prompt: boolean }): Promise<b
       );
     }
     if (!pos) return false;
-    await api.putLocation(pos.coords.latitude, pos.coords.longitude);
+    const before = await getString(PLACE);
+    const next = await api.putLocation(pos.coords.latitude, pos.coords.longitude, before);
+    if (next !== before) await setString(PLACE, next);
     return true;
   } catch (err) {
     console.warn('[location]', err);

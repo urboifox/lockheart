@@ -23,7 +23,8 @@ import { emptyDrawing, type DrawState } from '../lib/draw-history';
 import { loadSkImage, renderImage } from '../lib/drawing';
 import { pickPhotos } from '../lib/photo';
 import { getPicks, MAX_PICKS, type PhotoToSend } from '../lib/photo-picks';
-import { preparePhoto, saveJpeg } from '../lib/photo-upload';
+import { preparePhoto } from '../lib/photo-upload';
+import { saveWebp } from '../lib/pictures';
 import { colors, pinkCaret, space } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useKeyboardOpen } from '../lib/use-keyboard-open';
@@ -153,7 +154,7 @@ export default function SendPhotos() {
       picks.map(({ id, uri, image, turned, caption }): PhotoToSend => {
         const state = drawings.current.get(id);
         const touched = turned || !!state?.doc.strokes.length || !!state?.doc.layers.length;
-        return { caption: caption.trim(), make: async () => (image && touched ? saveJpeg(flat(image, state)) : preparePhoto(uri)) };
+        return { caption: caption.trim(), make: async () => (image && touched ? saveWebp(flat(image, state)) : preparePhoto(uri)) };
       }),
     );
     router.back();

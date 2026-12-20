@@ -6,6 +6,7 @@ import type {
   Drawing,
   DrawingsPage,
   Jar,
+  KeysInfo,
   LatestTap,
   Live,
   Me,
@@ -23,9 +24,14 @@ import type {
   TodoUpdate,
   TogetherInput,
 } from '@lockheart/shared';
-import { File, UploadType } from 'expo-file-system';
+import { File, Paths, UploadType } from 'expo-file-system';
 import { API_URL } from './config';
+import type { KeyServer } from './crypt/couple-keys';
+import { lockMoment, lockPlace, openCouple, openMessage, openMessages, openMoment, openPast, openQuestion, openTodo } from './crypt/items';
+import { isEncrypted, lockBytes, lockText, OURS, setKeyServer } from './crypt/vault';
+import { keepPicture, packPicture, type PictureOf, type ReadyPicture } from './pictures';
 import { getToken } from './session';
+import { uuid } from './uuid';
 
 export class ApiRequestError extends Error {
   constructor(
@@ -41,6 +47,11 @@ export class ApiRequestError extends Error {
 let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (fn: (() => void) | null) => {
   onUnauthorized = fn;
+};
+
+let onSealed: (() => void) | null = null;
+export const setSealedHandler = (fn: () => void) => {
+  onSealed = fn;
 };
 
 type RequestOptions = { method?: string; json?: unknown; form?: Record<string, string>; auth?: boolean; timeoutMs?: number };
@@ -80,6 +91,8 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   if (!res.ok) {
     if (res.status === 401 && opts.auth !== false) onUnauthorized?.();
     const body = (data ?? {}) as { error?: string; details?: unknown };
+    // Your partner's phone locked the two of you just now; after this one knows too, it goes through.
+    if (body.error === 'must_be_sealed') onSealed?.();
     throw new ApiRequestError(res.status, body.error ?? `http_${res.status}`, body.details);
   }
   return data as T;
@@ -115,6 +128,8 @@ export function errorMessage(err: unknown): string {
     not_found: 'That’s not there anymore.',
     wrong_time: 'Pick a time that’s still ahead.',
     wrong_date: 'Your phone’s date looks wrong.',
+    must_be_sealed: 'Your chat was just encrypted. Try once more.',
+    partner_asked: 'Your partner’s phone needs the key too. Use your recovery code.',
     already_open: 'You’ve both answered, so it can’t change anymore.',
   };
   return map[err.code] ?? `Something went wrong (${err.code}).`;
@@ -145,18 +160,30 @@ export const api = {
   removeEmail: () => request<Me>('/me/email', { method: 'DELETE' }),
   putPushToken: (token: string | null, tapChannel?: string) =>
     request('/me/push-token', { method: 'PUT', json: { token, ...(tapChannel ? { tapChannel } : {}) } }),
-  putLocation: (lat: number, lng: number) => request('/me/location', { method: 'PUT', json: { lat, lng } }),
+  /** Returns what to pass as `before` the next time. */
+  async putLocation(lat: number, lng: number, before: string | null): Promise<string | null> {
+    if (!(await isEncrypted())) {
+      await request('/me/location', { method: 'PUT', json: { lat, lng } });
+      return null;
+    }
+    const { text, locked, moved } = await lockPlace({ lat, lng }, before);
+    await request('/me/location', { method: 'PUT', json: { place: locked, moved } });
+    return moved ? text : before;
+  },
 
   pairCreate: () => request<PairCreateResponse>('/pair/create', { method: 'POST' }),
   pairJoin: (code: string) => request<Me>('/pair/join', { method: 'POST', json: { code } }),
   pairLeave: () => request<Me>('/pair/leave', { method: 'POST' }),
 
-  couple: () => request<CoupleInfo>('/couple'),
-  setCountdown: (input: CountdownInput) => request('/couple/countdown', { method: 'PUT', json: input }),
+  couple: async () => openCouple(await request<CoupleInfo>('/couple')),
+  setCountdown: async (input: CountdownInput) =>
+    request('/couple/countdown', {
+      method: 'PUT',
+      json: { ...input, label: input.label && (await lockText({ kind: 'countdown', id: '', mine: OURS }, input.label)) },
+    }),
   setTogether: (input: TogetherInput) => request('/couple/together', { method: 'PUT', json: input }),
 
-  drawings: (before?: string) =>
-    request<DrawingsPage>(`/drawings?limit=30${before ? `&before=${encodeURIComponent(before)}` : ''}`),
+  drawings: (before?: string) => request<DrawingsPage>(`/drawings?limit=30${before ? `&before=${encodeURIComponent(before)}` : ''}`),
   drawing: (id: string) => request<Drawing>(`/drawings/${id}`),
   latestDrawing: () => request<{ drawing: Drawing | null }>('/drawings/latest'),
   deleteDrawing: (id: string) => request(`/drawings/${id}`, { method: 'DELETE' }),
@@ -168,70 +195,151 @@ export const api = {
   tap: () => request<{ ok: true; id: string }>('/taps', { method: 'POST', json: { pattern: 'heartbeat' } }),
   latestTap: () => request<LatestTap>('/taps/latest'),
 
-  /** Multipart upload of a PNG file already on disk. */
-  uploadDrawing: (file: File, meta: { width: number; height: number; hasPhoto: boolean; openAt?: Date }) =>
-    upload<Drawing>('/drawings', file, 'image/png', {
-      width: String(meta.width),
-      height: String(meta.height),
+  async uploadDrawing(picture: ReadyPicture, meta: { hasPhoto: boolean; openAt?: Date }) {
+    const id = uuid();
+    const sent = await sendPicture<Drawing>('/drawings', 'drawings', id, picture, {
+      id,
+      width: String(picture.width),
+      height: String(picture.height),
       hasPhoto: String(meta.hasPhoto),
       ...(meta.openAt ? { openAt: meta.openAt.toISOString() } : {}),
-    }),
+    });
+    await keepPicture({ of: 'drawings', id: sent.id, size: 'image' }, picture.uri).catch(() => {});
+    return sent;
+  },
 
   live: () => request<Live>('/live'),
   setStatus: (status: StatusId | null) => request<{ status: Status | null }>('/me/status', { method: 'PUT', json: { status } }),
 
-  todos: () => request<{ items: Todo[] }>('/todos'),
-  addTodo: (title: string) => request<Todo>('/todos', { method: 'POST', json: { title } }),
-  updateTodo: (id: string, input: TodoUpdate) => request<Todo>(`/todos/${id}`, { method: 'PUT', json: input }),
+  async todos() {
+    const { items } = await request<{ items: Todo[] }>('/todos');
+    return { items: await Promise.all(items.map(openTodo)) };
+  },
+  async addTodo(title: string) {
+    const id = uuid();
+    return openTodo(
+      await request<Todo>('/todos', { method: 'POST', json: { id, title: await lockText({ kind: 'todo', id, mine: OURS }, title) } }),
+    );
+  },
+  async updateTodo(id: string, { title, done }: TodoUpdate) {
+    const json = { done, ...(title == null ? {} : { title: await lockText({ kind: 'todo', id, mine: OURS }, title) }) };
+    return openTodo(await request<Todo>(`/todos/${id}`, { method: 'PUT', json }));
+  },
   deleteTodo: (id: string) => request(`/todos/${id}`, { method: 'DELETE' }),
 
-  moments: () => request<{ items: Moment[] }>('/moments'),
-  async addMoment(input: { title: string; date: string; color: string; photoUri: string | null }): Promise<Moment> {
-    const { photoUri, ...fields } = input;
-    if (photoUri) return upload<Moment>('/moments', new File(photoUri), 'image/jpeg', fields);
-    return request<Moment>('/moments', { method: 'POST', form: fields });
+  async moments() {
+    const { items } = await request<{ items: Moment[] }>('/moments');
+    return {
+      items: (await Promise.all(items.map(openMoment))).sort(
+        (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
+      ),
+    };
   },
-  updateMoment: (id: string, input: MomentUpdate) => request<Moment>(`/moments/${id}`, { method: 'PUT', json: input }),
-  setMomentPhoto: (id: string, uri: string) => upload<Moment>(`/moments/${id}/photo`, new File(uri), 'image/jpeg', {}, 'PUT'),
-  removeMomentPhoto: (id: string) => request<Moment>(`/moments/${id}/photo`, { method: 'DELETE' }),
+  async addMoment({ photo, ...secret }: { title: string; date: string; color: string; photo: ReadyPicture | null }): Promise<Moment> {
+    const id = uuid();
+    const fields = { id, ...(await lockMoment(id, secret)) };
+    return openMoment(
+      photo
+        ? await sendPicture<Moment>('/moments', 'moments', id, photo, fields)
+        : await request<Moment>('/moments', { method: 'POST', form: fields }),
+    );
+  },
+  updateMoment: async (id: string, secret: { title: string; date: string; color: string }) =>
+    openMoment(await request<Moment>(`/moments/${id}`, { method: 'PUT', json: await lockMoment(id, secret) })),
+  moveMoment: async (id: string, position: NonNullable<MomentUpdate['position']>) =>
+    openMoment(await request<Moment>(`/moments/${id}`, { method: 'PUT', json: { position } })),
+  setMomentPhoto: async (id: string, photo: ReadyPicture) =>
+    openMoment(await sendPicture<Moment>(`/moments/${id}/photo`, 'moments', id, photo, {}, 'PUT')),
+  removeMomentPhoto: async (id: string) => openMoment(await request<Moment>(`/moments/${id}/photo`, { method: 'DELETE' })),
   deleteMoment: (id: string) => request(`/moments/${id}`, { method: 'DELETE' }),
 
-  messages: (opts: { before?: string; here?: boolean } = {}) =>
-    request<MessagesPage>(`/messages${opts.before ? `?before=${encodeURIComponent(opts.before)}` : opts.here ? '?here=1' : ''}`),
-  sendMessage: (id: string, text: string, replyTo?: string) =>
-    request<Message>('/messages', { method: 'POST', json: { id, text, replyTo } }),
-  sendPhoto: (id: string, uri: string, caption: string | null, replyTo?: string) =>
-    upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id, ...(caption ? { text: caption } : {}), ...(replyTo ? { replyTo } : {}) }),
-  sendVoice: (id: string, uri: string, voice: { ms: number; wave: number[] }, replyTo?: string) =>
-    upload<Message>('/messages/voice', new File(uri), 'audio/mp4', {
+  /** `read`: whatever comes back is on your screen, so it counts as seen right away. */
+  messages: async (opts: { before?: string; here?: boolean; read?: boolean } = {}) =>
+    openMessages(
+      await request<MessagesPage>(
+        `/messages${opts.before ? `?before=${encodeURIComponent(opts.before)}` : opts.here ? `?here=1${opts.read ? '&read=1' : ''}` : ''}`,
+      ),
+    ),
+  sendMessage: async (id: string, text: string, replyTo?: string) =>
+    openMessage(
+      await request<Message>('/messages', {
+        method: 'POST',
+        json: { id, text: await lockText({ kind: 'text', id, mine: true }, text), replyTo },
+      }),
+    ),
+  async sendPhoto(id: string, photo: ReadyPicture, caption: string | null, replyTo?: string) {
+    const text = caption && (await lockText({ kind: 'text', id, mine: true }, caption));
+    const sent = await sendPicture<Message>('/messages/photo', 'messages', id, photo, {
       id,
-      ms: String(Math.round(voice.ms)),
-      wave: JSON.stringify(voice.wave),
+      ...(text ? { text } : {}),
       ...(replyTo ? { replyTo } : {}),
-    }),
+    });
+    // Both sizes are the one you have: it isn't downloaded again, and looks at least as good.
+    for (const size of ['image', 'thumb'] as const) await keepPicture({ of: 'messages', id, size }, photo.uri).catch(() => {});
+    return openMessage(sent);
+  },
+  async sendVoice(id: string, uri: string, voice: { ms: number; wave: number[] }, replyTo?: string) {
+    const fields = { id, ms: String(Math.round(voice.ms)), ...(replyTo ? { replyTo } : {}) };
+    const wave = JSON.stringify(voice.wave);
+    if (!(await isEncrypted())) return upload<Message>('/messages/voice', new File(uri), 'audio/mp4', { ...fields, wave });
+    const locked = new File(Paths.cache, `${uuid()}.sealed`);
+    try {
+      locked.create({ overwrite: true });
+      await locked.write(await lockBytes({ kind: 'voice', id, mine: true }, await new File(uri).bytes()));
+      const text = await lockText({ kind: 'wave', id, mine: true }, wave);
+      return await openMessage(await upload<Message>('/messages/voice', locked, 'application/octet-stream', { ...fields, text }));
+    } finally {
+      if (locked.exists) locked.delete();
+    }
+  },
   playedVoice: (id: string) => request(`/messages/${id}/played`, { method: 'PUT' }),
-  react: (id: string, reaction: Reaction | null) => request<Message>(`/messages/${id}/reaction`, { method: 'PUT', json: { reaction } }),
-  saveMessage: (id: string, saved: boolean) => request<Message>(`/messages/${id}/saved`, { method: 'PUT', json: { saved } }),
-  savedMessages: (before?: string) => request<SavedMessagesPage>(`/messages/saved${before ? `?before=${before}` : ''}`),
+  react: async (id: string, reaction: Reaction | null) =>
+    openMessage(
+      await request<Message>(`/messages/${id}/reaction`, {
+        method: 'PUT',
+        json: { reaction: reaction && (await lockText({ kind: 'reaction', id, mine: true }, reaction)) },
+      }),
+    ),
+  saveMessage: async (id: string, saved: boolean) =>
+    openMessage(await request<Message>(`/messages/${id}/saved`, { method: 'PUT', json: { saved } })),
+  savedMessages: async (before?: string) =>
+    openMessages(await request<SavedMessagesPage>(`/messages/saved${before ? `?before=${before}` : ''}`)),
   messagesArrived: () => request('/messages/arrived', { method: 'PUT' }),
   leaveChat: () => request('/messages/away', { method: 'PUT' }),
   readMessages: () => request('/messages/read', { method: 'PUT' }),
-  editMessage: (id: string, text: string) => request<Message>(`/messages/${id}`, { method: 'PUT', json: { text } }),
+  editMessage: async (id: string, text: string) =>
+    openMessage(
+      await request<Message>(`/messages/${id}`, { method: 'PUT', json: { text: await lockText({ kind: 'text', id, mine: true }, text) } }),
+    ),
   deleteMessage: (id: string) => request(`/messages/${id}`, { method: 'DELETE' }),
 
   jar: () => request<Jar>('/jar'),
   callForJar: () => request('/jar/call', { method: 'POST' }),
   callForKiss: () => request('/kiss/call', { method: 'POST' }),
 
-  question: (day: string) => request<DailyQuestion>(`/question?day=${day}`),
-  answerQuestion: (day: string, answer: string) => request<DailyQuestion>('/question', { method: 'PUT', json: { day, answer } }),
-  pastQuestions: ({ saved, before }: { saved: boolean; before?: string }) =>
-    request<PastQuestionsPage>(`/question/past?limit=30${saved ? '&saved=1' : ''}${before ? `&before=${before}` : ''}`),
+  question: async (day: string) => openQuestion(await request<DailyQuestion>(`/question?day=${day}`)),
+  answerQuestion: async (day: string, answer: string) =>
+    openQuestion(
+      await request<DailyQuestion>('/question', {
+        method: 'PUT',
+        json: { day, answer: await lockText({ kind: 'answer', id: day, mine: true }, answer) },
+      }),
+    ),
+  async pastQuestions({ saved, before }: { saved: boolean; before?: string }) {
+    const page = await request<PastQuestionsPage>(`/question/past?limit=30${saved ? '&saved=1' : ''}${before ? `&before=${before}` : ''}`);
+    return { ...page, items: await Promise.all(page.items.map(openPast)) };
+  },
   saveAnswers: (day: string, saved: boolean) => request(`/question/${day}/saved`, { method: 'PUT', json: { saved } }),
 };
 
 /** Multipart upload of an image file already on disk, plus text fields. */
-async function upload<T>(path: string, file: File, mimeType: string, parameters: Record<string, string>, httpMethod: 'POST' | 'PUT' = 'POST'): Promise<T> {
+export async function upload<T>(
+  path: string,
+  file: File,
+  mimeType: string,
+  parameters: Record<string, string>,
+  httpMethod: 'POST' | 'PUT' = 'POST',
+): Promise<T> {
   const token = await getToken();
   let result;
   try {
@@ -249,13 +357,36 @@ async function upload<T>(path: string, file: File, mimeType: string, parameters:
   const data = safeJson(result.body) as (T & { error?: string; details?: unknown }) | null;
   if (result.status < 200 || result.status >= 300) {
     if (result.status === 401) onUnauthorized?.();
+    if (data?.error === 'must_be_sealed') onSealed?.();
     throw new ApiRequestError(result.status, data?.error ?? `http_${result.status}`, data?.details);
   }
   return data as T;
 }
 
-/** URL + headers for authenticated image loading (expo-image `source`). */
-export async function imageSource(drawingId: string, kind: 'image' | 'thumb') {
-  const token = await getToken();
-  return { uri: `${API_URL}/drawings/${drawingId}/${kind}`, headers: { Authorization: `Bearer ${token ?? ''}` } };
+/** A picture that's ready, with its text fields: locked if the two of you are encrypted. */
+async function sendPicture<T>(
+  path: string,
+  of: PictureOf,
+  id: string,
+  picture: ReadyPicture,
+  fields: Record<string, string>,
+  method?: 'POST' | 'PUT',
+) {
+  const pack = await packPicture(of, id, picture);
+  try {
+    return await upload<T>(path, pack.file, 'image/webp', { ...fields, ...pack.fields }, method);
+  } finally {
+    pack.done();
+  }
 }
+
+export const keyServer: KeyServer & { seal: () => Promise<unknown>; cancel: () => Promise<unknown> } = {
+  info: () => request<KeysInfo>('/keys'),
+  phone: (open) => request('/keys/phone', { method: 'PUT', json: { open } }),
+  ask: (promise) => request('/keys/handover', { method: 'POST', json: { promise } }),
+  hello: (hello) => request('/keys/handover', { method: 'PUT', json: hello }),
+  create: (keys) => request('/keys', { method: 'POST', json: keys }),
+  seal: () => request('/keys/seal', { method: 'POST' }),
+  cancel: () => request('/keys/handover', { method: 'DELETE' }),
+};
+setKeyServer(keyServer);

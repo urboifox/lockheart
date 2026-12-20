@@ -8,6 +8,7 @@ import { parsePushData } from '../background/push-data';
 import { api } from './api';
 import { useAuth } from './auth';
 import { checkMissedPush } from './bg-health';
+import { forgetKeys, refreshKeys } from './keys-state';
 import { setLive, showOnBoard } from './live';
 import { syncLatestDrawing } from './lockscreen';
 import { reportLocation } from './location';
@@ -44,6 +45,7 @@ export function useAppSync() {
   const signedIn = status === 'signedIn';
   const paired = signedIn && me.paired;
   const pushRegistered = useRef(false);
+  const keysMark = useRef('');
 
   // Channels exist from the very first launch.
   useEffect(() => {
@@ -79,6 +81,18 @@ export function useAppSync() {
     };
   }, [signedIn, paired]);
 
+  // The couple's key, before anything is shown or sent.
+  useEffect(() => {
+    if (!paired) return forgetKeys();
+    keysMark.current = '';
+    void refreshKeys(me);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void refreshKeys();
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new name isn't a new key
+  }, [paired, me?.id, me?.coupleId]);
+
   // Live check while the app is in the foreground.
   useEffect(() => {
     if (!paired) return;
@@ -92,7 +106,11 @@ export function useAppSync() {
       const justOpened = first;
       first = false;
       try {
-        const { tap, unread, partnerStatus, jar } = await api.live();
+        const { tap, unread, partnerStatus, jar, keys } = await api.live();
+        if (keys !== keysMark.current) {
+          keysMark.current = keys;
+          void refreshKeys();
+        }
         setLive({ unread, partnerStatus, jar });
         if (tap && tap.id !== (await getLastSeenTap())) {
           await markTapSeen(tap.id);

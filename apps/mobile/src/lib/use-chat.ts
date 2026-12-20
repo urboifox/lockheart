@@ -8,6 +8,7 @@ import { onChatPing } from './live';
 import type { PhotoToSend } from './photo-picks';
 import { toast } from './toast';
 import { usePoll } from './use-poll';
+import { openMessage } from './crypt/items';
 import { useSocket } from './use-socket';
 import { uuid } from './uuid';
 import { canVoice } from './voice';
@@ -19,8 +20,8 @@ export type ChatMessage = Message & { state?: 'sending' | 'failed'; localUri?: s
 /** How far your own message got. `waiting`: not on the server yet. */
 export type Mark = 'waiting' | 'sent' | 'arrived' | 'seen';
 
-/** This long the checks may be ahead of the server's answer. After that they show what's really known. */
-const TRUST_MS = 4000;
+/** One check stays at least this long before it can turn pink, or with both of you in the chat you'd never see it. */
+const SENT_MS = 900;
 
 const POLL_MS = 3000;
 /** While you write, your partner's phone hears it again this often. */
@@ -54,10 +55,10 @@ export function useChat() {
   const [partnerReadAt, setPartnerReadAt] = useState<string | null>(cached?.readAt ?? null);
   const [partnerDeliveredAt, setPartnerDeliveredAt] = useState<string | null>(cached?.deliveredAt ?? null);
   const [partnerHere, setPartnerHere] = useState(false);
-  /** The same over the live line, so it's right at once. `looking`: the newest message is on their screen. */
-  const [partnerLive, setPartnerLive] = useState({ here: false, looking: false });
-  /** What the checks of messages you just sent show until the server answers: it nearly always goes that way. */
-  const [trusted, setTrusted] = useState<Record<string, Mark>>({});
+  /** The same over the live line, so it's right at once. */
+  const [partnerLive, setPartnerLive] = useState(false);
+  /** Messages that were sent just now: one check, whatever your partner did already. */
+  const [justSent, setJustSent] = useState<Record<string, true>>({});
   /** The newest message when the chat was opened. Newer ones move in, these are just there. */
   const [openedAt, setOpenedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +74,7 @@ export function useChat() {
   /** Scrolled up: new messages aren't on your screen, so they're not seen yet. */
   const away = useRef(false);
   const queue = useRef(Promise.resolve());
+  const arriving = useRef(Promise.resolve());
 
   // Before usePoll below, so its first request already says you're here.
   useFocusEffect(
@@ -113,27 +115,31 @@ export function useChat() {
       event: (event) => {
         if (event.type === 'typing') return setPartnerDoes(!event.typing ? null : event.recording ? 'recording' : 'typing');
         if (event.type === 'message') {
-          // Answers already on their way don't have it yet.
-          version.current++;
-          setItems((prev) => prev && [event.message, ...prev.filter((m) => m.id !== event.message.id)]);
-          setPartnerDoes(null);
-          newestTheirs.current = event.message.id;
-          if (looking()) {
-            lastRead.current = event.message.id;
-            say({ read: true });
-          }
+          // One after the other: a short one isn't opened before a long one that came first.
+          arriving.current = arriving.current.then(async () => {
+            const message = await openMessage(event.message);
+            // Answers already on their way don't have it yet.
+            version.current++;
+            setItems((prev) => prev && [message, ...prev.filter((m) => m.id !== message.id)]);
+            setPartnerDoes(null);
+            newestTheirs.current = message.id;
+            if (looking()) {
+              lastRead.current = message.id;
+              say({ read: true });
+            }
+          });
           return;
         }
         if (event.type === 'marks') {
           setPartnerReadAt(event.readAt);
           return setPartnerDeliveredAt(event.deliveredAt);
         }
-        if (event.type === 'here') return setPartnerLive({ here: event.here, looking: event.looking });
+        if (event.type === 'here') return setPartnerLive(event.here);
         void latest.current();
       },
       lost: () => {
         setPartnerDoes(null);
-        setPartnerLive({ here: false, looking: false });
+        setPartnerLive(false);
       },
     },
   );
@@ -155,7 +161,7 @@ export function useChat() {
     const v = version.current;
     const n = ++asked.current;
     try {
-      const page = await api.messages({ here: inChat() });
+      const page = await api.messages({ here: inChat(), read: looking() });
       setError(null);
       setPartnerHere(page.partnerHere && inChat());
       // A message was sent or deleted while this was loading: it may be missing here, so skip it.
@@ -276,9 +282,11 @@ export function useChat() {
           msg.localUri && msg.voice
             ? await api.sendVoice(msg.id, msg.localUri, msg.voice, msg.replyTo?.id)
             : msg.localUri
-              ? await api.sendPhoto(msg.id, msg.localUri, msg.text, msg.replyTo?.id)
+              ? await api.sendPhoto(msg.id, { uri: msg.localUri, ...msg.photo! }, msg.text, msg.replyTo?.id)
               : await api.sendMessage(msg.id, msg.text!, msg.replyTo?.id);
         version.current++;
+        setJustSent((prev) => ({ ...prev, [sent.id]: true }));
+        setTimeout(() => setJustSent(({ [sent.id]: _, ...rest }) => rest), SENT_MS);
         setItems((prev) => [sent, ...(prev ?? []).filter((m) => m.id !== sent.id)]);
         setOutbox((prev) => prev.filter((m) => m.id !== msg.id));
       } catch (err) {
@@ -304,11 +312,6 @@ export function useChat() {
     if (part.localUri) setLocalUris((prev) => ({ ...prev, [msg.id]: part.localUri! }));
     if (part.voice && part.localUri) void keepVoice(msg.id, part.localUri).catch(() => {});
     setOutbox((prev) => [msg, ...prev]);
-    // With the line open it's as good as there. If it isn't after all, the checks go back to what's true.
-    if (line === 'open' && !part.localUri) {
-      setTrusted((prev) => ({ ...prev, [msg.id]: partnerLive.looking ? 'seen' : 'sent' }));
-      setTimeout(() => setTrusted(({ [msg.id]: _, ...rest }) => rest), TRUST_MS);
-    }
     deliver(msg);
   };
   const sendText = (text: string, replyTo: ChatMessage['replyTo']) => {
@@ -413,15 +416,15 @@ export function useChat() {
   ];
   const isNew = (m: ChatMessage) => !!m.state || (openedAt != null && m.createdAt > openedAt);
   const marks = (m: ChatMessage): Mark => {
-    const hope = trusted[m.id];
-    if (m.state) return hope ?? 'waiting';
-    if (hope === 'seen' || (partnerReadAt && partnerReadAt >= m.createdAt)) return 'seen';
+    if (m.state) return 'waiting';
+    if (justSent[m.id]) return 'sent';
+    if (partnerReadAt && partnerReadAt >= m.createdAt) return 'seen';
     return partnerDeliveredAt && partnerDeliveredAt >= m.createdAt ? 'arrived' : 'sent';
   };
   return {
     messages,
     marks,
-    partnerHere: partnerHere || partnerLive.here,
+    partnerHere: partnerHere || partnerLive,
     setAway,
     partnerDoes,
     tellTyping,

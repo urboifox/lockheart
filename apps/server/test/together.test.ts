@@ -159,6 +159,15 @@ describe('chat', () => {
     expect((await t.req('GET', '/live', { token: b.token })).data.unread).toBe(0);
     const seen = (await t.req('GET', '/messages', { token: a.token })).data;
     expect(seen.partnerReadAt >= seen.items[0].createdAt).toBe(true);
+    // Opening the chat says it in the same go as fetching.
+    const next = randomUUID();
+    await t.req('POST', '/messages', { token: a.token, json: { id: next, text: 'and?' } });
+    await t.req('GET', '/messages?here=1', { token: b.token });
+    expect((await t.req('GET', '/live', { token: b.token })).data.unread).toBe(1);
+    await t.req('GET', '/messages?here=1&read=1', { token: b.token });
+    expect((await t.req('GET', '/live', { token: b.token })).data.unread).toBe(0);
+    const again = (await t.req('GET', '/messages', { token: a.token })).data;
+    expect(again.partnerReadAt >= again.items[0].createdAt).toBe(true);
     // Someone else's id can't be taken over.
     expect((await t.req('POST', '/messages', { token: b.token, json: { id, text: 'hi' } })).status).toBe(409);
   });

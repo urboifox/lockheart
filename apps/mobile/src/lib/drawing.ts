@@ -1,8 +1,6 @@
-import { MAX_DRAWING_BYTES } from '@lockheart/shared';
 import {
   BlendMode,
   BlurStyle,
-  ImageFormat,
   matchFont,
   PaintStyle,
   Skia,
@@ -12,7 +10,7 @@ import {
   type SkFont,
   type SkImage,
 } from '@shopify/react-native-skia';
-import { File, Paths } from 'expo-file-system';
+import { DRAWING_QUALITY, saveWebp, type ReadyPicture } from './pictures';
 
 export type Point = { x: number; y: number };
 
@@ -202,12 +200,6 @@ type RenderOptions = {
   outWidth: number;
 };
 
-/** The drawing as PNG bytes. */
-export function renderPng(opts: RenderOptions): { bytes: Uint8Array; width: number; height: number } {
-  const image = renderImage(opts);
-  return { bytes: image.encodeToBytes(ImageFormat.PNG, 100), width: image.width(), height: image.height() };
-}
-
 /** Renders the drawing offscreen at `outWidth` px wide (keeping the on-screen aspect ratio), with the photos underneath. */
 export function renderImage(opts: RenderOptions): SkImage {
   const { strokes, canvasWidth, canvasHeight, layers, background, outWidth } = opts;
@@ -312,28 +304,9 @@ function drawStroke(canvas: SkCanvas, s: Stroke) {
   }
 }
 
-/**
- * Exports to a PNG file in the cache, about 1080 px wide. Photos can make PNGs big, so if the
- * file would exceed the server's 5 MB limit it retries at smaller widths.
- */
-export async function exportDrawingFile(opts: {
-  strokes: Stroke[];
-  canvasWidth: number;
-  canvasHeight: number;
-  layers: Layer[];
-  background: string;
-}): Promise<{ file: File; width: number; height: number }> {
-  const limit = MAX_DRAWING_BYTES - 64 * 1024;
-  for (const outWidth of [OUTPUT_WIDTH, 960, 840, 720, 600]) {
-    const { bytes, width, height } = renderPng({ ...opts, outWidth });
-    if (bytes.length > limit && outWidth !== 600) continue;
-    const file = new File(Paths.cache, `drawing-${Date.now()}.png`);
-    file.create({ overwrite: true });
-    await file.write(bytes);
-    return { file, width, height };
-  }
-  throw new Error('unreachable');
-}
+/** The finished drawing as a WebP file in the cache, about 1080 px wide. A drawing on a photo used to be several MB as a PNG. */
+export const exportDrawingFile = (opts: Omit<RenderOptions, 'outWidth'>): Promise<ReadyPicture> =>
+  saveWebp(renderImage({ ...opts, outWidth: OUTPUT_WIDTH }), DRAWING_QUALITY);
 
 /** Longest side kept for photos: plenty for a ~1080 px drawing, and keeps several photos light on memory. */
 const MAX_PHOTO_SIDE = 2048;

@@ -1,3 +1,4 @@
+import { File as CacheFile } from 'expo-file-system';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -283,7 +284,7 @@ export default function Draw() {
     if (!canvasSize.width) return;
     setSending(true);
     try {
-      const { file, width, height } = await exportDrawingFile({
+      const picture = await exportDrawingFile({
         strokes,
         canvasWidth: canvasSize.width,
         canvasHeight: canvasSize.height,
@@ -291,10 +292,10 @@ export default function Draw() {
         background,
       });
       try {
-        await api.uploadDrawing(file, { width, height, hasPhoto, openAt });
+        await api.uploadDrawing(picture, { hasPhoto, openAt });
       } finally {
         try {
-          file.delete();
+          new CacheFile(picture.uri).delete();
         } catch {}
       }
       if (openAt) toast(`Saved. It opens ${formatOpens(openAt.toISOString())}`, true);

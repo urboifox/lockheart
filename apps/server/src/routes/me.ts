@@ -1,8 +1,29 @@
 import { Hono } from 'hono';
-import { countdownSchema, deleteAccountSchema, togetherSchema, locationSchema, pairJoinSchema, pushTokenSchema, setEmailSchema, updateMeSchema, verifyEmailSchema } from '@lockheart/shared';
+import { z } from 'zod';
+import {
+  countdownSchema,
+  deleteAccountSchema,
+  togetherSchema,
+  locationSchema,
+  placeSchema,
+  pairJoinSchema,
+  pushTokenSchema,
+  setEmailSchema,
+  updateMeSchema,
+  verifyEmailSchema,
+} from '@lockheart/shared';
 import type { CoupleInfo } from '@lockheart/shared';
 import type { Deps, HonoEnv, UserRow } from '../context';
-import { coupleMembers, deleteFiles, notifyCoupleUpdated, toStatus, type StoredFiles } from '../couples';
+import {
+  coupleMembers,
+  deleteFiles,
+  dropOriginals,
+  mustBeSealed,
+  nowTrue,
+  notifyCoupleUpdated,
+  toStatus,
+  type StoredFiles,
+} from '../couples';
 import { daysUntil, haversineKm } from '../geo';
 import { sendCode, useCode } from '../email-codes';
 import { ApiError, body, rateLimit, toMe } from '../http';
@@ -20,7 +41,8 @@ async function deleteCoupleIfEmpty(deps: Deps, coupleId: string) {
   const files = await deps.sql<StoredFiles[]>`
     SELECT storage_key, thumb_key FROM drawings WHERE couple_id = ${coupleId} AND deleted_at IS NULL
     UNION ALL SELECT storage_key, thumb_key FROM moments WHERE couple_id = ${coupleId}
-    UNION ALL SELECT storage_key, thumb_key FROM messages WHERE couple_id = ${coupleId}`;
+    UNION ALL SELECT storage_key, thumb_key FROM messages WHERE couple_id = ${coupleId}
+    UNION ALL SELECT was->>'storage_key', was->>'thumb_key' FROM originals WHERE couple_id = ${coupleId}`;
   await deps.sql`DELETE FROM couples WHERE id = ${coupleId}`;
   await deleteFiles(deps, files);
 }
@@ -40,7 +62,15 @@ export function meRoutes(deps: Deps) {
     const [row] = await sql<{ password_hash: string }[]>`SELECT password_hash FROM users WHERE id = ${user.id}`;
     if (!row || !(await verifyPassword(row.password_hash, password))) throw new ApiError(401, 'invalid_credentials');
 
+    const gone = await sql<{ id: string }[]>`
+      SELECT id::text FROM drawings WHERE sender_user_id = ${user.id} UNION ALL SELECT id::text FROM moments WHERE created_by = ${user.id}
+      UNION ALL SELECT id::text FROM messages WHERE sender_user_id = ${user.id} UNION ALL SELECT id::text FROM todos WHERE created_by = ${user.id}
+      UNION ALL SELECT day || '/' || user_id FROM answers WHERE user_id = ${user.id}`;
     const files: StoredFiles[] = [
+      ...(await dropOriginals(
+        deps,
+        gone.map((g) => g.id),
+      )),
       ...(await sql<StoredFiles[]>`DELETE FROM drawings WHERE sender_user_id = ${user.id} RETURNING storage_key, thumb_key`),
       ...(await sql<StoredFiles[]>`DELETE FROM moments WHERE created_by = ${user.id} RETURNING storage_key, thumb_key`),
       ...(await sql<StoredFiles[]>`DELETE FROM messages WHERE sender_user_id = ${user.id} RETURNING storage_key, thumb_key`),
@@ -135,14 +165,21 @@ export function meRoutes(deps: Deps) {
   });
 
   app.put('/me/location', async (c) => {
-    const { lat, lng } = await body(c, locationSchema);
     const user = c.get('user');
+    const input = await body(c, z.union([placeSchema, locationSchema]));
+    if ('place' in input) {
+      // The readable one goes: from now on only the phones know.
+      await sql`UPDATE users SET place = ${input.place}, last_lat = NULL, last_lng = NULL, location_updated_at = now() WHERE id = ${user.id}`;
+      if (input.moved && user.couple_id) await notifyCoupleUpdated(deps, user.couple_id, user.id);
+      return c.json({ ok: true });
+    }
+    const { lat, lng } = input;
+    if (user.couple_id && (await coupleMembers(deps, user.couple_id)).some((m) => m.sealed)) throw new ApiError(409, 'must_be_sealed');
     await sql`
       UPDATE users SET last_lat = ${lat}, last_lng = ${lng}, location_updated_at = now()
       WHERE id = ${user.id}`;
     // Tell the partner's phone to refresh its distance widget, but only when the move is noticeable.
-    const moved =
-      user.last_lat == null || user.last_lng == null || haversineKm(user.last_lat, user.last_lng, lat, lng) >= MOVE_NOTIFY_KM;
+    const moved = user.last_lat == null || user.last_lng == null || haversineKm(user.last_lat, user.last_lng, lat, lng) >= MOVE_NOTIFY_KM;
     if (moved && user.couple_id) await notifyCoupleUpdated(deps, user.couple_id, user.id);
     return c.json({ ok: true });
   });
@@ -208,9 +245,7 @@ export function meRoutes(deps: Deps) {
     if (partner) {
       const tokens = await sql<{ expo_push_token: string }[]>`
         SELECT expo_push_token FROM sessions WHERE user_id = ${partner.id} AND expo_push_token IS NOT NULL`;
-      await deps.pusher.send(
-        tokens.map((t) => ({ to: t.expo_push_token, data: { type: 'paired' }, priority: 'high' as const })),
-      );
+      await deps.pusher.send(tokens.map((t) => ({ to: t.expo_push_token, data: { type: 'paired' }, priority: 'high' as const })));
     }
     return c.json(toMe({ ...user, couple_id: coupleId }, true));
   });
@@ -218,7 +253,8 @@ export function meRoutes(deps: Deps) {
   app.post('/pair/leave', async (c) => {
     const user = c.get('user');
     if (!user.couple_id) return c.json(toMe(user, false));
-    await sql`UPDATE users SET couple_id = NULL, status = NULL, status_at = NULL, chat_read_at = NULL, chat_delivered_at = NULL WHERE id = ${user.id}`;
+    await sql`UPDATE users SET couple_id = NULL, status = NULL, status_at = NULL, chat_read_at = NULL, chat_delivered_at = NULL, key_open = NULL, place = NULL WHERE id = ${user.id}`;
+    await sql`DELETE FROM key_handovers WHERE couple_id = ${user.couple_id}`;
     await deleteCoupleIfEmpty(deps, user.couple_id);
     return c.json(toMe({ ...user, couple_id: null }, false));
   });
@@ -229,7 +265,13 @@ export function meRoutes(deps: Deps) {
     const user = c.get('user');
     if (!user.couple_id) throw new ApiError(404, 'not_paired');
     const [couple] = await sql<
-      { id: string; pair_code: string | null; countdown_date: string | null; countdown_label: string | null; together_since: string | null }[]
+      {
+        id: string;
+        pair_code: string | null;
+        countdown_date: string | null;
+        countdown_label: string | null;
+        together_since: string | null;
+      }[]
     >`SELECT id, pair_code, countdown_date, countdown_label, together_since FROM couples WHERE id = ${user.couple_id}`;
     if (!couple) throw new ApiError(404, 'not_paired');
     const members = await coupleMembers(deps, couple.id);
@@ -252,6 +294,7 @@ export function meRoutes(deps: Deps) {
             status: toStatus(partner),
           }
         : null,
+      places: { mine: me.place, partner: partner?.place ?? null },
       distanceKm,
       countdown: {
         date: couple.countdown_date,
@@ -268,9 +311,11 @@ export function meRoutes(deps: Deps) {
     const user = c.get('user');
     if (!user.couple_id) throw new ApiError(404, 'not_paired');
     const input = await body(c, countdownSchema);
+    mustBeSealed(!!(await coupleMembers(deps, user.couple_id))[0]?.sealed, input.label || null);
     await sql`
       UPDATE couples SET countdown_date = ${input.date}, countdown_label = ${input.label || null}
       WHERE id = ${user.couple_id}`;
+    await nowTrue(deps, user.couple_id, '');
     await notifyCoupleUpdated(deps, user.couple_id, user.id);
     return c.json({ ok: true });
   });

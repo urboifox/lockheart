@@ -15,7 +15,7 @@ const TOUCHING = 0.2;
 export type Line = { send: (data: string) => void; close: (code?: number, reason?: string) => void };
 type Person = { line: Line; at: Finger | null; draw: boolean; seen: number };
 /** A whole line, for whoever comes in later. */
-type Drawn = Ink & { by: string; endedAt: number };
+type Drawn = Ink & { by: string; endedAt: number; /** A line we can't read: its pieces. */ locked?: string[] };
 type Room = { people: Map<string, Person>; kissed: boolean; keep: boolean; lines: Drawn[]; hold?: ReturnType<typeof setTimeout> };
 
 /**
@@ -41,7 +41,11 @@ export class TouchRooms {
     this.tell(line, { type: 'partner', here: !!other });
     if (other || room.keep) this.tell(line, { type: 'keep', keep: room.keep });
     if (room.keep) {
-      for (const { by, endedAt: _, ...ink } of room.lines) this.tell(line, { type: 'ink', ink, again: true, mine: by === userId });
+      for (const { by, endedAt: _, locked, ...ink } of room.lines) {
+        const mine = by === userId;
+        if (locked) for (const text of locked) this.tell(line, { type: 'locked', n: ink.n, text, again: true, mine });
+        else this.tell(line, { type: 'ink', ink, again: true, mine });
+      }
     }
     if (other) {
       this.tell(other.line, { type: 'partner', here: true });
@@ -84,6 +88,11 @@ export class TouchRooms {
       this.remember(room, userId, input.data.ink);
       if (other) this.tell(other.line, { type: 'ink', ink: input.data.ink });
     }
+    if (input.data.locked) {
+      const { n, end, text } = input.data.locked;
+      this.remember(room, userId, { n, a: 1, p: [], end }, text);
+      if (other) this.tell(other.line, { type: 'locked', n, text });
+    }
     // Without `at` it only says "still here".
     if (input.data.at === undefined) return;
     me.at = input.data.at;
@@ -104,15 +113,18 @@ export class TouchRooms {
     }
   }
 
-  private remember(room: Room, by: string, ink: Ink) {
+  private remember(room: Room, by: string, ink: Ink, locked?: string) {
     const now = Date.now();
     if (!room.keep) room.lines = room.lines.filter((l) => !l.endedAt || now - l.endedAt < LINE_MS);
     let line = room.lines.find((l) => l.by === by && l.n === ink.n);
     if (!line) room.lines.push((line = { n: ink.n, a: ink.a, p: [], end: true, by, endedAt: 0 }));
     line.p.push(...ink.p);
+    if (locked) (line.locked ??= []).push(locked);
     if (ink.end) line.endedAt = now;
-    let size = room.lines.reduce((sum, l) => sum + l.p.length, 0);
-    while (size > MAX_LINES && room.lines.length > 1) size -= room.lines.shift()!.p.length;
+    // A point is about 8 letters of a locked piece.
+    const sizeOf = (l: Drawn) => l.p.length + (l.locked ?? []).reduce((sum, t) => sum + t.length / 3, 0);
+    let size = room.lines.reduce((sum, l) => sum + sizeOf(l), 0);
+    while (size > MAX_LINES && room.lines.length > 1) size -= sizeOf(room.lines.shift()!);
   }
 
   private other(room: Room, userId: string) {

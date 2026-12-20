@@ -1,25 +1,24 @@
 import type { DailyQuestion, Drawing, Status, StatusId, Todo } from '@lockheart/shared';
-import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Picture } from '../../components/Picture';
 import { BatteryNote } from '../../components/BatteryNote';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
 import { HeartButton } from '../../components/HeartButton';
 import { Icon, type IconName } from '../../components/Icon';
 import { JarButton } from '../../components/JarButton';
+import { KeyNote } from '../../components/KeyNote';
 import { StatusCard, StatusPicker } from '../../components/StatusCard';
 import { Button, IconButton, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { API_URL } from '../../lib/config';
 import { useLive } from '../../lib/live';
 import { colors, radius, shadow, space, TAB_BAR_SPACE } from '../../lib/theme';
 import { toast } from '../../lib/toast';
-import { useAuthHeader } from '../../lib/use-auth-header';
 import { useCouple } from '../../lib/use-couple';
 import { daysTogether, daysUntilLocal, formatDistance, isTogether } from '../../lib/widget-data';
 import { Press } from '../../components/Press';
@@ -27,7 +26,6 @@ import { Press } from '../../components/Press';
 export default function Home() {
   const { me } = useAuth();
   const { couple } = useCouple();
-  const headers = useAuthHeader();
   const dialog = useDialog();
   const live = useLive();
   const insets = useSafeAreaInsets();
@@ -98,6 +96,7 @@ export default function Home() {
       </Animated.View>
 
       <BatteryNote />
+      <KeyNote partner={partnerName} />
 
       <View style={s.stats}>
         <Stat
@@ -192,12 +191,14 @@ export default function Home() {
             </View>
             <Icon name="chevron-forward" size={20} color={colors.muted} />
           </View>
-          {recent && recent.length > 0 && headers ? (
+          {recent && recent.length > 0 ? (
             <View style={s.thumbs}>
               {recent.map((d) => (
-                <Image
+                <Picture
                   key={d.id}
-                  source={{ uri: `${API_URL}/drawings/${d.id}/thumb`, headers, cacheKey: `thumb-${d.id}` }}
+                  of="drawings"
+                  id={d.id}
+                  size="thumb"
                   style={s.thumb}
                   contentFit="cover"
                   transition={200}

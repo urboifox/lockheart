@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import sharp from 'sharp';
-import { MAX_PHOTO_BYTES, MAX_VOICE_BYTES } from '@lockheart/shared';
+import { MAX_PHOTO_BYTES, MAX_VOICE_BYTES, sealedPhotoSchema } from '@lockheart/shared';
 import type { Deps, HonoEnv } from './context';
 import { ApiError } from './http';
 
@@ -38,6 +38,28 @@ export async function readPhotoForm(c: Context): Promise<{ fields: Record<string
   if (!(image instanceof File)) throw new ApiError(400, 'missing_image');
   if (image.size > MAX_PHOTO_BYTES) throw new ApiError(413, 'too_large');
   return { fields, image: Buffer.from(await image.arrayBuffer()) };
+}
+
+/** Locked files start with this byte; no picture or recording does. */
+export const isSealedFile = (file: Buffer) => file[0] === 1 && file.length > 33;
+
+/** A picture the phones locked: the small version in front, then the real one. All we can do is keep both. */
+export async function storeSealedPhoto(deps: Deps, path: string, file: Buffer, fields: Record<string, unknown>) {
+  const meta = sealedPhotoSchema.safeParse(fields);
+  if (!meta.success) throw new ApiError(400, 'validation_failed', meta.error.issues);
+  const { width, height, thumb } = meta.data;
+  const [small, full] = [file.subarray(0, thumb), file.subarray(thumb)];
+  if (!isSealedFile(small) || !isSealedFile(full)) throw new ApiError(415, 'invalid_image');
+  const storage_key = await deps.storage.put(`${path}.sealed`, full, 'application/octet-stream');
+  const thumb_key = await deps.storage.put(`${path}_thumb.sealed`, small, 'application/octet-stream');
+  return { storage_key, thumb_key, width, height };
+}
+
+/** Locked or not, whatever this couple sends. Plain ones only until they're encrypted. */
+export async function storeAnyPhoto(deps: Deps, path: string, file: Buffer, fields: Record<string, unknown>, sealed: boolean) {
+  if (isSealedFile(file)) return storeSealedPhoto(deps, path, file, fields);
+  if (sealed) throw new ApiError(409, 'must_be_sealed');
+  return storePhoto(deps, path, file);
 }
 
 /**

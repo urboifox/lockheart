@@ -11,6 +11,7 @@ import { Button, Field, Muted, Screen } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { API_URL } from '../lib/config';
+import { useKeys } from '../lib/keys-state';
 import { setTestLockScreen } from '../lib/lock-test';
 import { isLockScreenAvailable, syncLatestDrawing } from '../lib/lockscreen';
 import { getAutoLockScreen, setAutoLockScreen } from '../lib/prefs';
@@ -27,7 +28,18 @@ const UPDATED_AT =
     ? Updates.createdAt.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     : null;
 
+const ENCRYPTION = {
+  ready: 'On. Only your two phones can read your chat',
+  none: 'Off. Lock your chat so only you two can read it',
+  off: 'Off until you both have the newest app',
+  need_key: 'This phone needs your key',
+  partner_needs_key: 'Your partner’s phone needs your key',
+  cheating: 'Something’s wrong. Tap to check',
+  unknown: 'Checking…',
+};
+
 export default function Settings() {
+  const keys = useKeys();
   const { me, signOut, setMe } = useAuth();
   const { couple, reload } = useCouple();
   const dialog = useDialog();
@@ -121,7 +133,16 @@ export default function Settings() {
   };
 
   const confirmSignOut = async () => {
-    if (await dialog.confirm({ title: 'Sign out?', confirmLabel: 'Sign out' })) await signOut();
+    if (
+      await dialog.confirm({
+        title: 'Sign out?',
+        message: keys.sealed
+          ? 'This phone forgets your key. To read your chat again you’ll need your partner’s phone or your recovery code.'
+          : undefined,
+        confirmLabel: 'Sign out',
+      })
+    )
+      await signOut();
   };
 
   const deleteAccount = async () => {
@@ -236,6 +257,17 @@ export default function Settings() {
       <Section i={2} title="You">
         <Field label="Name your partner sees" value={name} onChangeText={setName} maxLength={40} onSubmitEditing={saveName} />
         <Button title="Save name" variant="secondary" onPress={saveName} />
+        {paired ? (
+          <>
+            <View style={s.divider} />
+            <Row
+              icon={keys.status === 'ready' ? 'lock-closed-outline' : 'lock-open-outline'}
+              title="Encryption"
+              value={ENCRYPTION[keys.status]}
+              onPress={() => router.push('/keys')}
+            />
+          </>
+        ) : null}
         <View style={s.divider} />
         <Row
           icon={me?.email ? 'mail-outline' : 'mail-unread-outline'}
@@ -306,7 +338,7 @@ function Row({
   onInfo?: () => void;
 }) {
   return (
-    <Press onPress={onPress}  style={s.row}>
+    <Press onPress={onPress} style={s.row}>
       <View style={s.rowIcon}>
         <Icon name={icon} size={18} color={colors.rose} />
       </View>
