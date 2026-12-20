@@ -13,7 +13,7 @@ export type LockheartPush =
   | { type: 'question' }
   | { type: 'kiss' }
   | { type: 'jar' }
-  | { type: 'arrived' }
+  | { type: 'arrived'; voiceId?: string }
   | { type: 'paired' }
   | { type: 'couple_updated' };
 

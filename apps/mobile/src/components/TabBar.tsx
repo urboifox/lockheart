@@ -1,13 +1,11 @@
-import { Canvas, LinearGradient, Rect, vec } from '@shopify/react-native-skia';
 import type { Tabs } from 'expo-router/js-tabs';
-import { useEffect, useState, type ComponentProps } from 'react';
-import { Keyboard, StyleSheet, Text, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { Keyboard, Pressable, StyleSheet, Text } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLive } from '../lib/live';
 import { colors, radius, shadow, space, TAB_BAR_HEIGHT } from '../lib/theme';
 import { Icon, type IconName } from './Icon';
-import { Press } from './Press';
 
 type Props = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -17,10 +15,10 @@ const TABS: Record<string, { label: string; icon: IconName; active: IconName }> 
   chat: { label: 'Chat', icon: 'chatbubble-outline', active: 'chatbubble' },
 };
 const PAD = 6;
+/** Coming and going is a soft fade with hardly any movement. Going is quicker: the next page is already there. */
+const GO = { duration: 130, easing: Easing.out(Easing.quad) };
+const COME = { duration: 220, easing: Easing.out(Easing.quad) };
 const ease = { duration: 260, easing: Easing.out(Easing.cubic) };
-
-/** How far above the bar the page starts to fade. */
-const FADE = 60;
 
 /**
  * Floating pill with three tabs; a soft bubble glides to the one you're on. Hides while typing, and in the chat: that's
@@ -35,18 +33,22 @@ export function TabBar({ state, emitter, navigateToTab }: Props) {
   const hidden = useSharedValue(0);
   const inChat = state.routes[state.index]?.name === 'chat';
   const left = useSharedValue(inChat ? 1 : 0);
-  const window = useWindowDimensions();
-  const fade = insets.bottom + 10 + TAB_BAR_HEIGHT + FADE;
 
+  /** Where the bar is already going: a tap starts it, and the page that follows shouldn't start it over. */
+  const aim = useRef(state.index);
+  const goTo = useCallback(
+    (index: number, chat: boolean) => {
+      if (aim.current === index) return;
+      aim.current = index;
+      at.set(withTiming(index, ease));
+      left.set(withTiming(chat ? 1 : 0, chat ? GO : COME));
+    },
+    [at, left],
+  );
+  useEffect(() => goTo(state.index, inChat), [goTo, state.index, inChat]);
   useEffect(() => {
-    at.set(withTiming(state.index, ease));
-  }, [at, state.index]);
-  useEffect(() => {
-    left.set(withTiming(inChat ? 1 : 0, { duration: inChat ? 180 : 260, easing: Easing.out(Easing.cubic) }));
-  }, [left, inChat]);
-  useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => hidden.set(withTiming(1, { duration: 120 })));
-    const hide = Keyboard.addListener('keyboardDidHide', () => hidden.set(withTiming(0, ease)));
+    const show = Keyboard.addListener('keyboardDidShow', () => hidden.set(withTiming(1, GO)));
+    const hide = Keyboard.addListener('keyboardDidHide', () => hidden.set(withTiming(0, COME)));
     return () => {
       show.remove();
       hide.remove();
@@ -55,25 +57,12 @@ export function TabBar({ state, emitter, navigateToTab }: Props) {
 
   const barStyle = useAnimatedStyle(() => ({
     opacity: 1 - Math.max(hidden.get(), left.get()),
-    transform: [{ translateY: Math.max(hidden.get(), left.get()) * 100 }],
+    transform: [{ translateY: Math.max(hidden.get(), left.get()) * 10 }],
   }));
   const bubbleStyle = useAnimatedStyle(() => ({ transform: [{ translateX: at.get() * item }] }));
 
   return (
     <>
-      {/* Cards melt away before they reach the bar; right under it they looked like a second one. */}
-      {state.routes[state.index]?.name === 'index' ? (
-        <Canvas style={[s.fade, { height: fade }]} pointerEvents="none">
-          <Rect x={0} y={0} width={window.width} height={fade}>
-            <LinearGradient
-              start={vec(0, 0)}
-              end={vec(0, fade)}
-              colors={[CLEAR, `${colors.cream}F0`, colors.cream]}
-              positions={[0, FADE / fade, Math.min(0.9, (FADE + 30) / fade)]}
-            />
-          </Rect>
-        </Canvas>
-      ) : null}
       <Animated.View
         style={[s.bar, { bottom: insets.bottom + 10 }, barStyle]}
         pointerEvents={inChat ? 'none' : 'auto'}
@@ -94,7 +83,10 @@ export function TabBar({ state, emitter, navigateToTab }: Props) {
               badge={route.name === 'chat' ? unread : 0}
               onPress={() => {
                 const e = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-                if (!focused && !e.defaultPrevented) navigateToTab(route.key);
+                if (focused || e.defaultPrevented) return;
+                // Moving first, on the UI thread, then the page: building it keeps the app busy for a moment.
+                goTo(i, route.name === 'chat');
+                requestAnimationFrame(() => navigateToTab(route.key));
               }}
             />
           );
@@ -113,7 +105,7 @@ function TabItem({ label, icon, focused, badge, onPress }: ItemProps) {
   }, [focused, pop]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: pop.get() }] }));
   return (
-    <Press
+    <Pressable
       onPress={onPress}
 
       style={s.item}
@@ -130,15 +122,11 @@ function TabItem({ label, icon, focused, badge, onPress }: ItemProps) {
         ) : null}
       </Animated.View>
       <Text style={[s.label, focused && s.labelActive]}>{label}</Text>
-    </Press>
+    </Pressable>
   );
 }
 
-/** Cream, see-through: plain `transparent` would fade through gray. */
-const CLEAR = `${colors.cream}00`;
-
 const s = StyleSheet.create({
-  fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   bar: {
     position: 'absolute',
     alignSelf: 'center',
@@ -152,7 +140,7 @@ const s = StyleSheet.create({
     ...shadow.float,
   },
   bubble: { position: 'absolute', left: PAD, top: PAD, bottom: PAD, borderRadius: radius.pill, backgroundColor: colors.blush },
-  item: { flex: 1, borderRadius: radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  item: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
   label: { fontSize: 11, fontWeight: '700', color: colors.muted },
   labelActive: { color: colors.roseDark },
   badge: {

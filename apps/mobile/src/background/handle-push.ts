@@ -6,6 +6,8 @@ import { reportLocation } from '../lib/location';
 import { markTapSeen } from '../lib/prefs';
 import { getToken } from '../lib/session';
 import { refreshDrawingWidget, refreshWidget } from '../lib/widget';
+import { canVoice } from '../lib/voice';
+import { fetchVoice } from '../lib/voice-files';
 import type { LockheartPush } from './push-data';
 
 /** Shared by the headless background task and the foreground listener. */
@@ -37,6 +39,7 @@ export async function handlePush(msg: LockheartPush): Promise<void> {
     case 'arrived':
       // Turns one check into two on the other phone.
       await api.messagesArrived().catch(() => {});
+      if (msg.voiceId && canVoice) await fetchVoice(msg.voiceId).catch(() => {});
       break;
     case 'moment':
       // The board refreshes itself when it's on screen.

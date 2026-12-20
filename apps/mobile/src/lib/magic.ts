@@ -31,7 +31,7 @@ export const TIDE: Record<Magic, { rise: number; fall: number }> = {
 
 const WORDS: [Magic, string[]][] = [
   ['love', ['بحبك', 'بموت فيك', 'بموت فيكي', 'بعشقك', 'love you', 'love u', 'loveyou', 'luv you', 'luv u', 'لاف يو', 'ily', 'ilysm']],
-  ['miss', ['وحشتيني', 'وحشتني', 'وحشتينى', 'مفتقدك', 'مفتقداك', 'مفتقداكي', 'miss you', 'miss u', 'missing you', 'missed you']],
+  ['miss', ['واحشني', 'وحشاني', 'وحشتيني', 'وحشتني', 'وحشتينى', 'مفتقدك', 'مفتقداك', 'مفتقداكي', 'miss you', 'miss u', 'missing you', 'missed you']],
   ['night', ['تصبحي على خير', 'تصبح على خير', 'good night', 'goodnight', 'gn']],
   ['morning', ['صباح الخير', 'صباح النور', 'good morning', 'goodmorning']],
   ['kiss', ['بوسة', 'بوسه', 'امواه', 'مواه', 'kiss', 'kisses', 'mwah', 'muah']],

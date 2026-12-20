@@ -8,7 +8,13 @@ export default function TabsLayout() {
       // The chat has no tab bar: the phone's back button brings you home, like its arrow.
       backBehavior="firstRoute"
       tabBar={(props) => <TabBar {...props} />}
-      screenOptions={{ headerShown: false, animation: 'fade', sceneStyle: { backgroundColor: colors.cream } }}
+      screenOptions={{
+        headerShown: false,
+        animation: 'fade',
+        // Short: it's there to soften the switch, not to wait for.
+        transitionSpec: { animation: 'timing', config: { duration: 110 } },
+        sceneStyle: { backgroundColor: colors.cream },
+      }}
     >
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
       <Tabs.Screen name="board" options={{ title: 'Board' }} />

@@ -284,16 +284,30 @@ export const messagesQuerySchema = z.object({
   before: z.uuid().optional(),
 });
 
+export const MAX_VOICE_MS = 5 * 60_000;
+/** Shorter than this was a slip of the finger. */
+export const MIN_VOICE_MS = 500;
+export const MAX_VOICE_BYTES = 4 * 1024 * 1024;
+/** How many dots a voice message has. */
+export const VOICE_DOTS = 36;
+export const voiceSchema = z.object({
+  ms: z.coerce.number().int().min(MIN_VOICE_MS).max(MAX_VOICE_MS + 5000),
+  wave: z.array(z.number().int().min(0).max(100)).length(VOICE_DOTS),
+});
+/** `wave`: loudness along the way, 0 to 100. `played`: the one it was sent to listened. */
+export type Voice = { ms: number; wave: number[]; played: boolean };
+
 export type Message = {
   id: string;
   fromMe: boolean;
   text: string | null;
   photo: { width: number; height: number } | null;
+  voice: Voice | null;
   createdAt: string;
   /** The text was changed after it was sent. */
   edited: boolean;
   /** The message this one answers, shortened. */
-  replyTo: { id: string; fromMe: boolean; text: string | null } | null;
+  replyTo: { id: string; fromMe: boolean; text: string | null; voice?: boolean } | null;
   reactions: { mine: Reaction | null; theirs: Reaction | null };
   /** You kept it in your saved messages. */
   saved: boolean;
@@ -369,13 +383,14 @@ export type JarEvent = { type: 'state'; here: boolean; ready: boolean; shaking: 
  * From the phone with the chat open, nothing for "still here". `looking`: the newest message is on screen (not scrolled up).
  * `read`: saw everything so far.
  */
-export const chatLineSchema = z.object({ typing: z.boolean().optional(), looking: z.boolean().optional(), read: z.literal(true).optional() });
+export const chatLineSchema = z.object({ typing: z.boolean().optional(), recording: z.boolean().optional(), looking: z.boolean().optional(), read: z.literal(true).optional() });
 /**
  * `message`: a new one from your partner, complete. `marks`: how far your messages got. `here`: whether your partner has the
  * chat open, and whether they're looking at the newest message. `changed`: anything else (reaction, edit, delete), fetch again.
  */
 export type ChatEvent =
-  | { type: 'typing'; typing: boolean }
+  /** `recording`: not typing but talking, a voice message. */
+  | { type: 'typing'; typing: boolean; recording?: boolean }
   | { type: 'message'; message: Message }
   | { type: 'marks'; readAt: string | null; deliveredAt: string | null }
   | { type: 'here'; here: boolean; looking: boolean }
@@ -411,7 +426,8 @@ export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; a
 export const CHAT_CHANNEL_ID = 'chat_v1';
 export type ChatPushData = { type: 'chat'; messageId: string };
 /** Silent, next to a chat notification: asks the phone to report that messages arrived. */
-export type ArrivedPushData = { type: 'arrived' };
+/** `voiceId`: it was a voice message, so the phone can fetch it right away. */
+export type ArrivedPushData = { type: 'arrived'; voiceId?: string };
 export type MomentPushData = { type: 'moment'; momentId: string };
 
 export type DrawingPushData = { type: 'drawing'; drawingId: string };

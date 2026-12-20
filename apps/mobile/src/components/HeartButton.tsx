@@ -1,6 +1,8 @@
+import { useIsFocused } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   FadeIn,
   FadeOut,
@@ -23,7 +25,9 @@ export function HeartButton({ onSend, partnerName }: { onSend: () => Promise<voi
   const press = useSharedValue(1);
   const ring = useSharedValue(0);
 
+  const focused = useIsFocused();
   useEffect(() => {
+    if (!focused) return;
     // lub-dub, rest
     beat.value = withRepeat(
       withSequence(
@@ -35,7 +39,8 @@ export function HeartButton({ onSend, partnerName }: { onSend: () => Promise<voi
       ),
       -1,
     );
-  }, [beat]);
+    return () => cancelAnimation(beat);
+  }, [beat, focused]);
 
   const heartStyle = useAnimatedStyle(() => ({ transform: [{ scale: beat.value * press.value }] }));
   const ringStyle = useAnimatedStyle(() => ({

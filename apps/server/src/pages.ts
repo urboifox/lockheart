@@ -24,7 +24,8 @@ This page explains what the app stores and why.</p>
   <li><b>Account</b>: your username, an optional display name, and your password (stored only as a one-way hash).</li>
   <li><b>Email</b> (optional): only if you add one. It's used to sign you in and to send you codes when you confirm it or forget your password, nothing else. Your partner doesn't see it, and you can remove it in Settings.</li>
   <li><b>Drawings</b>: the drawings and photos you send to your partner, as image files.</li>
-  <li><b>Board, list and chat</b>: the special dates and photos you add to your board, the things you plan to do together, the messages, reactions and photos you send each other, whether they arrived and were seen, and your answers to the question of the day. Details hidden inside photos, such as where they were taken, are removed.</li>
+  <li><b>Board, list and chat</b>: the special dates and photos you add to your board, the things you plan to do together, the messages, reactions, photos and voice messages you send each other, whether they arrived and were seen or listened to, and your answers to the question of the day. Details hidden inside photos, such as where they were taken, are removed.</li>
+  <li><b>Voice messages</b>: the microphone is only on while you record one, and you decide whether to send it. Nothing is recorded in the background.</li>
   <li><b>Status</b>: the feeling or activity you pick. Your partner stops seeing it after a day.</li>
   <li><b>Location</b> (precise, if you allow it): your phone's last known position, updated when you open the app and sometimes when a drawing arrives. It is stored on our server and used only to show the distance between you and your partner. Your partner sees that distance, never your exact location.</li>
   <li><b>Taps and dates</b>: when you send a "thinking of you" tap, and the dates you set (together since, countdown).</li>
@@ -51,7 +52,7 @@ const DELETE_ACCOUNT = page(
 <ul>
   <li>Your account (username, display name, email, password hash) and all your sign-ins.</li>
   <li>Every drawing and photo you sent, including the image files.</li>
-  <li>Your chat messages, reactions and answers, and everything you added to your board and list.</li>
+  <li>Your chat messages, voice messages, reactions and answers, and everything you added to your board and list.</li>
   <li>Your "thinking of you" taps and your last known location.</li>
 </ul>
 <p>What your partner sent or added stays in your partner's account. Deletion is immediate and permanent; nothing is kept.</p>

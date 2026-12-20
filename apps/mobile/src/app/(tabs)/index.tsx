@@ -1,9 +1,10 @@
 import type { DailyQuestion, Drawing, Status, StatusId, Todo } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BatteryNote } from '../../components/BatteryNote';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
@@ -16,7 +17,7 @@ import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { API_URL } from '../../lib/config';
 import { useLive } from '../../lib/live';
-import { colors, radius, shadow, space } from '../../lib/theme';
+import { colors, radius, shadow, space, TAB_BAR_SPACE } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
 import { useCouple } from '../../lib/use-couple';
@@ -29,6 +30,12 @@ export default function Home() {
   const headers = useAuthHeader();
   const dialog = useDialog();
   const live = useLive();
+  const insets = useSafeAreaInsets();
+  // The chat is the biggest page: built quietly once home is there, it opens at once.
+  useEffect(() => {
+    const timer = setTimeout(() => router.prefetch('/chat'), 1200);
+    return () => clearTimeout(timer);
+  }, []);
   const [recent, setRecent] = useState<Drawing[] | null>(null);
   const [todos, setTodos] = useState<Todo[] | null>(null);
   const [question, setQuestion] = useState<DailyQuestion | null>(null);
@@ -75,6 +82,7 @@ export default function Home() {
   const goSettings = () => router.push('/settings');
 
   return (
+    <>
     <Screen tabs>
       <Animated.View entering={FadeInDown.duration(400)} style={s.header}>
         <View style={{ flexShrink: 1 }}>
@@ -231,6 +239,9 @@ export default function Home() {
         </Press>
       </Animated.View>
     </Screen>
+    {/* Cards melt away before they reach the tab bar; right above it they looked like a second one. */}
+    <View style={[s.fade, { height: insets.bottom + TAB_BAR_SPACE + FADE }]} pointerEvents="none" />
+    </>
   );
 }
 
@@ -257,7 +268,18 @@ function Stat({ i, icon, big, small, onPress }: { i: number; icon: IconName; big
   );
 }
 
+/** How far above the tab bar the page starts to fade. */
+const FADE = 30;
+
 const s = StyleSheet.create({
+  fade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    // From see-through cream: plain `transparent` would fade through gray.
+    backgroundImage: `linear-gradient(to bottom, ${colors.cream}00 0px, ${colors.cream}F0 ${FADE}px, ${colors.cream} ${FADE + 20}px)`,
+  },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: space(5), gap: space(3) },
   hello: { fontSize: 15, color: colors.muted, fontWeight: '600' },
   title: { fontSize: 26, fontWeight: '800', color: colors.ink },

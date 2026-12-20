@@ -17,7 +17,7 @@ import { Press } from './Press';
 
 /** `tabs`: leave room for the floating tab bar, and for the fade above it. */
 export function Screen({ children, scroll = true, tabs }: { children: ReactNode; scroll?: boolean; tabs?: boolean }) {
-  const room = tabs ? { paddingBottom: TAB_BAR_SPACE + space(10) } : null;
+  const room = tabs ? { paddingBottom: TAB_BAR_SPACE + space(7) } : null;
   const content = scroll ? (
     <ScrollView contentContainerStyle={[styles.scroll, room]} keyboardShouldPersistTaps="handled">
       {children}

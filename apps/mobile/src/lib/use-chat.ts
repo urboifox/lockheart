@@ -10,6 +10,8 @@ import { toast } from './toast';
 import { usePoll } from './use-poll';
 import { useSocket } from './use-socket';
 import { uuid } from './uuid';
+import { canVoice } from './voice';
+import { fetchVoice, keepVoice, voiceOnPhone } from './voice-files';
 
 /** A message on screen: one from the server, or one still on its way there. */
 export type ChatMessage = Message & { state?: 'sending' | 'failed'; localUri?: string };
@@ -23,6 +25,11 @@ const TRUST_MS = 4000;
 const POLL_MS = 3000;
 /** While you write, your partner's phone hears it again this often. */
 const TYPING_AGAIN_MS = 2500;
+const sentSound = () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  if (canVoice) void (require('./sent-sound') as typeof import('./sent-sound')).playSent();
+};
+
 /** This long without a letter and you're not typing anymore. */
 const TYPING_STOP_MS = 4000;
 
@@ -94,39 +101,42 @@ export function useChat() {
   const latest = useRef(async () => {});
 
   // The live line: your partner's typing, and news right when it happens. The poll above stays as a safety net.
-  const [partnerTyping, setPartnerTyping] = useState(false);
-  const { state: line, say } = useSocket<{ typing?: boolean; looking?: boolean; read?: true }, ChatEvent>('/touch?room=chat', {
-    open: () => {
-      say({ looking: !away.current });
-      // Whatever happened while the line was down.
-      void latest.current();
-    },
-    event: (event) => {
-      if (event.type === 'typing') return setPartnerTyping(event.typing);
-      if (event.type === 'message') {
-        // Answers already on their way don't have it yet.
-        version.current++;
-        setItems((prev) => prev && [event.message, ...prev.filter((m) => m.id !== event.message.id)]);
-        setPartnerTyping(false);
-        newestTheirs.current = event.message.id;
-        if (looking()) {
-          lastRead.current = event.message.id;
-          say({ read: true });
+  const [partnerDoes, setPartnerDoes] = useState<'typing' | 'recording' | null>(null);
+  const { state: line, say } = useSocket<{ typing?: boolean; recording?: boolean; looking?: boolean; read?: true }, ChatEvent>(
+    '/touch?room=chat',
+    {
+      open: () => {
+        say({ looking: !away.current });
+        // Whatever happened while the line was down.
+        void latest.current();
+      },
+      event: (event) => {
+        if (event.type === 'typing') return setPartnerDoes(!event.typing ? null : event.recording ? 'recording' : 'typing');
+        if (event.type === 'message') {
+          // Answers already on their way don't have it yet.
+          version.current++;
+          setItems((prev) => prev && [event.message, ...prev.filter((m) => m.id !== event.message.id)]);
+          setPartnerDoes(null);
+          newestTheirs.current = event.message.id;
+          if (looking()) {
+            lastRead.current = event.message.id;
+            say({ read: true });
+          }
+          return;
         }
-        return;
-      }
-      if (event.type === 'marks') {
-        setPartnerReadAt(event.readAt);
-        return setPartnerDeliveredAt(event.deliveredAt);
-      }
-      if (event.type === 'here') return setPartnerLive({ here: event.here, looking: event.looking });
-      void latest.current();
+        if (event.type === 'marks') {
+          setPartnerReadAt(event.readAt);
+          return setPartnerDeliveredAt(event.deliveredAt);
+        }
+        if (event.type === 'here') return setPartnerLive({ here: event.here, looking: event.looking });
+        void latest.current();
+      },
+      lost: () => {
+        setPartnerDoes(null);
+        setPartnerLive({ here: false, looking: false });
+      },
     },
-    lost: () => {
-      setPartnerTyping(false);
-      setPartnerLive({ here: false, looking: false });
-    },
-  });
+  );
   /** Tells your partner you saw their newest message, if you did. Over the live line when it's there: that's faster. */
   const markRead = async () => {
     const id = newestTheirs.current;
@@ -185,6 +195,21 @@ export function useChat() {
     void markRead().catch(() => {});
   };
 
+  // Voice messages come to the phone by themselves, the newest first.
+  useEffect(() => {
+    if (!items || !canVoice) return;
+    let gone = false;
+    void (async () => {
+      for (const m of items) {
+        if (gone) return;
+        if (m.voice && !voiceOnPhone(m.id)) await fetchVoice(m.id).catch(() => {});
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [items]);
+
   // Kept on the phone a moment after things settle.
   useEffect(() => {
     if (!items) return;
@@ -215,6 +240,21 @@ export function useChat() {
     [say],
   );
 
+  const repeat = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  /** Your partner sees that you're talking. `sent`: the message is on its way, and takes the place of it. */
+  const tellRecording = useCallback(
+    (now: 'on' | 'off' | 'sent') => {
+      clearInterval(repeat.current);
+      if (now === 'off') say({ typing: false });
+      if (now !== 'on') return;
+      const tell = () => say({ typing: true, recording: true });
+      tell();
+      repeat.current = setInterval(tell, TYPING_AGAIN_MS);
+    },
+    [say],
+  );
+  useEffect(() => () => clearInterval(repeat.current), []);
+
   const loadMore = async () => {
     if (!cursor || loadingMore.current) return;
     loadingMore.current = true;
@@ -232,9 +272,12 @@ export function useChat() {
   const deliver = (msg: ChatMessage) => {
     const send = async () => {
       try {
-        const sent = msg.localUri
-          ? await api.sendPhoto(msg.id, msg.localUri, msg.text, msg.replyTo?.id)
-          : await api.sendMessage(msg.id, msg.text!, msg.replyTo?.id);
+        const sent =
+          msg.localUri && msg.voice
+            ? await api.sendVoice(msg.id, msg.localUri, msg.voice, msg.replyTo?.id)
+            : msg.localUri
+              ? await api.sendPhoto(msg.id, msg.localUri, msg.text, msg.replyTo?.id)
+              : await api.sendMessage(msg.id, msg.text!, msg.replyTo?.id);
         version.current++;
         setItems((prev) => [sent, ...(prev ?? []).filter((m) => m.id !== sent.id)]);
         setOutbox((prev) => prev.filter((m) => m.id !== msg.id));
@@ -247,7 +290,7 @@ export function useChat() {
     queue.current = queue.current.then(send);
   };
 
-  const post = (part: Pick<ChatMessage, 'text' | 'photo' | 'localUri' | 'replyTo'>) => {
+  const post = (part: Pick<ChatMessage, 'text' | 'photo' | 'voice' | 'localUri' | 'replyTo'>) => {
     const msg: ChatMessage = {
       id: uuid(),
       fromMe: true,
@@ -259,6 +302,7 @@ export function useChat() {
       ...part,
     };
     if (part.localUri) setLocalUris((prev) => ({ ...prev, [msg.id]: part.localUri! }));
+    if (part.voice && part.localUri) void keepVoice(msg.id, part.localUri).catch(() => {});
     setOutbox((prev) => [msg, ...prev]);
     // With the line open it's as good as there. If it isn't after all, the checks go back to what's true.
     if (line === 'open' && !part.localUri) {
@@ -267,13 +311,27 @@ export function useChat() {
     }
     deliver(msg);
   };
-  const sendText = (text: string, replyTo: ChatMessage['replyTo']) => post({ text, photo: null, replyTo });
+  const sendText = (text: string, replyTo: ChatMessage['replyTo']) => {
+    post({ text, photo: null, voice: null, replyTo });
+    sentSound();
+  };
   /** One message each. They show up as soon as they're ready; the first one carries the reply. */
   const sendPhotos = async (photos: PhotoToSend[], replyTo: ChatMessage['replyTo']) => {
     for (const [i, { make, caption }] of photos.entries()) {
       const { uri: localUri, width, height } = await make();
-      post({ text: caption || null, photo: { width, height }, localUri, replyTo: i ? null : replyTo });
+      post({ text: caption || null, photo: { width, height }, voice: null, localUri, replyTo: i ? null : replyTo });
+      if (!i) sentSound();
     }
+  };
+  const sendVoice = ({ uri, ms, wave }: { uri: string; ms: number; wave: number[] }, replyTo: ChatMessage['replyTo']) => {
+    post({ text: null, photo: null, voice: { ms, wave, played: false }, localUri: uri, replyTo });
+    sentSound();
+  };
+  /** You listened to your partner's voice message. */
+  const played = (msg: ChatMessage) => {
+    version.current++;
+    setItems((prev) => prev?.map((m) => (m.id === msg.id && m.voice ? { ...m, voice: { ...m.voice, played: true } } : m)) ?? null);
+    api.playedVoice(msg.id).catch(() => {});
   };
 
   const retry = (msg: ChatMessage) => {
@@ -365,14 +423,17 @@ export function useChat() {
     marks,
     partnerHere: partnerHere || partnerLive.here,
     setAway,
-    partnerTyping,
+    partnerDoes,
     tellTyping,
+    tellRecording,
     isNew,
     error,
     hasMore: !!cursor,
     loadMore,
     sendText,
     sendPhotos,
+    sendVoice,
+    played,
     retry,
     react,
     save,

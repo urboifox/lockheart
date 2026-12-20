@@ -14,7 +14,7 @@ import { HEART, rand, stamp } from '../lib/hearts';
 import { colors } from '../lib/theme';
 
 const HEIGHT = 58;
-const BUBBLE = { width: 78, height: 38 };
+const BUBBLE = { typing: 78, recording: 118, height: 38 };
 const STEP = 18;
 /** From resting to the top of the wave. */
 const SOFT = [249, 188, 203];
@@ -26,7 +26,7 @@ function draw(canvas: SkCanvas, t: number) {
   const paint = Skia.Paint();
   paint.setAntiAlias(true);
   const middle = HEIGHT - BUBBLE.height / 2;
-  const left = BUBBLE.width / 2 - STEP;
+  const left = BUBBLE.typing / 2 - STEP;
 
   for (let i = 0; i < 4; i++) {
     const round = t / 2.4 + i * 0.25;
@@ -60,8 +60,59 @@ function draw(canvas: SkCanvas, t: number) {
   }
 }
 
-/** Your partner is writing: hearts ride a wave where the message will be. */
-export function TypingHearts({ on }: { on: boolean }) {
+const BARS = 11;
+
+/** Made up, but it looks like talking: words with little pauses. */
+const voice = (at: number) => {
+  'worklet';
+  const word = Math.max(0, Math.sin(at * 2.3) + 0.5 * Math.sin(at * 3.7 + 1) + 0.25);
+  return Math.min(1, word * (0.55 + 0.45 * Math.abs(Math.sin(at * 9.1))));
+};
+
+/** Your partner is talking: a heart that beats with a voice, the voice itself next to it, and small hearts coming off. */
+function drawVoice(canvas: SkCanvas, t: number) {
+  'worklet';
+  const paint = Skia.Paint();
+  paint.setAntiAlias(true);
+  const middle = HEIGHT - BUBBLE.height / 2;
+  const loud = voice(t);
+  for (let i = 0; i < 5; i++) {
+    const round = t / 2.2 + i * 0.2;
+    const k = round - Math.floor(round);
+    const id = Math.floor(round) * 5 + i;
+    paint.setColor(Skia.Color(i % 2 ? '#F2708D' : '#E8456B'));
+    paint.setAlphaf(0.9 * Math.min(1, k * 6) * (1 - k) * (1 - k));
+    stamp(
+      canvas,
+      HEART,
+      paint,
+      21 + 84 * k * rand(id) + 4 * Math.sin(k * 5 + id),
+      middle - 6 - 34 * k,
+      5 + 4 * rand(id + 0.5),
+      16 * Math.sin(k * 4 + id),
+    );
+  }
+  for (let i = 0; i < BARS; i++) {
+    const level = voice(t - i * 0.085);
+    const h = 4 + 18 * level;
+    const [r, g, b] = SOFT.map((v, n) => Math.round(v + (STRONG[n]! - v) * Math.min(1, level * 1.4)));
+    paint.setColor(Skia.Color(`rgb(${r}, ${g}, ${b})`));
+    paint.setAlphaf(1 - (0.5 * i) / BARS);
+    canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(37 + i * 6.4, middle - h / 2, 3.6, h), 1.8, 1.8), paint);
+  }
+  const glow = Skia.Paint();
+  glow.setColor(Skia.Color('#E8456B'));
+  glow.setAlphaf(0.35 * loud);
+  glow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 5, true));
+  stamp(canvas, HEART, glow, 21, middle + 1, 20, 0);
+  paint.setColor(Skia.Color('#E8456B'));
+  paint.setAlphaf(1);
+  stamp(canvas, HEART, paint, 21, middle + 0.5, 13.5 + 5 * loud, 5 * Math.sin(t * 2.6));
+}
+
+/** Your partner is writing: hearts ride a wave where the message will be. Or talking: then it's their voice. */
+export function TypingHearts({ on, kind }: { on: boolean; kind: 'typing' | 'recording' }) {
+  const width = BUBBLE[kind];
   const room = useSharedValue(0);
   const pop = useSharedValue(0);
   const t = useSharedValue(0);
@@ -83,13 +134,18 @@ export function TypingHearts({ on }: { on: boolean }) {
     const now = t.get();
     return createPicture((canvas) => {
       'worklet';
-      draw(canvas, now);
+      if (kind === 'recording') drawVoice(canvas, now);
+      else draw(canvas, now);
     });
   });
   return (
-    <Animated.View style={[s.row, row]} accessibilityLabel={on ? 'Typing' : undefined} pointerEvents="none">
-      <Animated.View style={[s.spot, bubble]}>
-        <View style={s.bubble} />
+    <Animated.View
+      style={[s.row, row]}
+      accessibilityLabel={!on ? undefined : kind === 'typing' ? 'Typing' : 'Recording a voice message'}
+      pointerEvents="none"
+    >
+      <Animated.View style={[s.spot, { width }, bubble]}>
+        <View style={[s.bubble, { width }]} />
         <Canvas style={StyleSheet.absoluteFill}>
           <Picture picture={picture} />
         </Canvas>
@@ -101,12 +157,11 @@ export function TypingHearts({ on }: { on: boolean }) {
 const s = StyleSheet.create({
   row: { overflow: 'hidden' },
   // Grows out of its corner, like someone starting to speak.
-  spot: { position: 'absolute', left: 0, bottom: 0, width: BUBBLE.width, height: HEIGHT, transformOrigin: 'left bottom' },
+  spot: { position: 'absolute', left: 0, bottom: 0, height: HEIGHT, transformOrigin: 'left bottom' },
   bubble: {
     position: 'absolute',
     left: 0,
     bottom: 0,
-    width: BUBBLE.width,
     height: BUBBLE.height,
     borderRadius: 20,
     borderBottomLeftRadius: 7,

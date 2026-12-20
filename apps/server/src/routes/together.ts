@@ -15,6 +15,7 @@ import {
   statusSchema,
   todoCreateSchema,
   todoUpdateSchema,
+  voiceSchema,
   type ArrivedPushData,
   type ChatPushData,
   type Live,
@@ -33,18 +34,19 @@ import type { Deps, HonoEnv, UserRow } from '../context';
 import { deleteFiles, notifyCoupleUpdated, partnerPushTokens, requirePaired, toStatus } from '../couples';
 import { ApiError, body, rateLimit } from '../http';
 import { loadJar } from './jar';
-import { isUuid, photoBodyLimit, readPhotoForm, storePhoto, streamObject } from '../photos';
+import { isUuid, photoBodyLimit, readPhotoForm, storePhoto, streamObject, voiceBodyLimit } from '../photos';
 
 type TodoRow = { id: string; title: string; created_at: Date; done_at: Date | null };
 type PhotoCols = { storage_key: string | null; thumb_key: string | null; width: number | null; height: number | null };
 type MomentRow = PhotoCols & { id: string; title: string; date: string; x: number; y: number; tilt: number; color: string | null; placed_at: Date; created_at: Date };
-type MessageRow = PhotoCols & { id: string; couple_id: string; sender_user_id: string | null; body: string | null; created_at: Date };
+type MessageRow = PhotoCols & { id: string; couple_id: string; sender_user_id: string | null; body: string | null; created_at: Date; voice_ms: number | null; voice_wave: number[] | null; played_at: Date | null };
 /** A message with what's shown around it: what it answers, and both reactions. */
 type FullMessageRow = MessageRow & {
   edited_at: Date | null;
   reply_id: string | null;
   reply_sender: string | null;
   reply_body: string | null;
+  reply_voice: boolean;
   my_reaction: Reaction | null;
   their_reaction: Reaction | null;
   saved: boolean;
@@ -78,10 +80,11 @@ const toMessage = (r: FullMessageRow, meId: string): Message => ({
   id: r.id,
   fromMe: r.sender_user_id === meId,
   text: r.body,
-  photo: photoOf(r),
+  photo: r.voice_ms == null ? photoOf(r) : null,
+  voice: r.voice_ms == null ? null : { ms: r.voice_ms, wave: r.voice_wave ?? [], played: !!r.played_at },
   createdAt: r.created_at.toISOString(),
   edited: !!r.edited_at,
-  replyTo: r.reply_id ? { id: r.reply_id, fromMe: r.reply_sender === meId, text: r.reply_body } : null,
+  replyTo: r.reply_id ? { id: r.reply_id, fromMe: r.reply_sender === meId, text: r.reply_body, ...(r.reply_voice ? { voice: true } : {}) } : null,
   reactions: { mine: r.my_reaction, theirs: r.their_reaction },
   saved: r.saved,
 });
@@ -341,7 +344,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
   }
 
   const fullMessages = (meId: string) => sql`
-    SELECT m.*, r.id AS reply_id, r.sender_user_id AS reply_sender, left(r.body, 160) AS reply_body,
+    SELECT m.*, r.id AS reply_id, r.sender_user_id AS reply_sender, left(r.body, 160) AS reply_body, r.voice_ms IS NOT NULL AS reply_voice,
       (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id = ${meId}) AS my_reaction,
       (SELECT reaction FROM message_reactions WHERE message_id = m.id AND user_id <> ${meId} LIMIT 1) AS their_reaction,
       EXISTS (SELECT 1 FROM saved_messages WHERE message_id = m.id AND user_id = ${meId}) AS saved
@@ -372,9 +375,9 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     return row;
   }
 
-  async function pushMessage(user: UserRow, partnerId: string, id: string, text: string, isNew = true) {
+  async function pushMessage(user: UserRow, partnerId: string, id: string, text: string, { isNew = true, voice = false } = {}) {
     const data: ChatPushData = { type: 'chat', messageId: id };
-    const arrived: ArrivedPushData = { type: 'arrived' };
+    const arrived: ArrivedPushData = { type: 'arrived', ...(voice ? { voiceId: id } : {}) };
     const tokens = await partnerPushTokens(deps, partnerId);
     // Not high priority: Android limits silent high ones, and drawings need those.
     const silent = isNew && !isInChat(partnerId) ? tokens.map((to) => ({ to, data: arrived, priority: 'normal' as const, ttl: 60 * 60 * 24 })) : [];
@@ -469,6 +472,58 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     return c.json(await answerWith(id, user), 201);
   });
 
+  /** Multipart: id, the recording, `ms`, `wave` and an optional replyTo. */
+  app.post('/messages/voice', voiceBodyLimit, async (c) => {
+    const user = c.get('user');
+    rateLimit(deps, c, `voice:${user.id}`, 240, 60 * 60_000);
+    const { coupleId, partner } = await requirePaired(deps, user);
+    const { fields, image: sound } = await readPhotoForm(c);
+    const id = typeof fields.id === 'string' ? fields.id.toLowerCase() : '';
+    let wave: unknown;
+    try {
+      wave = JSON.parse(String(fields.wave));
+    } catch {
+      // Refused right below.
+    }
+    const voice = voiceSchema.safeParse({ ms: fields.ms, wave });
+    // An MP4 file says "ftyp" right after its first four bytes.
+    if (!isUuid(id) || !voice.success || sound?.toString('latin1', 4, 8) !== 'ftyp') throw new ApiError(400, 'validation_failed');
+    const replyTo = typeof fields.replyTo === 'string' && isUuid(fields.replyTo) ? fields.replyTo : null;
+    if (await alreadySent(id, user)) return c.json(await answerWith(id, user));
+
+    const { ms } = voice.data;
+    const key = await deps.storage.put(`couples/${coupleId}/voice/${randomUUID()}.m4a`, sound, 'audio/mp4');
+    const [row] = await sql<MessageRow[]>`
+      INSERT INTO messages (id, couple_id, sender_user_id, storage_key, voice_ms, voice_wave, reply_to)
+      VALUES (${id}, ${coupleId}, ${user.id}, ${key}, ${ms}, ${voice.data.wave}, ${replyTarget(replyTo, coupleId)})
+      ON CONFLICT (id) DO NOTHING RETURNING *`;
+    if (!row) {
+      await deleteFiles(deps, [{ storage_key: key, thumb_key: null }]);
+      await alreadySent(id, user);
+      return c.json(await answerWith(id, user));
+    }
+    await showPartner(id, coupleId, user.id, partner.id);
+    const seconds = Math.max(1, Math.round(ms / 1000));
+    await pushMessage(user, partner.id, id, `Voice message (${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')})`, { voice: true });
+    return c.json(await answerWith(id, user), 201);
+  });
+
+  app.get('/messages/:id/voice', async (c) => {
+    const row = await findMessage(c);
+    return streamObject(deps, c, row.voice_ms == null ? null : row.storage_key);
+  });
+
+  /** You listened to your partner's voice message. They get to see that. */
+  app.put('/messages/:id/played', async (c) => {
+    const user = c.get('user');
+    const row = await findMessage(c);
+    if (row.voice_ms == null) throw new ApiError(404, 'not_found');
+    if (row.sender_user_id === user.id) throw new ApiError(403, 'not_yours');
+    const { count } = await sql`UPDATE messages SET played_at = now() WHERE id = ${row.id} AND played_at IS NULL`;
+    if (count) chat.changed(row.couple_id, user.id);
+    return c.json({ ok: true });
+  });
+
   app.put('/messages/read', async (c) => {
     const { id, couple_id: coupleId } = c.get('user');
     if (coupleId) await chat.read(coupleId, id);
@@ -528,7 +583,7 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
         ON CONFLICT (message_id, user_id) DO UPDATE SET reaction = EXCLUDED.reaction
         RETURNING (xmax = 0) AS is_new`;
       if (r!.is_new && row.sender_user_id === partner.id) {
-        await pushMessage(user, partner.id, row.id, row.body ? `Reacted to “${shorten(row.body, 60)}”` : 'Reacted to your photo', false);
+        await pushMessage(user, partner.id, row.id, row.body ? `Reacted to “${shorten(row.body, 60)}”` : row.voice_ms ? 'Reacted to your voice message' : 'Reacted to your photo', { isNew: false });
       }
     } else {
       await sql`DELETE FROM message_reactions WHERE message_id = ${row.id} AND user_id = ${user.id}`;
@@ -559,7 +614,10 @@ export function togetherRoutes(deps: Deps, chat: ChatRooms) {
     return c.json({ ok: true });
   });
 
-  app.get('/messages/:id/image', async (c) => streamObject(deps, c, (await findMessage(c)).storage_key));
+  app.get('/messages/:id/image', async (c) => {
+    const row = await findMessage(c);
+    return streamObject(deps, c, row.voice_ms == null ? row.storage_key : null);
+  });
   app.get('/messages/:id/thumb', async (c) => streamObject(deps, c, (await findMessage(c)).thumb_key));
 
   return app;

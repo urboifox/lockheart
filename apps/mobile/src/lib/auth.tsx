@@ -6,6 +6,7 @@ import { setHandledSentAt, setLastAppliedDrawingId } from './prefs';
 import { getToken, setToken } from './session';
 import { clearChat } from './chat-cache';
 import { clearMoments } from './moments';
+import { clearVoices } from './voice-files';
 import { resetWidgets } from './widget';
 
 type AuthState =
@@ -30,6 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!me.paired) {
       clearMoments();
       clearChat();
+      clearVoices();
     }
     setState({ status: 'signedIn', me });
     void setJson(ME_KEY, me);
@@ -42,6 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await setHandledSentAt(null);
     clearMoments();
     clearChat();
+    clearVoices();
     setState({ status: 'signedOut', me: null });
     void resetWidgets();
   }, []);

@@ -8,6 +8,7 @@ const CONTENT_TYPES: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   webp: 'image/webp',
+  m4a: 'audio/mp4',
 };
 
 /** Files on local disk (a Docker named volume in production). */

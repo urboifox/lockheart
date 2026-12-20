@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { VoiceBubble } from '../components/VoiceBubble';
 import { LinkedText } from '../components/LinkedText';
 import { Icon } from '../components/Icon';
 import { Muted } from '../components/ui';
@@ -120,6 +121,9 @@ export default function SavedMessages() {
                   transition={150}
                 />
               </Pressable>
+            ) : null}
+            {m.voice ? (
+              <VoiceBubble id={m.id} voice={{ ...m.voice, played: true }} mine={m.fromMe} onListen={() => {}} />
             ) : null}
             {m.text ? (
               <LinkedText style={[s.text, tallText(m.text, 16)]} selectable>

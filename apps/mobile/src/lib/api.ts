@@ -202,6 +202,14 @@ export const api = {
     request<Message>('/messages', { method: 'POST', json: { id, text, replyTo } }),
   sendPhoto: (id: string, uri: string, caption: string | null, replyTo?: string) =>
     upload<Message>('/messages/photo', new File(uri), 'image/jpeg', { id, ...(caption ? { text: caption } : {}), ...(replyTo ? { replyTo } : {}) }),
+  sendVoice: (id: string, uri: string, voice: { ms: number; wave: number[] }, replyTo?: string) =>
+    upload<Message>('/messages/voice', new File(uri), 'audio/mp4', {
+      id,
+      ms: String(Math.round(voice.ms)),
+      wave: JSON.stringify(voice.wave),
+      ...(replyTo ? { replyTo } : {}),
+    }),
+  playedVoice: (id: string) => request(`/messages/${id}/played`, { method: 'PUT' }),
   react: (id: string, reaction: Reaction | null) => request<Message>(`/messages/${id}/reaction`, { method: 'PUT', json: { reaction } }),
   saveMessage: (id: string, saved: boolean) => request<Message>(`/messages/${id}/saved`, { method: 'PUT', json: { saved } }),
   savedMessages: (before?: string) => request<SavedMessagesPage>(`/messages/saved${before ? `?before=${before}` : ''}`),

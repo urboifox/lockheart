@@ -14,7 +14,19 @@ import {
   Vibration,
   View,
 } from 'react-native';
-import Animated, { Easing, FadeIn, FadeOut, LinearTransition, withTiming, ZoomIn, ZoomOut } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  withTiming,
+  ZoomIn,
+  ZoomOut,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toIsoDate } from '../../components/CalendarSheet';
 import { useDialog } from '../../components/Dialog';
@@ -24,6 +36,9 @@ import { ChatMagic } from '../../components/ChatMagic';
 import { AnswerBar } from '../../components/AnswerBar';
 import { Composer, type ComposerHandle } from '../../components/Composer';
 import { LinkedText } from '../../components/LinkedText';
+import { Press } from '../../components/Press';
+import { VoiceBubble } from '../../components/VoiceBubble';
+import type { Recording } from '../../components/VoiceRecorder';
 import { REACTION_BAR, ReactionBar, ReactionPill } from '../../components/Reactions';
 import { SwipeToReply } from '../../components/SwipeToReply';
 import { TypingHearts } from '../../components/TypingHearts';
@@ -43,6 +58,7 @@ import { useAuthHeader } from '../../lib/use-auth-header';
 import { useChat, type ChatMessage, type Mark } from '../../lib/use-chat';
 import { useCouple } from '../../lib/use-couple';
 import { clearChatNotifications } from '../../lib/clear-notifications';
+import { useStable } from '../../lib/use-stable';
 import { useNow } from '../../lib/use-now';
 import { useMagic } from '../../lib/use-magic';
 
@@ -51,6 +67,8 @@ const GROUP_MS = 5 * 60_000;
 const DOUBLE_TAP_MS = 300;
 /** Scrolled this far from the newest message, you're reading something else. */
 const AWAY = 60;
+/** The button that brings you down starts to show here. */
+const DOWN_FROM = 220;
 type ViewRef = ComponentRef<typeof View>;
 
 /** The message you're holding, and where it is in the list's area. `newest`: if that changes, the list has moved. */
@@ -78,7 +96,6 @@ export default function Chat() {
   const composer = useRef<ComposerHandle>(null);
   const magic = useMagic(messages, focused);
   const list = useRef<FlatList<ChatMessage>>(null);
-  const [scrolledUp, setScrolledUp] = useState(false);
   /** Off the newest message, and which one that was: nothing moves by itself now, and what comes in is counted. */
   const [away, setAway] = useState<{ newest?: string } | null>(null);
   const name = couple?.partner ? (couple.partner.displayName ?? couple.partner.username) : ' ';
@@ -112,7 +129,7 @@ export default function Chat() {
     };
   }, [focused, name, newestId]);
 
-  const quote = replyTo && { id: replyTo.id, fromMe: replyTo.fromMe, text: replyTo.text };
+  const quote = replyTo && { id: replyTo.id, fromMe: replyTo.fromMe, text: replyTo.text, voice: !!replyTo.voice };
   const toNewest = () => list.current?.scrollToOffset({ offset: 0, animated: true });
 
   const stopEditing = () => {
@@ -141,13 +158,28 @@ export default function Chat() {
     toNewest();
   };
 
-  const onScroll = (y: number) => {
-    setScrolledUp(y > 300);
-    const up = y > AWAY;
-    if (up === !!away) return;
+  const setUp = (up: boolean) => {
     setAway(up ? { newest: messages?.[0]?.id } : null);
     chat.setAway(up);
   };
+  /** How far up you are, and whether that counts as away. On the UI thread, so nothing here waits for the app. */
+  const offset = useSharedValue(0);
+  const isUp = useSharedValue(false);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      'worklet';
+      offset.set(e.contentOffset.y);
+      const up = e.contentOffset.y > AWAY;
+      if (up === isUp.get()) return;
+      isUp.set(up);
+      scheduleOnRN(setUp, up);
+    },
+  });
+  // Goes with your scrolling: fading while you're still on your way down, gone before you're there.
+  const downStyle = useAnimatedStyle(() => {
+    const k = Math.max(0, Math.min(1, (offset.get() - DOWN_FROM) / 140));
+    return { opacity: k, transform: [{ scale: 0.7 + 0.3 * k }] };
+  });
   const missed = away ? (messages ?? []).slice(0, Math.max(0, messages?.findIndex((m) => m.id === away.newest) ?? 0)) : [];
   const fresh = missed.filter((m) => !m.fromMe).length;
 
@@ -160,6 +192,12 @@ export default function Chat() {
     const index = messages?.findIndex((m) => m.id === id) ?? -1;
     if (index < 0) return toast('That one is further up');
     list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+  };
+
+  const sendVoice = (recording: Recording) => {
+    setReplyTo(null);
+    chat.sendVoice(recording, quote);
+    toNewest();
   };
 
   /** Photos from your gallery or the camera go to a screen of their own first, to draw on them or add a caption. */
@@ -280,6 +318,18 @@ export default function Chat() {
     lastTap.current = { id: m.id, at: Date.now(), open };
   };
 
+  // Opening the chat, your partner typing or coming in: none of it should build every message again.
+  const row = useStable({
+    onPress,
+    onHold,
+    onReply: (m: ChatMessage) => {
+      stopEditing();
+      startReply(m);
+    },
+    onQuote: jumpTo,
+    onListen: chat.played,
+  });
+
   const night = magic.dark;
 
   // Above the message; under it if there's no room, and always inside the list's area.
@@ -393,12 +443,17 @@ export default function Chat() {
               contentContainerStyle={s.list}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="interactive"
-              onScroll={(e) => onScroll(e.nativeEvent.contentOffset.y)}
-              scrollEventThrottle={50}
+              onScroll={onScroll}
+              scrollEventThrottle={16}
               onEndReached={() => void chat.loadMore()}
               onEndReachedThreshold={0.5}
               // Upside down, so this is under the newest message. Further up it would only push things around.
-              ListHeaderComponent={<TypingHearts on={chat.partnerTyping && !away} />}
+              ListHeaderComponent={
+                <>
+                  <TypingHearts kind="typing" on={chat.partnerDoes === 'typing' && !away} />
+                  <TypingHearts kind="recording" on={chat.partnerDoes === 'recording' && !away} />
+                </>
+              }
               ListFooterComponent={chat.hasMore ? <ActivityIndicator color={colors.rose} style={{ margin: 16 }} /> : undefined}
               renderItem={({ item, index }) => {
                 const older = messages[index + 1];
@@ -414,13 +469,7 @@ export default function Chat() {
                     mark={chat.marks(item)}
                     selected={selected?.id === item.id}
                     animate={chat.isNew(item)}
-                    onPress={onPress}
-                    onHold={onHold}
-                    onReply={(msg) => {
-                      stopEditing();
-                      startReply(msg);
-                    }}
-                    onQuote={jumpTo}
+                    {...row}
                   />
                 );
               }}
@@ -439,17 +488,11 @@ export default function Chat() {
                 <Icon name="arrow-down" size={16} color={colors.white} />
               </Pressable>
             </Animated.View>
-          ) : scrolledUp && !selected ? (
-            <Animated.View entering={ZoomIn.duration(160)} exiting={ZoomOut.duration(140)} style={s.down}>
-              <Pressable
-                onPress={toNewest}
-                accessibilityRole="button"
-                accessibilityLabel="Newest messages"
-                hitSlop={8}
-                style={({ pressed }) => [s.downButton, { opacity: pressed ? 0.6 : 1 }]}
-              >
-                <Icon name="chevron-down" size={22} color={colors.rose} />
-              </Pressable>
+          ) : !selected ? (
+            <Animated.View style={[s.down, downStyle]} pointerEvents={away ? 'auto' : 'none'}>
+              <Press onPress={toNewest} accessibilityRole="button" accessibilityLabel="Newest messages" hitSlop={10} style={s.downButton}>
+                <Icon name="chevron-double-down" size={20} color={colors.rose} />
+              </Press>
             </Animated.View>
           ) : null}
 
@@ -464,10 +507,17 @@ export default function Chat() {
 
         <AnswerBar
           kind={editing ? 'edit' : replyTo ? 'reply' : null}
-          text={(editing ? editing.message.text : replyTo?.text) ?? 'Photo'}
+          text={(editing ? editing.message.text : replyTo?.text) ?? (replyTo?.voice ? 'Voice message' : 'Photo')}
           onClose={() => (editing ? stopEditing() : setReplyTo(null))}
         />
-        <Composer ref={composer} onSend={send} onPhoto={(source) => void addPhotos(source)} onType={onType} />
+        <Composer
+          ref={composer}
+          onSend={send}
+          onPhoto={(source) => void addPhotos(source)}
+          onVoice={sendVoice}
+          onRecording={chat.tellRecording}
+          onType={onType}
+        />
       </KeyboardAvoidingView>
     </View>
   );
@@ -507,6 +557,7 @@ type BubbleProps = {
   onHold: (m: ChatMessage, bubble: ViewRef | null) => void;
   onReply: (m: ChatMessage) => void;
   onQuote: (id: string) => void;
+  onListen: (m: ChatMessage) => void;
 };
 
 const PHOTO_MAX = { width: 220, height: 280 };
@@ -524,6 +575,7 @@ const Bubble = memo(function Bubble({
   onHold,
   onReply,
   onQuote,
+  onListen,
 }: BubbleProps) {
   const mine = m.fromMe;
   const k = m.photo ? Math.min(PHOTO_MAX.width / m.photo.width, PHOTO_MAX.height / m.photo.height) : 1;
@@ -550,6 +602,7 @@ const Bubble = memo(function Bubble({
                   ? { borderTopRightRadius: first ? R : r, borderBottomRightRadius: last ? R : r }
                   : { borderTopLeftRadius: first ? R : r, borderBottomLeftRadius: last ? R : r },
                 m.photo && s.photoBubble,
+                m.voice && s.voiceBubble,
                 m.state === 'failed' && { opacity: 0.6 },
               ]}
             >
@@ -562,7 +615,7 @@ const Bubble = memo(function Bubble({
                   accessibilityLabel="Go to the message this answers"
                 >
                   <Text style={[s.quoteText, tallText(quote.text ?? '', 14)]} numberOfLines={2}>
-                    {quote.text ?? 'Photo'}
+                    {quote.text ?? (quote.voice ? 'Voice message' : 'Photo')}
                   </Text>
                 </Pressable>
               ) : null}
@@ -583,17 +636,23 @@ const Bubble = memo(function Bubble({
                   transition={m.localUri ? 0 : 150}
                 />
               ) : null}
-              {/* The time sits next to a short text, and on its own line when there's no room. */}
-              <View style={bare ? s.photoMeta : [s.textRow, m.photo && [s.captionRow, { maxWidth: Math.max(90, m.photo.width * k) }]]}>
-                {bare ? null : (
-                  <LinkedText style={[s.text, tallText(m.text ?? '', 16)]} onLongPress={hold}>
-                    {m.text ?? ''}
-                  </LinkedText>
-                )}
-                <View style={bare ? null : s.beside}>
+              {m.voice ? (
+                <VoiceBubble id={m.id} voice={m.voice} mine={mine} localUri={m.localUri} onListen={() => onListen(m)} onLongPress={hold}>
                   <Meta message={m} mark={mark} />
+                </VoiceBubble>
+              ) : (
+                /* The time sits next to a short text, and on its own line when there's no room. */
+                <View style={bare ? s.photoMeta : [s.textRow, m.photo && [s.captionRow, { maxWidth: Math.max(90, m.photo.width * k) }]]}>
+                  {bare ? null : (
+                    <LinkedText style={[s.text, tallText(m.text ?? '', 16)]} onLongPress={hold}>
+                      {m.text ?? ''}
+                    </LinkedText>
+                  )}
+                  <View style={bare ? null : s.beside}>
+                    <Meta message={m} mark={mark} />
+                  </View>
                 </View>
-              </View>
+              )}
             </Pressable>
             {/* On the corner, out of the line: there it made the bubble too narrow for its own time. */}
             {m.saved ? (
@@ -660,9 +719,9 @@ const s = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: space(2.5), height: 42 },
   down: { position: 'absolute', right: space(4), bottom: space(3) },
   downButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.white,
@@ -703,6 +762,8 @@ const s = StyleSheet.create({
   bubble: { borderRadius: R, paddingHorizontal: 15, paddingVertical: 9, overflow: 'hidden' },
   mine: { backgroundColor: colors.mine },
   theirs: { backgroundColor: colors.white },
+  // The hearts of the one that's playing float out of it.
+  voiceBubble: { overflow: 'visible', paddingLeft: 10, paddingRight: 13, paddingTop: 8, paddingBottom: 6 },
   photoBubble: { paddingHorizontal: PHOTO_FRAME, paddingVertical: PHOTO_FRAME },
   textRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'flex-end', columnGap: 7 },
   captionRow: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 4 },

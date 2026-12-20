@@ -61,6 +61,11 @@ describe('live chat', () => {
     expect(heard(one)[2]).toEqual({ type: 'changed' });
     one.say({ typing: true });
     await vi.waitFor(() => expect(heard(two).at(-1)).toEqual({ type: 'typing', typing: true }));
+    // From writing to talking, and only told once.
+    one.say({ typing: true, recording: true });
+    one.say({ typing: true, recording: true });
+    await vi.waitFor(() => expect(heard(two).at(-1)).toEqual({ type: 'typing', typing: true, recording: true }));
+    expect(heard(two).filter((e) => 'recording' in e)).toHaveLength(1);
     one.ws.close();
     await vi.waitFor(() => expect(heard(two).at(-1)).toEqual({ type: 'typing', typing: false }));
     two.ws.close();
@@ -170,6 +175,8 @@ describe('magic words', () => {
     ['love', 'بموت فيكي'],
     ['love', 'لاف يو'],
     ['love', 'لاف يوووو يا قلبي'],
+    ['miss', 'واحشني'],
+    ['miss', 'وحشاني اوي'],
     ['miss', 'مفتقدك'],
     ['miss', 'مفتقداك اوي'],
     ['miss', 'وحشتيني'],

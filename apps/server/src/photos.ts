@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import sharp from 'sharp';
-import { MAX_PHOTO_BYTES } from '@lockheart/shared';
+import { MAX_PHOTO_BYTES, MAX_VOICE_BYTES } from '@lockheart/shared';
 import type { Deps, HonoEnv } from './context';
 import { ApiError } from './http';
 
@@ -18,7 +18,14 @@ export const photoBodyLimit = bodyLimit({
   },
 });
 
-/** Reads a multipart body: its text fields plus the `image` file, if any. */
+export const voiceBodyLimit = bodyLimit({
+  maxSize: MAX_VOICE_BYTES + 64 * 1024,
+  onError: () => {
+    throw new ApiError(413, 'too_large');
+  },
+});
+
+/** Reads a multipart body: its text fields plus the `image` file, if any. (A voice message comes under that name too.) */
 export async function readPhotoForm(c: Context): Promise<{ fields: Record<string, unknown>; image: Buffer | null }> {
   let form: Record<string, string | File | (string | File)[]>;
   try {

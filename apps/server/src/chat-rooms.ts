@@ -5,7 +5,7 @@ import { REPLACED, type Line } from './touch';
 /** The phone repeats "typing" every few seconds; without that, it stopped (or lost its connection). */
 const TYPING_MS = 6000;
 
-type Person = { line: Line; looking: boolean; typing?: ReturnType<typeof setTimeout> };
+type Person = { line: Line; looking: boolean; typing?: ReturnType<typeof setTimeout>; recording?: boolean };
 
 /** Who has the chat open right now: they hear at once that something changed, or that the other one is typing. */
 export class ChatRooms {
@@ -24,7 +24,7 @@ export class ChatRooms {
     if (!other) return;
     this.tell(other.line, { type: 'here', here: true, looking: false });
     this.tell(line, { type: 'here', here: true, looking: other.looking });
-    if (other.typing) this.tell(line, { type: 'typing', typing: true });
+    if (other.typing) this.tell(line, { type: 'typing', typing: true, ...(other.recording ? { recording: true } : {}) });
   }
 
   receive(coupleId: string, userId: string, line: Line, raw: string) {
@@ -37,8 +37,8 @@ export class ChatRooms {
       return;
     }
     if (!input.success) return;
-    const { typing, looking, read } = input.data;
-    if (typing !== undefined) this.setTyping(coupleId, userId, me, typing);
+    const { typing, recording, looking, read } = input.data;
+    if (typing !== undefined) this.setTyping(coupleId, userId, me, typing, typing && !!recording);
     if (looking !== undefined && looking !== me.looking) {
       me.looking = looking;
       const other = this.other(coupleId, userId);
@@ -68,6 +68,7 @@ export class ChatRooms {
     if (me) {
       clearTimeout(me.typing);
       me.typing = undefined;
+      me.recording = false;
     }
     const other = this.other(coupleId, userId);
     if (other) this.tell(other.line, { type: 'message', message });
@@ -93,13 +94,14 @@ export class ChatRooms {
     if (other) this.tell(other.line, { type: 'changed' });
   }
 
-  private setTyping(coupleId: string, userId: string, me: Person, typing: boolean) {
-    const was = !!me.typing;
+  private setTyping(coupleId: string, userId: string, me: Person, typing: boolean, recording = false) {
+    const same = !!me.typing === typing && !!me.recording === recording;
     clearTimeout(me.typing);
     me.typing = typing ? setTimeout(() => this.setTyping(coupleId, userId, me, false), TYPING_MS) : undefined;
     me.typing?.unref();
+    me.recording = recording;
     const other = this.other(coupleId, userId);
-    if (was !== typing && other) this.tell(other.line, { type: 'typing', typing });
+    if (!same && other) this.tell(other.line, { type: 'typing', typing, ...(recording ? { recording } : {}) });
   }
 
   private other(coupleId: string, userId: string) {

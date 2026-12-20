@@ -3,9 +3,15 @@ import { useImperativeHandle, useRef, useState, type ComponentRef, type Ref } fr
 import { Keyboard, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, pinkCaret, space } from '../lib/theme';
+import { canVoice } from '../lib/voice';
+import type { Recording } from './VoiceRecorder';
 import { useKeyboardOpen } from '../lib/use-keyboard-open';
 import { Icon } from './Icon';
 import { Press } from './Press';
+
+/** Only in builds that can record (see lib/voice). */
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- only in builds that have it, see lib/voice
+const VoiceRecorder = canVoice ? (require('./VoiceRecorder') as typeof import('./VoiceRecorder')).VoiceRecorder : null;
 
 export type ComposerHandle = { text: () => string; setText: (text: string) => void; openKeyboard: () => void };
 
@@ -14,15 +20,18 @@ type Props = {
   onSend: (text: string) => void;
   onPhoto: (source: 'library' | 'camera') => void;
   onType: (typing: boolean) => void;
+  onVoice: (recording: Recording) => void;
+  onRecording: (now: 'on' | 'off' | 'sent') => void;
 };
 
 /** Where you write. It keeps its own text, so a letter only redraws this and not the whole chat. */
-export function Composer({ ref, onSend, onPhoto, onType }: Props) {
+export function Composer({ ref, onSend, onPhoto, onType, onVoice, onRecording }: Props) {
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardOpen();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [text, setText] = useState('');
   const ready = !!text.trim();
+  const bottom = keyboard ? space(2) : insets.bottom + space(2);
 
   useImperativeHandle(
     ref,
@@ -40,7 +49,7 @@ export function Composer({ ref, onSend, onPhoto, onType }: Props) {
 
   // Photos and camera have no ripple: they open over the app, which would freeze it halfway until you're back.
   return (
-    <View style={[s.composer, { paddingBottom: keyboard ? space(2) : insets.bottom + space(2) }]}>
+    <View style={[s.composer, { paddingBottom: bottom }]}>
       <Pressable
         onPress={() => onPhoto('library')}
         style={({ pressed }) => [s.photoButton, pressed && s.pressed]}
@@ -74,15 +83,19 @@ export function Composer({ ref, onSend, onPhoto, onType }: Props) {
           </Pressable>
         )}
       </View>
-      <Press
-        onPress={() => onSend(text.trim())}
-        disabled={!ready}
-        accessibilityLabel="Send"
-        ripple="white"
-        style={[s.send, !ready && s.sendOff]}
-      >
-        <Icon name="arrow-up" size={24} color={colors.white} />
-      </Press>
+      {VoiceRecorder && !text ? (
+        <VoiceRecorder bottom={bottom} onSend={onVoice} onRecording={onRecording} />
+      ) : (
+        <Press
+          onPress={() => onSend(text.trim())}
+          disabled={!ready}
+          accessibilityLabel="Send"
+          ripple="white"
+          style={[s.send, !ready && s.sendOff]}
+        >
+          <Icon name="arrow-up" size={24} color={colors.white} />
+        </Press>
+      )}
     </View>
   );
 }
