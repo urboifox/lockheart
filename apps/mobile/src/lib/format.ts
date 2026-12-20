@@ -16,6 +16,17 @@ export function formatWhen(iso: string, now = new Date()): string {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
+/** Short enough for a small card: "6:20 PM", "Yesterday", "14 Dec", "14 Dec 2025". */
+export function formatCard(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const day = (add: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + add).toDateString();
+  if (d.toDateString() === day(0)) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === day(-1)) return 'Yesterday';
+  if (d.toDateString() === day(1)) return 'Tomorrow';
+  const year = d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' as const };
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...year });
+}
+
 export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** When a waiting drawing opens: "today 9:00 PM", "tomorrow 9:00 AM", "24 Dec, 12:00 AM". */

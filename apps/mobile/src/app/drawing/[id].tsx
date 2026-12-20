@@ -1,6 +1,7 @@
 import type { Drawing } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -18,6 +19,7 @@ import { colors, radius } from '../../lib/theme';
 import { toast } from '../../lib/toast';
 import { useAuthHeader } from '../../lib/use-auth-header';
 import { useCouple } from '../../lib/use-couple';
+import { useOnlyPicture } from '../../lib/use-only-picture';
 import { refreshDrawingWidget } from '../../lib/widget';
 
 export default function Viewer() {
@@ -25,6 +27,7 @@ export default function Viewer() {
   const insets = useSafeAreaInsets();
   const headers = useAuthHeader();
   const dialog = useDialog();
+  const { alone, toggle, above, below, top, touches } = useOnlyPicture();
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [busy, setBusy] = useState<null | 'lock' | 'save' | 'resend' | 'delete'>(null);
   const { couple } = useCouple();
@@ -97,6 +100,7 @@ export default function Viewer() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#1A1014' }}>
+      <StatusBar hidden={alone} />
       {headers ? (
         <Animated.View entering={FadeIn.duration(300)} style={StyleSheet.absoluteFill}>
           <Image
@@ -109,43 +113,71 @@ export default function Viewer() {
         </Animated.View>
       ) : null}
 
-      <Animated.View entering={FadeInDown.duration(350)} style={[s.top, { top: insets.top + 8 }]}>
-        <IconButton icon="close" label="Back" onPress={() => router.back()} tone="glass" />
-        {drawing ? (
-          <View style={s.meta}>
-            <Text style={s.metaText}>
-              {drawing.opensAt
-                ? `Opens ${formatOpens(drawing.opensAt)}`
-                : `${drawing.fromMe ? 'You' : (drawing.senderName ?? 'Them')} · ${formatWhen(drawing.createdAt)}`}
-            </Text>
-            {drawing.opensAt ? <Icon name="time" size={16} color={colors.rose} /> : null}
-            {drawing.fromMe && drawing.loved ? (
-              <View style={s.lovedBy} accessibilityLabel={`Loved by ${partnerName ?? 'your love'}`}>
-                <Icon name="heart" size={16} color={colors.rose} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-        <View style={{ flex: 1 }} />
-        {drawing && !drawing.fromMe ? <LoveButton loved={!!drawing.loved} onPress={() => void toggleLove()} /> : null}
+      <Pressable style={StyleSheet.absoluteFill} onPress={toggle} accessibilityLabel={alone ? 'Show the buttons' : 'Only the picture'} />
+
+      <Animated.View style={[s.top, { top: top + 8 }, above]} pointerEvents={touches}>
+        <Animated.View entering={FadeInDown.duration(350)} style={s.topRow} pointerEvents="box-none">
+          <IconButton icon="close" label="Back" onPress={() => router.back()} tone="glass" />
+          {drawing ? (
+            <View style={s.meta}>
+              <Text style={s.metaText}>
+                {drawing.opensAt
+                  ? `Opens ${formatOpens(drawing.opensAt)}`
+                  : `${drawing.fromMe ? 'You' : (drawing.senderName ?? 'Them')} · ${formatWhen(drawing.createdAt)}`}
+              </Text>
+              {drawing.opensAt ? <Icon name="time" size={16} color={colors.rose} /> : null}
+              {drawing.fromMe && drawing.loved ? (
+                <View style={s.lovedBy} accessibilityLabel={`Loved by ${partnerName ?? 'your love'}`}>
+                  <Icon name="heart" size={16} color={colors.rose} />
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+          <View style={{ flex: 1 }} />
+          {drawing && !drawing.fromMe ? <LoveButton loved={!!drawing.loved} onPress={() => void toggleLove()} /> : null}
+        </Animated.View>
       </Animated.View>
 
-      <Animated.View entering={FadeInUp.duration(400)} style={[s.actions, { paddingBottom: insets.bottom + 16 }]}>
-        <Action
-          label={waiting ? 'Send now' : 'Send again'}
-          icon="paper-plane-outline"
-          loading={busy === 'resend'}
-          onPress={() => void resend()}
-        />
-        <Action label="Lock screen" icon="phone-portrait-outline" loading={busy === 'lock'} onPress={() => run('lock', () => applyDrawingToLockScreen(id), 'Set as your lock screen')} />
-        <Action label="Save" icon="download-outline" loading={busy === 'save'} onPress={() => run('save', () => saveDrawingToGallery(id), 'Saved to your gallery')} />
-        <Action label="Delete" icon="trash-outline" loading={busy === 'delete'} onPress={remove} danger />
+      <Animated.View style={[s.bottom, below]} pointerEvents={touches}>
+        <Animated.View entering={FadeInUp.duration(400)} style={[s.actions, { paddingBottom: insets.bottom + 16 }]}>
+          <Action
+            label={waiting ? 'Send now' : 'Send again'}
+            icon="paper-plane-outline"
+            loading={busy === 'resend'}
+            onPress={() => void resend()}
+          />
+          <Action
+            label="Lock screen"
+            icon="phone-portrait-outline"
+            loading={busy === 'lock'}
+            onPress={() => run('lock', () => applyDrawingToLockScreen(id), 'Set as your lock screen')}
+          />
+          <Action
+            label="Save"
+            icon="download-outline"
+            loading={busy === 'save'}
+            onPress={() => run('save', () => saveDrawingToGallery(id), 'Saved to your gallery')}
+          />
+          <Action label="Delete" icon="trash-outline" loading={busy === 'delete'} onPress={remove} danger />
+        </Animated.View>
       </Animated.View>
     </View>
   );
 }
 
-function Action({ label, icon, onPress, loading, danger }: { label: string; icon: IconName; onPress: () => void; loading: boolean; danger?: boolean }) {
+function Action({
+  label,
+  icon,
+  onPress,
+  loading,
+  danger,
+}: {
+  label: string;
+  icon: IconName;
+  onPress: () => void;
+  loading: boolean;
+  danger?: boolean;
+}) {
   const fg = danger ? colors.danger : colors.roseDark;
   return (
     <Pressable onPress={onPress} disabled={loading} style={({ pressed }) => [s.action, { transform: [{ scale: pressed ? 0.94 : 1 }] }]}>
@@ -158,15 +190,21 @@ function Action({ label, icon, onPress, loading, danger }: { label: string; icon
 }
 
 const s = StyleSheet.create({
-  top: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 9 },
+  top: { position: 'absolute', left: 12, right: 12 },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  meta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: radius.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
   lovedBy: { marginRight: -2 },
   metaText: { color: colors.ink, fontWeight: '600' },
   actions: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
     flexDirection: 'row',
     justifyContent: 'space-around',
     paddingTop: 16,

@@ -1,13 +1,22 @@
 import type { Ink } from '@lockheart/shared';
-import { Canvas, createPicture, Picture, Skia, type SkPicture, type SkVertices } from '@shopify/react-native-skia';
+import {
+  Canvas,
+  createPicture,
+  Picture,
+  Skia,
+  type SkPicture,
+  type SkVertices,
+  type SkImage,
+  type SkSurface,
+} from '@shopify/react-native-skia';
 import { useCallback, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { PixelRatio, StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { useDerivedValue, useFrameCallback, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { drawRibbon, extend, loose, newRibbon, type Ribbon } from '../lib/ribbon';
 
-/** A line is gone this long after the finger lifted; the last second it fades. */
+/** Unless it stays, a line is gone this long after the finger lifted; the last second it fades. */
 const GONE_MS = 5000;
 const FADE_MS = 1000;
 /** A very long line goes on as a new one, so its start can fade too. */
@@ -19,6 +28,9 @@ const MAX_SEND = 240;
 const BEHIND_MS = 90;
 /** Positions travel as whole numbers: this many to the width of the sender's screen. */
 const UNIT = 10_000;
+/** Lines from before you came are drawn this many times faster. */
+const FAST = 12;
+const DENSITY = PixelRatio.get();
 
 type Stroke = {
   n: number;
@@ -42,10 +54,24 @@ type Stroke = {
   playing: boolean;
   over: boolean;
   endedAt: number;
+  /** Came as a whole, from before you were here. */
+  again: boolean;
 };
 /** Your line on its way to your partner: the points not sent yet. */
 type Out = { n: number; p: number[]; from: number; sent: number; over: boolean };
-type Board = { strokes: Stroke[]; out: Out[]; next: number };
+type Board = {
+  /** Being drawn, or on their way out. */
+  strokes: Stroke[];
+  out: Out[];
+  next: number;
+  /** Whether finished lines stay. Each is painted once onto `sheet`, and `still` is how that looks now: one image, however many lines. */
+  keep: boolean;
+  kept: { n: number; mine: boolean }[];
+  sheet: SkSurface | null;
+  still: SkImage | null;
+  /** The ones that stayed until now, fading together. */
+  leaving: { image: SkImage; at: number } | null;
+};
 
 /** Yours are a slightly cooler pink, like your fingerprint. */
 const MINE: [number, number, number] = [0.957, 0.408, 0.651];
@@ -71,6 +97,7 @@ const begin = (n: number, mine: boolean, x: number, y: number, t: number): Strok
     playing: false,
     over: false,
     endedAt: 0,
+    again: false,
   };
 };
 
@@ -128,11 +155,7 @@ const play = (s: Stroke, dt: number) => {
 /** The line you're drawing right now. */
 const current = (b: Board) => {
   'worklet';
-  return b.strokes.findLast((s) => s.mine && !s.endedAt);
-};
-const theirs = (b: Board, n: number) => {
-  'worklet';
-  return b.strokes.find((s) => !s.mine && s.n === n);
+  return b.strokes.findLast((s) => s.mine && !s.again && !s.endedAt);
 };
 
 /** What goes out now: every line's new points, at most every SEND_MS, and its end right away. */
@@ -155,11 +178,36 @@ const collect = (b: Board, a: number) => {
   return inks;
 };
 
-const advance = (b: Board, dt: number) => {
+/** Paints finished lines onto the ones that are already there. */
+const settle = (b: Board, done: Stroke[], width: number, height: number) => {
+  'worklet';
+  if (!b.sheet) {
+    b.sheet = Skia.Surface.MakeOffscreen(Math.ceil(width * DENSITY), Math.ceil(height * DENSITY));
+    b.sheet?.getCanvas().scale(DENSITY, DENSITY);
+  }
+  if (!b.sheet) return false;
+  const paint = Skia.Paint();
+  paint.setAntiAlias(true);
+  paint.setColor(Skia.Color('#FFFFFF'));
+  for (const s of done) drawRibbon(b.sheet.getCanvas(), paint, s.end ? [...s.body.baked, s.end] : s.body.baked);
+  b.sheet.flush();
+  b.still = b.sheet.makeImageSnapshot();
+  return true;
+};
+
+const advance = (b: Board, dt: number, width: number, height: number) => {
   'worklet';
   const now = Date.now();
-  for (const s of b.strokes) if (!s.mine && !s.endedAt) play(s, dt);
-  b.strokes = b.strokes.filter((s) => !s.endedAt || now - s.endedAt < GONE_MS);
+  for (const s of b.strokes) if ((!s.mine || s.again) && !s.endedAt) play(s, dt);
+  if (b.leaving && now - b.leaving.at > FADE_MS) b.leaving = null;
+  if (!b.keep) {
+    b.strokes = b.strokes.filter((s) => !s.endedAt || now - s.endedAt < GONE_MS);
+    return;
+  }
+  const done = b.strokes.filter((s) => s.endedAt);
+  if (!done.length || !settle(b, done, width, height)) return;
+  for (const s of done) b.kept.push({ n: s.n, mine: s.mine });
+  b.strokes = b.strokes.filter((s) => !s.endedAt);
 };
 
 /**
@@ -169,7 +217,16 @@ const advance = (b: Board, dt: number) => {
 export function useLines(size: { width: number; height: number }, drawing: boolean, send: (ink: Ink) => void, onBegin: () => void) {
   const { width, height } = size;
   // A new start every visit, so your partner never mixes up two lines.
-  const [start] = useState<Board>(() => ({ strokes: [], out: [], next: Math.floor(Math.random() * 1e9) }));
+  const [start] = useState<Board>(() => ({
+    strokes: [],
+    out: [],
+    next: Math.floor(Math.random() * 1e9),
+    keep: false,
+    kept: [],
+    sheet: null,
+    still: null,
+    leaving: null,
+  }));
   // Changed in place, only on the UI thread; `tick` says when to draw again.
   const board = useSharedValue<Board>(start);
   const tick = useSharedValue(0);
@@ -178,8 +235,8 @@ export function useLines(size: { width: number; height: number }, drawing: boole
     'worklet';
     const b = board.get();
     for (const ink of collect(b, height / width)) scheduleOnRN(send, ink);
-    if (!b.strokes.length) return;
-    advance(b, Math.min(frame.timeSincePreviousFrame ?? 16, 100));
+    if (!b.strokes.length && !b.leaving) return;
+    advance(b, Math.min(frame.timeSincePreviousFrame ?? 16, 100), width, height);
     tick.set(tick.get() + 1);
   });
 
@@ -225,20 +282,27 @@ export function useLines(size: { width: number; height: number }, drawing: boole
 
   /** The same shape on any screen: in the middle, as big as fits. */
   const receive = useCallback(
-    (ink: Ink) => {
+    (ink: Ink, again = false, mine = false) => {
       scheduleOnUI(() => {
         'worklet';
         const k = Math.min(width, height / ink.a);
         const points: number[] = [];
         for (let i = 0; i + 2 < ink.p.length; i += 3) {
-          points.push(width / 2 + (ink.p[i]! / UNIT) * k, height / 2 + (ink.p[i + 1]! / UNIT) * k, ink.p[i + 2]!);
+          points.push(
+            width / 2 + (ink.p[i]! / UNIT) * k,
+            height / 2 + (ink.p[i + 1]! / UNIT) * k,
+            again ? ink.p[i + 2]! / FAST : ink.p[i + 2]!,
+          );
         }
         const b = board.get();
-        let s = theirs(b, ink.n);
-        if (s?.endedAt) return;
+        // Back after a short break: what's still on your screen doesn't need to come again.
+        if (b.kept.some((k) => k.mine === mine && k.n === ink.n)) return;
+        let s = b.strokes.find((k) => k.mine === mine && k.n === ink.n);
+        if (s && (again || s.endedAt)) return;
         if (!s) {
           if (!points.length) return;
-          s = begin(ink.n, false, points[0]!, points[1]!, points[2]!);
+          s = begin(ink.n, mine, points[0]!, points[1]!, points[2]!);
+          s.again = again;
           points.splice(0, 3);
           b.strokes.push(s);
         }
@@ -257,12 +321,36 @@ export function useLines(size: { width: number; height: number }, drawing: boole
     });
   }, [board]);
 
+  /** From now on finished lines stay, or all of them go. */
+  const setKeep = useCallback(
+    (keep: boolean) => {
+      scheduleOnUI(() => {
+        'worklet';
+        const b = board.get();
+        b.keep = keep;
+        if (keep) return;
+        if (b.still) b.leaving = { image: b.still, at: Date.now() };
+        b.still = null;
+        b.sheet = null;
+        b.kept = [];
+      });
+    },
+    [board],
+  );
+
   const picture = useDerivedValue(() => {
     tick.get();
-    const { strokes } = board.get();
+    const { strokes, still, leaving } = board.get();
     const now = Date.now();
     return createPicture((canvas) => {
       'worklet';
+      const whole = Skia.XYWHRect(0, 0, width, height);
+      for (const image of [still, leaving?.image]) {
+        if (!image) continue;
+        const sheet = Skia.Paint();
+        if (image !== still && leaving) sheet.setAlphaf(Math.max(0, 1 - (now - leaving.at) / FADE_MS));
+        canvas.drawImageRect(image, Skia.XYWHRect(0, 0, image.width(), image.height()), whole, sheet);
+      }
       if (!strokes.length) return;
       const paint = Skia.Paint();
       paint.setAntiAlias(true);
@@ -274,7 +362,7 @@ export function useLines(size: { width: number; height: number }, drawing: boole
     });
   });
 
-  return { pan, picture, receive, endTheirs };
+  return { pan, picture, receive, endTheirs, setKeep };
 }
 
 const toSend = (x: number, y: number, t: number, width: number, height: number) => {

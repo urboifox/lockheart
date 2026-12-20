@@ -17,8 +17,7 @@ import { useTouch } from '../lib/use-touch';
 
 /**
  * You both hold a finger on the screen and see each other's. When they meet, it's a kiss.
- * In hide and seek you don't see each other until you touch.
- * Either of you can also draw: glowing lines, live on both phones, that fade after a few seconds.
+ * Either of you can also draw: glowing lines, live on both phones. They fade after a few seconds, or stay if one of you wants.
  */
 export default function Touch() {
   const insets = useSafeAreaInsets();
@@ -39,10 +38,8 @@ export default function Touch() {
   const theyDraw = useRef(false);
   const [theyDrawNow, setTheyDrawNow] = useState(false);
 
-  // Hide and seek: you don't see or feel your partner's finger until you touch it. It stays found until one of you lifts.
-  const [hide, setHide] = useState(false);
-  const [found, setFound] = useState(false);
-  const hidden = hide && !found;
+  /** Whether the lines stay, for both of you. */
+  const [keep, setKeep] = useState(false);
 
   /** From the kiss until your fingers come apart (the server goes by the same distance). */
   const [kissed, setKissed] = useState(false);
@@ -69,7 +66,7 @@ export default function Touch() {
     partnerHere,
     move,
     setDraw: tellDraw,
-    setHide: tellHide,
+    setKeep: tellKeep,
     sendInk,
   } = useTouch({
     // Your partner's finger starts or stops drawing; yours stays what it is.
@@ -80,27 +77,22 @@ export default function Touch() {
       them.show(false);
       lines.endTheirs();
     },
-    ink: (ink) => lines.receive(ink),
-    hide: (next) => {
-      setHide(next);
-      setFound(false);
-      them.show(!next && !!theirs);
+    ink: (ink, again, own) => lines.receive(ink, again, own),
+    keep: (next) => {
+      setKeep(next);
+      lines.setKeep(next);
+      if (next !== keep) toast(next ? 'Your drawings stay now' : 'Your drawings fade again');
     },
     touch: (at) => {
       if (theyDraw.current) return;
       setTheirs(at);
-      if (at && !theirs && !hidden) feel(18);
+      if (at && !theirs) feel(18);
       if (at) them.to(at.x * size.width, at.y * size.height, !theirs);
-      if (!at) setFound(false);
-      them.show(!!at && !hidden);
+      them.show(!!at);
     },
     kiss: () => {
       const at = mine ?? theirs;
       if (!at) return;
-      if (hide) {
-        setFound(true);
-        them.show(!!theirs);
-      }
       // A heartbeat: two beats, the second one stronger.
       kissedAt.current = Date.now();
       Vibration.vibrate(KISS_BUZZ);
@@ -115,7 +107,7 @@ export default function Touch() {
 
   // The closer your fingers get, the faster it beats.
   const apart = mine && theirs ? Math.hypot((mine.x - theirs.x) * size.width, (mine.y - theirs.y) * size.height) : Infinity;
-  const beat = hidden || touching ? 0 : apart < 130 ? 260 : apart < 220 ? 430 : apart < 330 ? 700 : 0;
+  const beat = touching ? 0 : apart < 130 ? 260 : apart < 220 ? 430 : apart < 330 ? 700 : 0;
   useEffect(() => {
     if (!beat) return;
     const timer = setInterval(() => feel(beat < 300 ? 26 : 18), beat);
@@ -135,10 +127,6 @@ export default function Touch() {
     me.show(false);
     setMine(null);
     move(null);
-    if (found) {
-      setFound(false);
-      them.show(false);
-    }
   };
 
   const toggle = () => {
@@ -173,21 +161,13 @@ export default function Touch() {
               : `Draw a little something for ${name}`
             : theyDrawNow
               ? `${name} is drawing`
-              : hide
-                ? found
-                  ? 'You found each other'
-                  : !mine
-                    ? `Go and find ${name}`
-                    : theirs
-                      ? `${name} is close by somewhere`
-                      : `Waiting for ${name}’s finger`
-                : !mine
-                  ? theirs
-                    ? `${name} is here, reach for them`
-                    : 'Rest your finger here'
-                  : theirs
-                    ? 'Come a little closer'
-                    : `Waiting for ${name}’s finger`;
+              : !mine
+                ? theirs
+                  ? `${name} is here, reach for them`
+                  : 'Rest your finger here'
+                : theirs
+                  ? 'Come a little closer'
+                  : `Waiting for ${name}’s finger`;
 
   return (
     <View
@@ -211,10 +191,10 @@ export default function Touch() {
         <IconButton icon="close" label="Close" onPress={() => router.back()} />
         <View style={{ flex: 1 }} />
         <IconButton
-          icon={hide ? 'eye-outline' : 'eye-off-outline'}
-          label={hide ? 'See each other' : 'Hide and seek'}
+          icon={keep ? 'infinite' : 'timer-outline'}
+          label={keep ? 'Let drawings fade' : 'Let drawings stay'}
           disabled={state !== 'open'}
-          onPress={() => tellHide(!hide)}
+          onPress={() => tellKeep(!keep)}
         />
         <IconButton
           icon={draw ? 'finger-print' : 'brush-outline'}

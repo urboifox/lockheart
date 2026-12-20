@@ -8,12 +8,13 @@ import { Icon } from '../components/Icon';
 import { Muted } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { API_URL } from '../lib/config';
-import { formatOpens, formatWhen } from '../lib/format';
+import { formatCard, formatOpens, formatWhen } from '../lib/format';
 import { colors, radius } from '../lib/theme';
 import { useAuthHeader } from '../lib/use-auth-header';
 
 const COLS = 3;
 const GAP = 8;
+const initialOf = (name: string | null | undefined) => (Array.from(name?.trim() ?? '')[0] ?? '♥').toUpperCase();
 
 export default function History() {
   const headers = useAuthHeader();
@@ -94,36 +95,45 @@ export default function History() {
       ListFooterComponent={cursor ? <ActivityIndicator color={colors.rose} style={{ margin: 16 }} /> : undefined}
       renderItem={({ item, index }) => (
         <Animated.View entering={FadeInDown.delay(Math.min(index, 11) * 35).duration(300)}>
-        <Pressable
-          onPress={() => router.push({ pathname: '/drawing/[id]', params: { id: item.id } })}
-          style={({ pressed }) => [s.tile, { width: tile, height: tile * 1.6, margin: GAP / 2, transform: [{ scale: pressed ? 0.96 : 1 }] }]}
-        >
-          <Image
-            source={{ uri: `${API_URL}/drawings/${item.id}/thumb`, headers, cacheKey: `thumb-${item.id}` }}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            transition={150}
-            recyclingKey={item.id}
-          />
-          {item.opensAt ? (
-            <View style={s.loved} accessibilityLabel="Waiting to open">
-              <Icon name="time" size={15} color={colors.rose} />
+          <Pressable
+            accessibilityLabel={
+              item.opensAt
+                ? `Opens ${formatOpens(item.opensAt)}`
+                : `From ${item.fromMe ? 'you' : (item.senderName ?? 'them')}, ${formatWhen(item.createdAt)}`
+            }
+            onPress={() => router.push({ pathname: '/drawing/[id]', params: { id: item.id } })}
+            style={({ pressed }) => [
+              s.tile,
+              { width: tile, height: tile * 1.6, margin: GAP / 2, transform: [{ scale: pressed ? 0.96 : 1 }] },
+            ]}
+          >
+            <Image
+              source={{ uri: `${API_URL}/drawings/${item.id}/thumb`, headers, cacheKey: `thumb-${item.id}` }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              transition={150}
+              recyclingKey={item.id}
+            />
+            {item.loved ? (
+              <View style={s.loved} accessibilityLabel="Loved">
+                <Icon name="heart" size={14} color={colors.rose} />
+              </View>
+            ) : null}
+            <View style={s.when}>
+              <View style={[s.who, !item.opensAt && item.fromMe && s.me]}>
+                {item.opensAt ? (
+                  <Icon name="time" size={13} color={colors.white} />
+                ) : (
+                  <Text style={[s.initial, item.fromMe && { color: colors.roseDark }]}>
+                    {item.fromMe ? 'You' : initialOf(item.senderName)}
+                  </Text>
+                )}
+              </View>
+              <Text style={s.date} numberOfLines={1}>
+                {formatCard(item.opensAt ?? item.createdAt)}
+              </Text>
             </View>
-          ) : null}
-          {item.loved ? (
-            <View style={s.loved} accessibilityLabel="Loved">
-              <Icon name="heart" size={14} color={colors.rose} />
-            </View>
-          ) : null}
-          <View style={s.caption}>
-            <Text style={s.who} numberOfLines={1}>
-              {item.opensAt ? 'Opens' : item.fromMe ? 'You' : (item.senderName ?? 'Them')}
-            </Text>
-            <Text style={s.when} numberOfLines={1}>
-              {item.opensAt ? formatOpens(item.opensAt) : formatWhen(item.createdAt)}
-            </Text>
-          </View>
-        </Pressable>
+          </Pressable>
         </Animated.View>
       )}
     />
@@ -145,7 +155,30 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  caption: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 6, paddingVertical: 4, backgroundColor: 'rgba(58,31,42,0.55)' },
-  who: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  when: { color: '#fff', fontSize: 11, opacity: 0.9 },
+  // One small pill on the picture: who it's from, and when.
+  when: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    maxWidth: '92%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    padding: 3,
+    paddingRight: 9,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+  },
+  who: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.rose,
+  },
+  me: { backgroundColor: colors.blush },
+  initial: { fontSize: 10.5, lineHeight: 14, fontWeight: '800', color: colors.white, includeFontPadding: false },
+  date: { flexShrink: 1, fontSize: 11.5, lineHeight: 15, fontWeight: '700', color: colors.ink, includeFontPadding: false },
 });

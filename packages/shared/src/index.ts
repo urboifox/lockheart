@@ -414,11 +414,11 @@ const inkSchema = z.object({
   end: z.boolean().optional(),
 });
 export type Ink = z.infer<typeof inkSchema>;
-/** From the phone: where the finger is (0 to 1 across the screen), null when it lifts, nothing for "still here". `draw`: from now on this finger draws, or not anymore. `hide`: hide and seek, for both phones. */
-export const touchSchema = z.object({ at: fingerSchema.nullable().optional(), draw: z.boolean().optional(), hide: z.boolean().optional(), ink: inkSchema.optional() });
+/** From the phone: where the finger is (0 to 1 across the screen), null when it lifts, nothing for "still here". `draw`: from now on this finger draws, or not anymore. `keep`: whether drawn lines stay, for both phones. */
+export const touchSchema = z.object({ at: fingerSchema.nullable().optional(), draw: z.boolean().optional(), keep: z.boolean().optional(), ink: inkSchema.optional() });
 export type Finger = z.infer<typeof fingerSchema>;
-/** `mode`: whether your partner's finger draws. */
-export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'mode'; draw: boolean } | { type: 'hide'; hide: boolean } | { type: 'ink'; ink: Ink } | { type: 'kiss' };
+/** `mode`: whether your partner's finger draws. An `ink` with `again` is a whole line from before you came (back), `mine` if you drew it yourself. */
+export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'mode'; draw: boolean } | { type: 'keep'; keep: boolean } | { type: 'ink'; ink: Ink; again?: true; mine?: boolean } | { type: 'kiss' };
 
 // ---------- Push payloads ----------
 

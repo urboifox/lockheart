@@ -36,9 +36,10 @@ export const voiceAt = (wave: number[], progress: number, t: number) => {
 
 /**
  * Over the still dots of the voice message that's playing: they fill bit by bit and rise like a wave where the voice is,
- * with a soft glow, and hearts float up from there. The rest keeps still. `life`: 0 paused, 1 playing.
+ * with a soft glow, and hearts float up from there. The rest keeps still. `life`: 0 paused, 1 playing. `grip`: 1 while your finger drags the
+ * round handle.
  */
-function draw(canvas: SkCanvas, wave: number[], progress: number, t: number, life: number, off: number[]) {
+function draw(canvas: SkCanvas, wave: number[], progress: number, t: number, life: number, grip: number, off: number[]) {
   'worklet';
   const paint = Skia.Paint();
   paint.setAntiAlias(true);
@@ -65,6 +66,10 @@ function draw(canvas: SkCanvas, wave: number[], progress: number, t: number, lif
     paint.setColor(Skia.Color(`rgb(${r}, ${g}, ${b})`));
     canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(ROOM + i * step + (DOT - w) / 2, middle - h / 2, w, h), w / 2, w / 2), paint);
   }
+  paint.setColor(Skia.Color('#FFFFFF'));
+  canvas.drawCircle(x, middle, 6.5 + 3 * grip, paint);
+  paint.setColor(Skia.Color('#E8456B'));
+  canvas.drawCircle(x, middle, 5 + 3 * grip, paint);
   if (life < 0.02) return;
   for (let n = 0; n < 5; n++) {
     const round = t / 1.9 + n / 5;
@@ -85,9 +90,9 @@ function draw(canvas: SkCanvas, wave: number[], progress: number, t: number, lif
   }
 }
 
-type Props = { wave: number[]; progress: SharedValue<number>; playing: boolean; off: number[] };
+type Props = { wave: number[]; progress: SharedValue<number>; playing: boolean; grip: SharedValue<number>; off: number[] };
 
-export function PlayingWave({ wave, progress, playing, off }: Props) {
+export function PlayingWave({ wave, progress, playing, grip, off }: Props) {
   const t = useSharedValue(0);
   const life = useSharedValue(0);
   const clock = useFrameCallback((frame) => {
@@ -103,9 +108,10 @@ export function PlayingWave({ wave, progress, playing, off }: Props) {
     const now = progress.get();
     const time = t.get();
     const alive = life.get();
+    const held = grip.get();
     return createPicture((canvas) => {
       'worklet';
-      draw(canvas, wave, now, time, alive, off);
+      draw(canvas, wave, now, time, alive, held, off);
     });
   });
   return (

@@ -6,11 +6,20 @@ import { fetchVoice, voiceOnPhone } from './voice-files';
 /** One player for the whole app: starting a voice message stops the other one. Only for builds with sound (lib/voice). */
 type State = { id: string | null; playing: boolean; loading: boolean; rate: number };
 const RATES = [1, 1.5, 2];
+/** After a tap, how long the player gets before its own reports count again. */
+const SURE_MS = 500;
 
 let state: State = { id: null, playing: false, loading: false, rate: 1 };
 let player: AudioPlayer | null = null;
 let length = 1;
-let onEnd: (() => void) | null = null;
+/** What you last asked for. The player only follows a moment later, and its reports can be older than your tap. */
+let wanted = false;
+let askedAt = 0;
+/** Goes up with every message that starts, so one that was still on its way knows it's too late. */
+let turn = 0;
+/** Your finger is on the wave: whether to play on after, or null. */
+let held: { resume: boolean } | null = null;
+let seeking = 0;
 const listeners = new Set<() => void>();
 /** How far the current one is, 0 to 1, moving smoothly between the player's reports. */
 export const progress = makeMutable(0);
@@ -35,59 +44,140 @@ function glide(from: number) {
   if (state.playing) progress.set(withTiming(1, { duration: ((1 - from) * length * 1000) / state.rate, easing: Easing.linear }));
 }
 
-export function stopVoice() {
-  player?.remove();
+/** Lets go of the player. Its `remove()` only forgets it while the sound goes on, so it has to be paused and released. */
+function silence() {
+  const old = player;
   player = null;
+  if (!old) return;
+  old.pause();
+  old.release();
+}
+
+export function stopVoice() {
+  turn++;
+  wanted = false;
+  held = null;
+  silence();
   cancelAnimation(progress);
   progress.set(0);
   set({ id: null, playing: false, loading: false });
 }
 
-type Voice = { id: string; ms: number; localUri?: string; from?: number; done?: () => void };
-
-/** Plays it, pauses it, or goes on where it was. */
-export async function toggleVoice({ id, ms, localUri, from = 0, done }: Voice) {
-  if (state.id === id && player) {
-    if (state.playing) player.pause();
-    else player.play();
-    return;
+/** Plays or pauses the current one. What you see changes right away. */
+async function go(on: boolean) {
+  wanted = on;
+  askedAt = Date.now();
+  const p = player;
+  if (!on) {
+    p?.pause();
+    set({ playing: false });
+    return glide(progress.get());
   }
+  set({ playing: true });
+  if (!p) return;
+  // Every time: the little sound on sending leaves it on "quiet on a silent phone".
+  await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false, interruptionMode: 'doNotMix' });
+  // You paused it, or another one started meanwhile.
+  if (player !== p || !wanted || held) return;
+  p.play();
+  // Android can say no, like during a call.
+  setTimeout(() => {
+    if (player === p && wanted && !held && !p.playing && !p.isBuffering) void go(false);
+  }, SURE_MS);
+}
+
+export type Voice = { id: string; ms: number; localUri?: string };
+
+async function start({ id, ms, localUri }: Voice, from: number) {
   stopVoice();
+  const mine = turn;
   length = Math.max(0.1, ms / 1000);
-  onEnd = done ?? null;
+  progress.set(from);
   const here = voiceOnPhone(id) ?? localUri;
-  set({ id, loading: !here });
+  wanted = true;
+  // Until it's told to play, its reports only say that it isn't yet.
+  askedAt = Infinity;
+  set({ id, loading: !here, playing: !!here });
   try {
     const uri = here ?? (await fetchVoice(id));
-    // Another one was started while this one came in.
-    if (state.id !== id) return;
-    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false, interruptionMode: 'doNotMix' });
+    if (mine !== turn) return;
     const p = createAudioPlayer(uri, { updateInterval: 200 });
     player = p;
     p.addListener('playbackStatusUpdate', (now) => {
       if (player !== p) return;
-      if (now.didJustFinish) {
-        const then = onEnd;
-        stopVoice();
-        return then?.();
-      }
       if (now.duration) length = now.duration;
-      if (now.playing !== state.playing) set({ playing: now.playing, loading: false });
-      glide(Math.min(1, now.currentTime / length));
+      if (held) return;
+      if (now.didJustFinish) return stopVoice();
+      // It stopped or went on by itself: a call, or the app was away.
+      if (now.playing !== state.playing && Date.now() - askedAt > SURE_MS) {
+        wanted = now.playing;
+        set({ playing: wanted });
+      }
+      if (!seeking) glide(Math.min(1, now.currentTime / length));
     });
     if (from) await p.seekTo(from * length);
+    if (mine !== turn) return;
     if (state.rate !== 1) p.setPlaybackRate(state.rate);
-    p.play();
+    set({ loading: false });
+    // Not if you paused it in the meantime.
+    if (wanted && !held) await go(true);
   } catch (err) {
+    if (mine !== turn) return;
     stopVoice();
     throw err;
   }
 }
 
-/** Jumps to a place in the current one, 0 to 1. */
-export function seekVoice(to: number) {
+/** Plays it, pauses it, or goes on where it was. */
+export async function toggleVoice(voice: Voice) {
+  if (state.id !== voice.id) return start(voice, 0);
+  // Still being fetched: never mind.
+  if (state.loading) return stopVoice();
+  await go(!wanted);
+}
+
+async function seek(to: number) {
+  seeking++;
   glide(to);
-  void player?.seekTo(to * length);
+  try {
+    // Not the very end: that would count as finished.
+    await player?.seekTo(Math.min(to * length, length - 0.05));
+  } finally {
+    seeking--;
+  }
+}
+
+/** A tap on the wave: from there, and playing if it wasn't this one. */
+export async function jumpVoice(voice: Voice, to: number) {
+  if (state.id !== voice.id || !player) return start(voice, to);
+  await seek(to);
+}
+
+/** Your finger took the wave: quiet until it lets go. `progress` follows the finger by itself. */
+export function grabVoice(voice: Voice, to: number) {
+  if (state.id !== voice.id) {
+    stopVoice();
+    length = Math.max(0.1, voice.ms / 1000);
+    progress.set(to);
+    held = { resume: true };
+    return set({ id: voice.id });
+  }
+  held = { resume: wanted };
+  // Not there yet: it starts anew when you let go.
+  if (!player) turn++;
+  player?.pause();
+  cancelAnimation(progress);
+  progress.set(to);
+  set({ playing: false, loading: false });
+}
+
+export async function dropVoice(voice: Voice, to: number) {
+  if (!held || state.id !== voice.id) return;
+  const { resume } = held;
+  held = null;
+  if (!player) return start(voice, to);
+  await seek(to);
+  if (resume && !held) await go(true);
 }
 
 export function nextRate() {

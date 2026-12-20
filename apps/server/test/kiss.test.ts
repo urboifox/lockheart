@@ -42,7 +42,12 @@ describe('touch', () => {
     await vi.waitFor(() => expect(one.got).toEqual([{ type: 'partner', here: false }]));
     const two = await open(b.token);
     await vi.waitFor(() => expect(one.got.at(-1)).toEqual({ type: 'partner', here: true }));
-    await vi.waitFor(() => expect(two.got).toEqual([{ type: 'partner', here: true }]));
+    await vi.waitFor(() =>
+      expect(two.got).toEqual([
+        { type: 'partner', here: true },
+        { type: 'keep', keep: false },
+      ]),
+    );
 
     one.say({ at: { x: 0.5, y: 0.5 } });
     await vi.waitFor(() => expect(two.got.at(-1)).toEqual({ type: 'touch', at: { x: 0.5, y: 0.5 } }));
@@ -82,6 +87,7 @@ describe('touch', () => {
     await vi.waitFor(() =>
       expect(two.got).toEqual([
         { type: 'partner', here: true },
+        { type: 'keep', keep: false },
         { type: 'mode', draw: true },
         { type: 'touch', at: { x: 0.5, y: 0.5 } },
       ]),
@@ -99,27 +105,35 @@ describe('touch', () => {
     for (const x of [one, two]) x.ws.close();
   });
 
-  it('plays hide and seek on both phones, and tells when you found each other', async () => {
+  it('lets lines stay for both, also for whoever comes back, until one of them says so', async () => {
     const { a, b } = await t.couple();
     const one = await open(a.token);
     const two = await open(b.token);
-    one.say({ hide: true });
-    await vi.waitFor(() => expect([one.got.at(-1), two.got.at(-1)]).toEqual(Array(2).fill({ type: 'hide', hide: true })));
-    one.say({ at: { x: 0.2, y: 0.2 } });
-    two.say({ at: { x: 0.8, y: 0.8 } });
-    await wait(350);
-    expect(kisses(one.got)).toBe(0);
-    two.say({ at: { x: 0.25, y: 0.2 } });
-    await vi.waitFor(() => expect([kisses(one.got), kisses(two.got)]).toEqual([1, 1]));
+    one.say({ keep: true });
+    await vi.waitFor(() => expect([one.got.at(-1), two.got.at(-1)]).toEqual(Array(2).fill({ type: 'keep', keep: true })));
+    one.say({ ink: { n: 1, a: 2, p: [0, 0, 0] } });
+    one.say({ ink: { n: 1, a: 2, p: [10, 10, 40], end: true } });
+    two.say({ ink: { n: 1, a: 2.2, p: [5, 5, 0], end: true } });
+    await vi.waitFor(() => expect(one.got.at(-1)).toMatchObject({ type: 'ink', ink: { n: 1, a: 2.2 } }));
 
-    // Whoever comes back later plays along, and either one can end it.
     two.ws.close();
     await vi.waitFor(() => expect(one.got.at(-1)).toEqual({ type: 'partner', here: false }));
     const back = await open(b.token);
-    await vi.waitFor(() => expect(back.got).toContainEqual({ type: 'hide', hide: true }));
-    back.say({ hide: false });
-    await vi.waitFor(() => expect(one.got.at(-1)).toEqual({ type: 'hide', hide: false }));
-    for (const x of [one, back]) x.ws.close();
+    await vi.waitFor(() => expect(back.got.filter((e) => e.type === 'ink')).toHaveLength(2));
+    expect(back.got).toContainEqual({ type: 'keep', keep: true });
+    expect(back.got).toContainEqual({ type: 'ink', ink: { n: 1, a: 2, p: [0, 0, 0, 10, 10, 40], end: true }, again: true, mine: false });
+    expect(back.got).toContainEqual({ type: 'ink', ink: { n: 1, a: 2.2, p: [5, 5, 0], end: true }, again: true, mine: true });
+
+    back.say({ keep: false });
+    await vi.waitFor(() => expect(one.got.at(-1)).toEqual({ type: 'keep', keep: false }));
+    // Cleared: nothing comes back the next time.
+    back.ws.close();
+    await vi.waitFor(() => expect(one.got.at(-1)).toEqual({ type: 'partner', here: false }));
+    one.say({ keep: true });
+    const again = await open(b.token);
+    await vi.waitFor(() => expect(again.got).toContainEqual({ type: 'keep', keep: true }));
+    expect(again.got.filter((e) => e.type === 'ink')).toEqual([]);
+    for (const x of [one, again]) x.ws.close();
   });
 
   it('passes lines on point by point, only to the partner, and drops broken ones', async () => {

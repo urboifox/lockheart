@@ -1,18 +1,19 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View } from 'react-native';
-import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconButton } from '../components/ui';
 import { API_URL } from '../lib/config';
 import { useAuthHeader } from '../lib/use-auth-header';
+import { useOnlyPicture } from '../lib/use-only-picture';
 
-/** A photo from the chat or the board, full screen. Pinch to look closer; it springs back when you let go. */
+/** A photo from the chat or the board, full screen. Pinch to look closer; it springs back when you let go. A tap leaves only the photo. */
 export default function PhotoScreen() {
   const { path, key, v } = useLocalSearchParams<{ path: string; key: string; v?: string }>();
   const query = v ? `?v=${v}` : '';
-  const insets = useSafeAreaInsets();
+  const { alone, toggle, above, top, touches } = useOnlyPicture();
   const headers = useAuthHeader();
   const scale = useSharedValue(1);
   const x = useSharedValue(0);
@@ -39,11 +40,13 @@ export default function PhotoScreen() {
       y.set(e.translationY);
     },
   });
-  const gesture = useSimultaneousGestures(pinch, pan);
+  const tap = useTapGesture({ runOnJS: true, onActivate: toggle });
+  const gesture = useSimultaneousGestures(pinch, pan, tap);
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }, { translateY: y.get() }, { scale: scale.get() }] }));
 
   return (
     <View style={s.screen}>
+      <StatusBar hidden={alone} />
       <GestureDetector gesture={gesture}>
         <Animated.View style={[StyleSheet.absoluteFill, style]} collapsable={false}>
           {headers ? (
@@ -58,9 +61,9 @@ export default function PhotoScreen() {
           ) : null}
         </Animated.View>
       </GestureDetector>
-      <View style={{ position: 'absolute', top: insets.top + 8, left: 16 }}>
+      <Animated.View style={[{ position: 'absolute', top: top + 8, left: 16 }, above]} pointerEvents={touches}>
         <IconButton icon="close" label="Close" onPress={() => router.back()} tone="glass" />
-      </View>
+      </Animated.View>
     </View>
   );
 }

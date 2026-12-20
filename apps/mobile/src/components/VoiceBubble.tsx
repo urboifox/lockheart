@@ -1,7 +1,8 @@
 import { VOICE_DOTS, type Voice } from '@lockheart/shared';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, useAnimatedReaction } from 'react-native-reanimated';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { FadeIn, useAnimatedReaction, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { errorMessage } from '../lib/api';
 import { colors } from '../lib/theme';
@@ -17,6 +18,11 @@ const NOTHING = { id: null, playing: false, loading: false, rate: 1 };
 const usePlayer = sound?.usePlayer ?? (() => NOTHING);
 
 const WIDTH = VOICE_DOTS * DOT + (VOICE_DOTS - 1) * GAP;
+/** A place on the wave as 0 to 1. */
+const along = (x: number) => {
+  'worklet';
+  return Math.max(0, Math.min(1, x / WIDTH));
+};
 
 type Props = {
   id: string;
@@ -30,17 +36,51 @@ type Props = {
   children?: ReactNode;
 };
 
-/** A voice message: its own shape in dots, that fill up while you listen. Tap along them to jump. */
+/** A voice message: its own shape in dots, that fill up while you listen. Tap or drag along them to jump. */
 export function VoiceBubble({ id, voice, mine, localUri, onListen, onLongPress, children }: Props) {
   const player = usePlayer();
   const current = player.id === id;
   const fresh = !mine && !voice.played;
 
+  const it = { id, ms: voice.ms, localUri };
+  const fail = (err: unknown) => toast(errorMessage(err), true);
   const play = (from?: number) => {
     if (!sound) return toast('Update Lockheart to listen to voice messages', true);
     if (fresh) onListen();
-    sound.toggleVoice({ id, ms: voice.ms, localUri, from }).catch((err) => toast(errorMessage(err), true));
+    (from == null ? sound.toggleVoice(it) : sound.jumpVoice(it, from)).catch(fail);
   };
+
+  const grip = useSharedValue(0);
+  const grab = (to: number) => sound?.grabVoice(it, to);
+  const drop = (to: number) => {
+    if (fresh) onListen();
+    sound?.dropVoice(it, to).catch(fail);
+  };
+  const progress = sound?.progress;
+  const drag = usePanGesture({
+    enabled: !!sound,
+    maxPointers: 1,
+    // Before the swipe that answers a message, and never while you scroll.
+    activeOffsetX: [-5, 5],
+    failOffsetY: [-12, 12],
+    hitSlop: { top: 10, bottom: 4, left: 4, right: 10 },
+    onActivate: (e) => {
+      'worklet';
+      grip.set(withTiming(1, { duration: 120 }));
+      scheduleOnRN(grab, along(e.x));
+    },
+    onUpdate: (e) => {
+      'worklet';
+      progress?.set(along(e.x));
+    },
+    onFinalize: (e) => {
+      'worklet';
+      // Also after a drag that Android broke off. One that never began was only a touch.
+      if (!grip.get()) return;
+      grip.set(withTiming(0, { duration: 160 }));
+      scheduleOnRN(drop, progress?.get() ?? along(e.x));
+    },
+  });
 
   return (
     <View style={s.row}>
@@ -65,25 +105,29 @@ export function VoiceBubble({ id, voice, mine, localUri, onListen, onLongPress, 
         </Press>
       </View>
       <View>
-        <Pressable
-          onPress={(e) => {
-            const to = Math.max(0, Math.min(1, e.nativeEvent.locationX / WIDTH));
-            if (current && !player.loading) sound?.seekVoice(to);
-            else play(to);
-          }}
-          onLongPress={onLongPress}
-          hitSlop={{ top: 8, bottom: 4 }}
-          accessibilityLabel="Jump to a part"
-        >
-          <View style={s.wave} pointerEvents="none">
-            {voice.wave.map((level, i) => (
-              <View key={i} style={[s.dot, { height: tall(level / 100), backgroundColor: mine ? '#E29AAC' : colors.roseSoft }]} />
-            ))}
-            {current && sound ? (
-              <PlayingWave wave={voice.wave} progress={sound.progress} playing={player.playing} off={mine ? QUIET.mine : QUIET.theirs} />
-            ) : null}
-          </View>
-        </Pressable>
+        <GestureDetector gesture={drag}>
+          <Pressable
+            onPress={(e) => play(along(e.nativeEvent.locationX))}
+            onLongPress={onLongPress}
+            hitSlop={{ top: 8, bottom: 4 }}
+            accessibilityLabel="Jump to a part"
+          >
+            <View style={s.wave} pointerEvents="none">
+              {voice.wave.map((level, i) => (
+                <View key={i} style={[s.dot, { height: tall(level / 100), backgroundColor: mine ? '#E29AAC' : colors.roseSoft }]} />
+              ))}
+              {current && sound ? (
+                <PlayingWave
+                  wave={voice.wave}
+                  progress={sound.progress}
+                  playing={player.playing}
+                  grip={grip}
+                  off={mine ? QUIET.mine : QUIET.theirs}
+                />
+              ) : null}
+            </View>
+          </Pressable>
+        </GestureDetector>
         <View style={s.foot}>
           <Icon name="mic" size={13} color={mine && voice.played ? colors.roseDark : fresh ? colors.rose : colors.muted} />
           {current ? (

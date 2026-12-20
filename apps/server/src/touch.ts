@@ -1,18 +1,22 @@
-import { KISS_APART, KISS_ASPECT, touchSchema, type TouchEvent } from '@lockheart/shared';
+import { KISS_APART, KISS_ASPECT, touchSchema, type Ink, type TouchEvent } from '@lockheart/shared';
 
 /** Close code for a connection replaced by a newer one of the same person: don't come back. */
 export const REPLACED = 4000;
 /** The app says something at least every 4 seconds; after this long without it, they're gone. */
 export const GONE_MS = 12_000;
 const HOLD_MS = 250;
-/** Shorter when you can't see each other: you're moving around and would slide past. */
-const FIND_MS = 80;
+/** Lines that don't stay are gone this long after they end. */
+const LINE_MS = 5000;
+/** Numbers (three per point) remembered of lines that stay: many minutes of drawing. The oldest lines go first. */
+const MAX_LINES = 120_000;
 /** In screen widths. A bit further to let go than to touch, so it doesn't flicker at the edge. */
 const TOUCHING = 0.2;
 
 export type Line = { send: (data: string) => void; close: (code?: number, reason?: string) => void };
 type Person = { line: Line; at: { x: number; y: number } | null; draw: boolean; seen: number };
-type Room = { people: Map<string, Person>; kissed: boolean; hide: boolean; hold?: ReturnType<typeof setTimeout> };
+/** A whole line, for whoever comes in later. */
+type Drawn = Ink & { by: string; endedAt: number };
+type Room = { people: Map<string, Person>; kissed: boolean; keep: boolean; lines: Drawn[]; hold?: ReturnType<typeof setTimeout> };
 
 /**
  * Touch: passes each finger on to the other phone, and decides when they touch, so both
@@ -28,14 +32,17 @@ export class TouchRooms {
   }
 
   join(coupleId: string, userId: string, line: Line) {
-    const room = this.rooms.get(coupleId) ?? { people: new Map<string, Person>(), kissed: false, hide: false };
+    const room = this.rooms.get(coupleId) ?? { people: new Map<string, Person>(), kissed: false, keep: false, lines: [] };
     this.rooms.set(coupleId, room);
     room.people.get(userId)?.line.close(REPLACED, 'replaced');
     room.people.set(userId, { line, at: null, draw: false, seen: Date.now() });
     this.judge(room);
     const other = this.other(room, userId);
     this.tell(line, { type: 'partner', here: !!other });
-    if (room.hide) this.tell(line, { type: 'hide', hide: true });
+    if (other || room.keep) this.tell(line, { type: 'keep', keep: room.keep });
+    if (room.keep) {
+      for (const { by, endedAt: _, ...ink } of room.lines) this.tell(line, { type: 'ink', ink, again: true, mine: by === userId });
+    }
     if (other) {
       this.tell(other.line, { type: 'partner', here: true });
       if (other.draw) this.tell(line, { type: 'mode', draw: true });
@@ -66,18 +73,17 @@ export class TouchRooms {
       if (other) this.tell(other.line, { type: 'mode', draw: me.draw });
       this.judge(room);
     }
-    if (input.data.hide !== undefined && input.data.hide !== room.hide) {
-      room.hide = input.data.hide;
-      // A new round: touching right now doesn't count as found.
-      clearTimeout(room.hold);
-      room.hold = undefined;
-      room.kissed = false;
+    if (input.data.keep !== undefined && input.data.keep !== room.keep) {
+      room.keep = input.data.keep;
+      if (!room.keep) room.lines = [];
       // Both of them, so two taps at the same moment still end up the same.
-      for (const p of room.people.values()) this.tell(p.line, { type: 'hide', hide: room.hide });
-      this.judge(room);
+      for (const p of room.people.values()) this.tell(p.line, { type: 'keep', keep: room.keep });
     }
     // Passed on as it is: the other phone plays the line back.
-    if (input.data.ink && other) this.tell(other.line, { type: 'ink', ink: input.data.ink });
+    if (input.data.ink) {
+      this.remember(room, userId, input.data.ink);
+      if (other) this.tell(other.line, { type: 'ink', ink: input.data.ink });
+    }
     // Without `at` it only says "still here".
     if (input.data.at === undefined) return;
     me.at = input.data.at;
@@ -98,6 +104,17 @@ export class TouchRooms {
     }
   }
 
+  private remember(room: Room, by: string, ink: Ink) {
+    const now = Date.now();
+    if (!room.keep) room.lines = room.lines.filter((l) => !l.endedAt || now - l.endedAt < LINE_MS);
+    let line = room.lines.find((l) => l.by === by && l.n === ink.n);
+    if (!line) room.lines.push((line = { n: ink.n, a: ink.a, p: [], end: true, by, endedAt: 0 }));
+    line.p.push(...ink.p);
+    if (ink.end) line.endedAt = now;
+    let size = room.lines.reduce((sum, l) => sum + l.p.length, 0);
+    while (size > MAX_LINES && room.lines.length > 1) size -= room.lines.shift()!.p.length;
+  }
+
   private other(room: Room, userId: string) {
     for (const [id, p] of room.people) if (id !== userId) return p;
     return null;
@@ -112,14 +129,11 @@ export class TouchRooms {
       room.hold = undefined;
       room.kissed = false;
     } else if (far < TOUCHING && !room.kissed && !room.hold) {
-      room.hold = setTimeout(
-        () => {
-          room.hold = undefined;
-          room.kissed = true;
-          for (const p of room.people.values()) this.tell(p.line, { type: 'kiss' });
-        },
-        room.hide ? FIND_MS : HOLD_MS,
-      );
+      room.hold = setTimeout(() => {
+        room.hold = undefined;
+        room.kissed = true;
+        for (const p of room.people.values()) this.tell(p.line, { type: 'kiss' });
+      }, HOLD_MS);
     }
   }
 

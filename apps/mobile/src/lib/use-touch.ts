@@ -4,19 +4,21 @@ import { useSocket } from './use-socket';
 
 const SEND_MS = 33;
 
-type Message = { at?: Finger | null; draw?: boolean; hide?: boolean; ink?: Ink };
+type Message = { at?: Finger | null; draw?: boolean; keep?: boolean; ink?: Ink };
 
 /** The live line for Touch. */
 export function useTouch(on: {
   touch: (at: Finger | null) => void;
   kiss: () => void;
   mode: (draw: boolean) => void;
-  hide: (hide: boolean) => void;
-  ink: (ink: Ink) => void;
+  keep: (keep: boolean) => void;
+  /** `again`: a whole line from before you came (back), `mine` if it's your own. */
+  ink: (ink: Ink, again: boolean, mine: boolean) => void;
 }) {
   const [partnerHere, setPartnerHere] = useState(false);
   const finger = useRef<Finger | null>(null);
   const drawing = useRef(false);
+  const keeping = useRef(false);
   const lastSent = useRef(0);
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -26,8 +28,6 @@ export function useTouch(on: {
   };
   const { state, say } = useSocket<Message, TouchEvent>('/touch', {
     open: () => {
-      // The server says so right after, if you two are still playing.
-      on.hide(false);
       if (drawing.current) say({ draw: true });
       if (finger.current) say({ at: finger.current });
     },
@@ -35,10 +35,14 @@ export function useTouch(on: {
       if (event.type === 'partner') {
         setPartnerHere(event.here);
         if (!event.here) gone();
+        // Alone, and the server may have forgotten it. With your partner there, it says what goes.
+        if (!event.here && keeping.current) say({ keep: true });
       } else if (event.type === 'touch') on.touch(event.at);
       else if (event.type === 'mode') on.mode(event.draw);
-      else if (event.type === 'hide') on.hide(event.hide);
-      else if (event.type === 'ink') on.ink(event.ink);
+      else if (event.type === 'keep') {
+        keeping.current = event.keep;
+        on.keep(event.keep);
+      } else if (event.type === 'ink') on.ink(event.ink, !!event.again, !!event.mine);
       else if (event.type === 'kiss') on.kiss();
     },
     lost: (left) => {
@@ -78,11 +82,11 @@ export function useTouch(on: {
     [say],
   );
 
-  /** Hide and seek, on both phones. It starts when the server tells both of you. */
-  const setHide = useCallback((hide: boolean) => say({ hide }), [say]);
+  /** Whether lines stay, on both phones. It changes when the server tells both of you. */
+  const setKeep = useCallback((keep: boolean) => say({ keep }), [say]);
 
   /** The next piece of the line you're drawing. */
   const sendInk = useCallback((ink: Ink) => say({ ink }), [say]);
 
-  return { state, partnerHere, move, setDraw, setHide, sendInk };
+  return { state, partnerHere, move, setDraw, setKeep, sendInk };
 }
