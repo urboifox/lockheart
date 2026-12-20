@@ -23,7 +23,7 @@ import expo.modules.kotlin.sharedobjects.SharedRef
 
 /**
  * Voice messages at your ear, like a phone call: while one plays and the phone is held to your ear, it comes out of the
- * earpiece and the screen is off. Everything here runs on the main thread, where the player lives too.
+ * earpiece and the screen is off. Taking it away pauses it, so nobody else hears the rest. Everything here runs on the main thread, where the player lives too.
  */
 @OptIn(UnstableApi::class)
 class VoiceEarModule : Module() {
@@ -40,7 +40,15 @@ class VoiceEarModule : Module() {
     override fun onSensorChanged(event: SensorEvent) {
       // Most phones only know near (0) and far (their maximum).
       val near = event.values[0] < minOf(event.sensor.maximumRange, 5f)
-      if (player != null) route(near && !hasHeadphones())
+      if (player == null) return
+      if (atEar && !near) {
+        // Quiet first, and only then back to the speaker.
+        player?.pause()
+        stop()
+        sendEvent("onAway")
+      } else {
+        route(near && !hasHeadphones())
+      }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -48,6 +56,8 @@ class VoiceEarModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("VoiceEar")
+
+    Events("onAway")
 
     Function("start") { ref: SharedRef<ExoPlayer> ->
       val next = ref.ref

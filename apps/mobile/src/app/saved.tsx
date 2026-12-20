@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { VoiceBubble } from '../components/VoiceBubble';
+import { usePauseOnLeave, VoiceBubble } from '../components/VoiceBubble';
 import { LinkedText } from '../components/LinkedText';
 import { Icon } from '../components/Icon';
 import { Muted } from '../components/ui';
@@ -22,6 +22,7 @@ const PHOTO_MAX = { width: 240, height: 280 };
 
 /** The messages you kept from the chat, the last one saved first. Only you see this list. */
 export default function SavedMessages() {
+  usePauseOnLeave();
   const insets = useSafeAreaInsets();
   const headers = useAuthHeader();
   const { couple } = useCouple();

@@ -1,5 +1,6 @@
 import { VOICE_DOTS, type Voice } from '@lockheart/shared';
-import { useState, type ReactNode } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { FadeIn, useAnimatedReaction, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -16,6 +17,11 @@ import { Press } from './Press';
 const sound = canVoice ? (require('../lib/voice-player') as typeof import('../lib/voice-player')) : null;
 const NOTHING = { id: null, playing: false, loading: false, dragging: false, rate: 1 };
 const usePlayer = sound?.usePlayer ?? (() => NOTHING);
+
+/** For a screen with voice messages: leaving it pauses the one that plays. */
+export function usePauseOnLeave() {
+  useFocusEffect(useCallback(() => () => sound?.pauseVoice(), []));
+}
 
 const WIDTH = VOICE_DOTS * DOT + (VOICE_DOTS - 1) * GAP;
 /** A place on the wave as 0 to 1. */

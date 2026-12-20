@@ -1,5 +1,6 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import { cancelAnimation, Easing, makeMutable, withTiming } from 'react-native-reanimated';
 import Ear from '../../modules/voice-ear';
 import { fetchVoice, voiceOnPhone } from './voice-files';
@@ -89,6 +90,21 @@ async function go(on: boolean) {
     if (player === p && wanted && !held && !p.playing && !p.isBuffering) void go(false);
   }, SURE_MS);
 }
+
+/** You left: the chat, the app, or the phone was locked. It stays where it was until you press play. */
+export function pauseVoice() {
+  if (state.loading) return stopVoice();
+  if (!state.id) return;
+  // Even if it's quiet already: when Android did that, it would also play on by itself later.
+  held = null;
+  set({ dragging: false });
+  void go(false);
+}
+// Also keeps `expo-audio` from playing on by itself when you come back.
+AppState.addEventListener('change', (now) => {
+  if (now === 'background') pauseVoice();
+});
+Ear?.addListener('onAway', pauseVoice);
 
 export type Voice = { id: string; ms: number; localUri?: string };
 

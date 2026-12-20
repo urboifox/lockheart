@@ -37,7 +37,7 @@ import { AnswerBar } from '../../components/AnswerBar';
 import { Composer, type ComposerHandle } from '../../components/Composer';
 import { LinkedText } from '../../components/LinkedText';
 import { Press } from '../../components/Press';
-import { VoiceBubble } from '../../components/VoiceBubble';
+import { usePauseOnLeave, VoiceBubble } from '../../components/VoiceBubble';
 import type { Recording } from '../../components/VoiceRecorder';
 import { REACTION_BAR, ReactionBar, ReactionPill } from '../../components/Reactions';
 import { SwipeToReply } from '../../components/SwipeToReply';
@@ -75,6 +75,7 @@ type ViewRef = ComponentRef<typeof View>;
 type Selection = { id: string; top: number; height: number; area: number; newest?: string };
 
 export default function Chat() {
+  usePauseOnLeave();
   const insets = useSafeAreaInsets();
   const headers = useAuthHeader();
   const dialog = useDialog();
