@@ -73,7 +73,7 @@ type Board = {
   leaving: { image: SkImage; at: number } | null;
 };
 
-/** Yours are a slightly cooler pink, like your fingerprint. */
+/** Yours are a slightly cooler pink, like your glow. */
 const MINE: [number, number, number] = [0.957, 0.408, 0.651];
 const THEIRS: [number, number, number] = [0.961, 0.353, 0.514];
 

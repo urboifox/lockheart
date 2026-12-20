@@ -1,4 +1,4 @@
-import { KISS_APART, KISS_ASPECT, touchSchema, type Ink, type TouchEvent } from '@lockheart/shared';
+import { closestFingers, KISS_APART, touchSchema, type Finger, type Ink, type TouchEvent } from '@lockheart/shared';
 
 /** Close code for a connection replaced by a newer one of the same person: don't come back. */
 export const REPLACED = 4000;
@@ -13,13 +13,13 @@ const MAX_LINES = 120_000;
 const TOUCHING = 0.2;
 
 export type Line = { send: (data: string) => void; close: (code?: number, reason?: string) => void };
-type Person = { line: Line; at: { x: number; y: number } | null; draw: boolean; seen: number };
+type Person = { line: Line; at: Finger | null; draw: boolean; seen: number };
 /** A whole line, for whoever comes in later. */
 type Drawn = Ink & { by: string; endedAt: number };
 type Room = { people: Map<string, Person>; kissed: boolean; keep: boolean; lines: Drawn[]; hold?: ReturnType<typeof setTimeout> };
 
 /**
- * Touch: passes each finger on to the other phone, and decides when they touch, so both
+ * Touch: passes the fingers on to the other phone, and decides when they touch, so both
  * phones kiss at the same moment. A finger can also draw; the other
  * phone then shows lines instead, and it doesn't kiss. Only in memory: this app runs as one process.
  */
@@ -123,7 +123,7 @@ export class TouchRooms {
   private judge(room: Room) {
     // A finger that draws doesn't kiss.
     const [a, b] = [...room.people.values()].map((p) => (p.draw ? null : p.at));
-    const far = a && b ? Math.hypot(a.x - b.x, (a.y - b.y) * KISS_ASPECT) : Infinity;
+    const far = a && b ? closestFingers(a, b).far : Infinity;
     if (far > KISS_APART) {
       clearTimeout(room.hold);
       room.hold = undefined;

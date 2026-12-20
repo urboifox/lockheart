@@ -1,22 +1,23 @@
-import { KISS_APART, KISS_ASPECT, type Finger } from '@lockheart/shared';
+import { closestFingers, KISS_APART, MAX_FINGERS, type Finger } from '@lockheart/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Vibration, View, type GestureResponderEvent } from 'react-native';
-import Animated, { FadeIn, FadeOut, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { StyleSheet, Vibration, View, type GestureResponderEvent, type NativeTouchEvent } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatLiquid } from '../components/ChatLiquid';
-import { GlitterPrint, Sparkles, useSparkles } from '../components/GlitterPrint';
 import { HeartBurst } from '../components/HeartBurst';
 import { LiveLines, useLines } from '../components/LiveLines';
 import { Button, IconButton } from '../components/ui';
+import { looksOf, useWarmth, WarmGlow } from '../components/WarmGlow';
 import { api, errorMessage } from '../lib/api';
 import { colors, space } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { useCouple } from '../lib/use-couple';
 import { useTouch } from '../lib/use-touch';
+import { TouchShape, type PressedShape } from '../../modules/touch-shape';
 
 /**
- * You both hold a finger on the screen and see each other's. When they meet, it's a kiss.
+ * You both hold your fingers on the screen and see each other's warmth. When they meet, it's a kiss.
  * Either of you can also draw: glowing lines, live on both phones. They fade after a few seconds, or stay if one of you wants.
  */
 export default function Touch() {
@@ -28,9 +29,10 @@ export default function Touch() {
   const [theirs, setTheirs] = useState<Finger | null>(null);
   const [burst, setBurst] = useState<{ key: number; x: number; y: number } | null>(null);
   const [asking, setAsking] = useState(false);
-  const me = usePrint();
-  const them = usePrint();
-  const sparkles = useSparkles(me, them);
+  const warmth = useWarmth();
+  /** How much of each finger lies on the screen, on phones that measure it. */
+  const shapes = useRef<PressedShape[]>([]);
+  const touches = useRef<readonly NativeTouchEvent[]>([]);
   const [draw, setDraw] = useState(false);
   /** Something drawn since you picked up the brush: the hint can go. */
   const [drew, setDrew] = useState(false);
@@ -43,7 +45,8 @@ export default function Touch() {
 
   /** From the kiss until your fingers come apart (the server goes by the same distance). */
   const [kissed, setKissed] = useState(false);
-  const touching = kissed && !!mine && !!theirs && Math.hypot(mine.x - theirs.x, (mine.y - theirs.y) * KISS_ASPECT) <= KISS_APART;
+  const closest = mine && theirs ? closestFingers(mine, theirs) : null;
+  const touching = kissed && !!closest && closest.far <= KISS_APART;
   if (kissed && !touching) setKissed(false);
   // As long as they touch, a soft hum, right after the big buzz of the kiss.
   useEffect(() => {
@@ -74,7 +77,7 @@ export default function Touch() {
       theyDraw.current = next;
       setTheyDrawNow(next);
       setTheirs(null);
-      them.show(false);
+      warmth.show(1, []);
       lines.endTheirs();
     },
     ink: (ink, again, own) => lines.receive(ink, again, own),
@@ -87,8 +90,7 @@ export default function Touch() {
       if (theyDraw.current) return;
       setTheirs(at);
       if (at && !theirs) feel(18);
-      if (at) them.to(at.x * size.width, at.y * size.height, !theirs);
-      them.show(!!at);
+      warmth.show(1, looksOf(at, size));
     },
     kiss: () => {
       const at = mine ?? theirs;
@@ -98,15 +100,15 @@ export default function Touch() {
       Vibration.vibrate(KISS_BUZZ);
       setKissed(!!mine && !!theirs);
       // Between the two fingers.
-      const other = theirs ?? at;
-      setBurst((b) => ({ key: (b?.key ?? 0) + 1, x: ((at.x + other.x) / 2) * size.width, y: ((at.y + other.y) / 2) * size.height }));
+      const { a, b: other } = closest ?? { a: at, b: at };
+      setBurst((b) => ({ key: (b?.key ?? 0) + 1, x: ((a.x + other.x) / 2) * size.width, y: ((a.y + other.y) / 2) * size.height }));
     },
   });
 
   const lines = useLines(size, draw, sendInk, () => setDrew(true));
 
   // The closer your fingers get, the faster it beats.
-  const apart = mine && theirs ? Math.hypot((mine.x - theirs.x) * size.width, (mine.y - theirs.y) * size.height) : Infinity;
+  const apart = closest ? Math.hypot((closest.a.x - closest.b.x) * size.width, (closest.a.y - closest.b.y) * size.height) : Infinity;
   const beat = touching ? 0 : apart < 130 ? 260 : apart < 220 ? 430 : apart < 330 ? 700 : 0;
   useEffect(() => {
     if (!beat) return;
@@ -114,17 +116,47 @@ export default function Touch() {
     return () => clearInterval(timer);
   }, [beat]);
 
-  const onMove = (e: GestureResponderEvent) => {
-    const { pageX, pageY } = e.nativeEvent;
-    const at = { x: Math.max(0, Math.min(1, pageX / size.width)), y: Math.max(0, Math.min(1, pageY / size.height)) };
-    if (!mine) feel(14);
-    me.to(pageX, pageY, true);
-    me.show(true);
+  const showMine = () => {
+    const round = (n: number) => Math.round(n * 1e4) / 1e4;
+    const [first, ...more] = touches.current.slice(0, MAX_FINGERS).map(({ identifier, pageX, pageY }) => {
+      const id = Number(identifier);
+      const shape = shapes.current.find((f) => f[0] === id);
+      return {
+        x: round(Math.max(0, Math.min(1, pageX / size.width))),
+        y: round(Math.max(0, Math.min(1, pageY / size.height))),
+        id,
+        s:
+          shape &&
+          ([round(Math.min(1, shape[1] / size.width)), round(Math.min(1, shape[2] / size.width)), shape[3] && round(shape[3])] as [
+            number,
+            number,
+            number | null,
+          ]),
+      };
+    });
+    if (!first) return onLift();
+    const at: Finger = more.length ? { ...first, more } : first;
+    if (more.length + 1 > (mine ? 1 + (mine.more?.length ?? 0) : 0)) feel(14);
+    warmth.show(0, looksOf(at, size));
     setMine(at);
     move(at);
   };
+  const onFingers = (e: GestureResponderEvent) => {
+    touches.current = e.nativeEvent.touches;
+    // The next finger with the same number is another one.
+    shapes.current = shapes.current.filter((f) => touches.current.some((t) => Number(t.identifier) === f[0]));
+    showMine();
+  };
+  // Comes right after the touch itself, so a finger that just landed gets its shape now.
+  const onShape = (fingers: PressedShape[]) => {
+    const fresh = touches.current.some((t) => !shapes.current.some((f) => f[0] === Number(t.identifier)));
+    shapes.current = fingers;
+    if (fresh) showMine();
+  };
   const onLift = () => {
-    me.show(false);
+    touches.current = [];
+    shapes.current = [];
+    warmth.show(0, []);
     setMine(null);
     move(null);
   };
@@ -170,66 +202,50 @@ export default function Touch() {
                   : `Waiting for ${name}’s finger`;
 
   return (
-    <View
-      style={s.screen}
-      onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
-      onStartShouldSetResponder={() => !draw}
-      onResponderTerminationRequest={() => false}
-      onResponderGrant={onMove}
-      onResponderMove={onMove}
-      onResponderRelease={onLift}
-      onResponderTerminate={onLift}
-    >
-      <ChatLiquid here both={partnerHere} splash={burst?.key} />
-      <GlitterPrint at={them} clock={sparkles} ink="#FFE9EE" tip={colors.white} glow="#F2708D" />
-      <GlitterPrint at={me} clock={sparkles} ink="#FDE8F1" tip={colors.white} glow="#EC6AA4" />
-      <Sparkles bits={sparkles.bits} />
-      <LiveLines pan={lines.pan} picture={lines.picture} drawing={draw} />
-      {burst ? <HeartBurst key={burst.key} x={burst.x} y={burst.y} /> : null}
+    <TouchShape style={s.screen} onShape={(e) => onShape(e.nativeEvent.fingers)}>
+      <View
+        style={s.screen}
+        onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
+        onStartShouldSetResponder={() => !draw}
+        onResponderTerminationRequest={() => false}
+        onResponderStart={onFingers}
+        onResponderMove={onFingers}
+        onResponderEnd={onFingers}
+        onResponderRelease={onLift}
+        onResponderTerminate={onLift}
+      >
+        <ChatLiquid here both={partnerHere} splash={burst?.key} />
+        <WarmGlow warmth={warmth} />
+        <LiveLines pan={lines.pan} picture={lines.picture} drawing={draw} />
+        {burst ? <HeartBurst key={burst.key} x={burst.x} y={burst.y} /> : null}
 
-      <View style={[s.top, { paddingTop: insets.top + space(3) }]} pointerEvents="box-none">
-        <IconButton icon="close" label="Close" onPress={() => router.back()} />
-        <View style={{ flex: 1 }} />
-        <IconButton
-          icon={keep ? 'infinite' : 'timer-outline'}
-          label={keep ? 'Let drawings fade' : 'Let drawings stay'}
-          disabled={state !== 'open'}
-          onPress={() => tellKeep(!keep)}
-        />
-        <IconButton
-          icon={draw ? 'finger-print' : 'brush-outline'}
-          label={draw ? 'Back to touch' : 'Draw'}
-          disabled={state !== 'open'}
-          onPress={toggle}
-        />
+        <View style={[s.top, { paddingTop: insets.top + space(3) }]} pointerEvents="box-none">
+          <IconButton icon="close" label="Close" onPress={() => router.back()} />
+          <View style={{ flex: 1 }} />
+          <IconButton
+            icon={keep ? 'infinite' : 'timer-outline'}
+            label={keep ? 'Let drawings fade' : 'Let drawings stay'}
+            disabled={state !== 'open'}
+            onPress={() => tellKeep(!keep)}
+          />
+          <IconButton
+            icon={draw ? 'finger-print' : 'brush-outline'}
+            label={draw ? 'Back to touch' : 'Draw'}
+            disabled={state !== 'open'}
+            onPress={toggle}
+          />
+        </View>
+        <View style={[s.bottom, { paddingBottom: insets.bottom + space(8) }]} pointerEvents="box-none">
+          <Animated.Text key={hint} entering={FadeIn.delay(150).duration(450)} exiting={FadeOut.duration(250)} style={s.hint}>
+            {hint}
+          </Animated.Text>
+          {state === 'open' && !partnerHere ? (
+            <Button title={`Ask ${name} to come`} icon="notifications" onPress={() => void ask()} loading={asking} />
+          ) : null}
+        </View>
       </View>
-      <View style={[s.bottom, { paddingBottom: insets.bottom + space(8) }]} pointerEvents="box-none">
-        <Animated.Text key={hint} entering={FadeIn.delay(150).duration(450)} exiting={FadeOut.duration(250)} style={s.hint}>
-          {hint}
-        </Animated.Text>
-        {state === 'open' && !partnerHere ? (
-          <Button title={`Ask ${name} to come`} icon="notifications" onPress={() => void ask()} loading={asking} />
-        ) : null}
-      </View>
-    </View>
+    </TouchShape>
   );
-}
-
-function usePrint() {
-  const x = useSharedValue(0);
-  const y = useSharedValue(0);
-  const on = useSharedValue(0);
-  return {
-    x,
-    y,
-    on,
-    /** `jump`: straight there, else smoothly, to hide the gaps between updates. */
-    to(nx: number, ny: number, jump: boolean) {
-      x.set(jump ? nx : withTiming(nx, { duration: 70 }));
-      y.set(jump ? ny : withTiming(ny, { duration: 70 }));
-    },
-    show: (yes: boolean) => on.set(yes ? withSpring(1, { damping: 13, stiffness: 190 }) : withTiming(0, { duration: 220 })),
-  };
 }
 
 const KISS_BUZZ = [0, 60, 80, 180];

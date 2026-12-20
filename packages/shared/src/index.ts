@@ -402,7 +402,19 @@ export type ChatEvent =
 export const KISS_ASPECT = 2;
 /** Once your fingers touch, they stay together until they're this far apart. */
 export const KISS_APART = 0.3;
-const fingerSchema = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+/**
+ * `s`: how much of it lies on the screen, on phones that measure it: half its width, half its length (in screen widths)
+ * and the direction it lies in, if the phone knows. `id` stays the same until it lifts.
+ */
+const oneFingerSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  id: z.number().int().min(0).max(100).optional(),
+  s: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(-7).max(7).nullable()]).optional(),
+});
+export const MAX_FINGERS = 5;
+/** The first finger, with the others next to it: apps from before that only know the first. */
+const fingerSchema = oneFingerSchema.extend({ more: z.array(oneFingerSchema).max(MAX_FINGERS - 1).optional() });
 /**
  * A piece of a line: `n` is which line, `a` the sender's screen height in widths, `p` its next points as x, y, t.
  * x and y count from the middle of the screen, 10000 to its width; t is in ms since the line began.
@@ -414,9 +426,20 @@ const inkSchema = z.object({
   end: z.boolean().optional(),
 });
 export type Ink = z.infer<typeof inkSchema>;
-/** From the phone: where the finger is (0 to 1 across the screen), null when it lifts, nothing for "still here". `draw`: from now on this finger draws, or not anymore. `keep`: whether drawn lines stay, for both phones. */
+/** From the phone: where the fingers are (0 to 1 across the screen), null when it lifts, nothing for "still here". `draw`: from now on this finger draws, or not anymore. `keep`: whether drawn lines stay, for both phones. */
 export const touchSchema = z.object({ at: fingerSchema.nullable().optional(), draw: z.boolean().optional(), keep: z.boolean().optional(), ink: inkSchema.optional() });
+export type OneFinger = z.infer<typeof oneFingerSchema>;
 export type Finger = z.infer<typeof fingerSchema>;
+/** The two fingers closest to each other, one of each of you, and how far apart they are in screen widths. */
+export function closestFingers(a: Finger, b: Finger): { far: number; a: OneFinger; b: OneFinger } {
+  let best = { far: Infinity, a: a as OneFinger, b: b as OneFinger };
+  for (const p of [a, ...(a.more ?? [])])
+    for (const q of [b, ...(b.more ?? [])]) {
+      const far = Math.hypot(p.x - q.x, (p.y - q.y) * KISS_ASPECT);
+      if (far < best.far) best = { far, a: p, b: q };
+    }
+  return best;
+}
 /** `mode`: whether your partner's finger draws. An `ink` with `again` is a whole line from before you came (back), `mine` if you drew it yourself. */
 export type TouchEvent = { type: 'partner'; here: boolean } | { type: 'touch'; at: Finger | null } | { type: 'mode'; draw: boolean } | { type: 'keep'; keep: boolean } | { type: 'ink'; ink: Ink; again?: true; mine?: boolean } | { type: 'kiss' };
 

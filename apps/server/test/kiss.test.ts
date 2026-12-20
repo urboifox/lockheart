@@ -76,6 +76,28 @@ describe('touch', () => {
     one.ws.close();
   });
 
+  it('passes on several fingers with their shapes, and any two of them can kiss', async () => {
+    const { a, b } = await t.couple();
+    const one = await open(a.token);
+    const two = await open(b.token);
+    const hand = { x: 0.1, y: 0.1, id: 0, s: [0.05, 0.12, -1.2], more: [{ x: 0.8, y: 0.8, id: 1 }, { x: 0.5, y: 0.2, id: 2, s: [0.05, 0.05, null] }] };
+    one.say({ at: hand });
+    await vi.waitFor(() => expect(two.got.at(-1)).toEqual({ type: 'touch', at: hand }));
+    two.say({ at: { x: 0.4, y: 0.5 } });
+    await wait(350);
+    expect(kisses(one.got)).toBe(0);
+    // Close to the second finger, far from the first.
+    two.say({ at: { x: 0.78, y: 0.79 } });
+    await vi.waitFor(() => expect([kisses(one.got), kisses(two.got)]).toEqual([1, 1]));
+    // Too many is nonsense.
+    const before = two.got.length;
+    one.say({ at: { x: 0.1, y: 0.1, more: Array(9).fill({ x: 0.5, y: 0.5 }) } });
+    one.say({ at: null });
+    await vi.waitFor(() => expect(two.got.slice(before)).toEqual([{ type: 'touch', at: null }]));
+    one.ws.close();
+    two.ws.close();
+  });
+
   it('lets one draw while the other keeps a finger down, without kissing', async () => {
     const { a, b } = await t.couple();
     const one = await open(a.token);
