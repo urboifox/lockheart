@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.voiceear'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.voiceear"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // The player itself comes with expo-audio, so the app always has that one's version.
+  compileOnly 'androidx.media3:media3-exoplayer:1.9.1'
+}

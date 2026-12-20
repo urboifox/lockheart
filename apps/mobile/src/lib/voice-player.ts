@@ -1,6 +1,7 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { useSyncExternalStore } from 'react';
 import { cancelAnimation, Easing, makeMutable, withTiming } from 'react-native-reanimated';
+import Ear from '../../modules/voice-ear';
 import { fetchVoice, voiceOnPhone } from './voice-files';
 
 /** One player for the whole app: starting a voice message stops the other one. Only for builds with sound (lib/voice). */
@@ -48,6 +49,7 @@ function glide(from: number) {
 function silence() {
   const old = player;
   player = null;
+  Ear?.stop();
   if (!old) return;
   old.pause();
   old.release();
@@ -70,6 +72,7 @@ async function go(on: boolean) {
   const p = player;
   if (!on) {
     p?.pause();
+    Ear?.stop();
     set({ playing: false });
     return glide(progress.get());
   }
@@ -80,6 +83,7 @@ async function go(on: boolean) {
   // You paused it, or another one started meanwhile.
   if (player !== p || !wanted || held) return;
   p.play();
+  Ear?.start(p);
   // Android can say no, like during a call.
   setTimeout(() => {
     if (player === p && wanted && !held && !p.playing && !p.isBuffering) void go(false);
@@ -111,6 +115,8 @@ async function start({ id, ms, localUri }: Voice, from: number) {
       // It stopped or went on by itself: a call, or the app was away.
       if (now.playing !== state.playing && Date.now() - askedAt > SURE_MS) {
         wanted = now.playing;
+        if (wanted) Ear?.start(p);
+        else Ear?.stop();
         set({ playing: wanted });
       }
       if (!seeking) glide(Math.min(1, now.currentTime / length));
