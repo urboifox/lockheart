@@ -15,9 +15,9 @@ import { colors, pinkCaret, radius, shadow, space, TAB_BAR_SPACE } from '../lib/
 import { Icon, type IconName } from './Icon';
 import { Press } from './Press';
 
-/** `tabs`: leave room for the floating tab bar. */
+/** `tabs`: leave room for the floating tab bar, and for the fade above it. */
 export function Screen({ children, scroll = true, tabs }: { children: ReactNode; scroll?: boolean; tabs?: boolean }) {
-  const room = tabs ? { paddingBottom: TAB_BAR_SPACE + space(4) } : null;
+  const room = tabs ? { paddingBottom: TAB_BAR_SPACE + space(10) } : null;
   const content = scroll ? (
     <ScrollView contentContainerStyle={[styles.scroll, room]} keyboardShouldPersistTaps="handled">
       {children}

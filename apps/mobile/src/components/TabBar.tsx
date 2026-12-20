@@ -1,6 +1,7 @@
+import { Canvas, LinearGradient, Rect, vec } from '@shopify/react-native-skia';
 import type { Tabs } from 'expo-router/js-tabs';
 import { useEffect, useState, type ComponentProps } from 'react';
-import { Keyboard, StyleSheet, Text } from 'react-native';
+import { Keyboard, StyleSheet, Text, useWindowDimensions } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLive } from '../lib/live';
@@ -18,7 +19,13 @@ const TABS: Record<string, { label: string; icon: IconName; active: IconName }> 
 const PAD = 6;
 const ease = { duration: 260, easing: Easing.out(Easing.cubic) };
 
-/** Floating pill with three tabs; a soft bubble glides to the one you're on. Hides while typing. */
+/** How far above the bar the page starts to fade. */
+const FADE = 60;
+
+/**
+ * Floating pill with three tabs; a soft bubble glides to the one you're on. Hides while typing, and in the chat: that's
+ * a room of its own, with a way back in its header.
+ */
 export function TabBar({ state, emitter, navigateToTab }: Props) {
   const insets = useSafeAreaInsets();
   const { unread } = useLive();
@@ -26,10 +33,17 @@ export function TabBar({ state, emitter, navigateToTab }: Props) {
   const item = (width - PAD * 2) / state.routes.length;
   const at = useSharedValue(state.index);
   const hidden = useSharedValue(0);
+  const inChat = state.routes[state.index]?.name === 'chat';
+  const left = useSharedValue(inChat ? 1 : 0);
+  const window = useWindowDimensions();
+  const fade = insets.bottom + 10 + TAB_BAR_HEIGHT + FADE;
 
   useEffect(() => {
     at.set(withTiming(state.index, ease));
   }, [at, state.index]);
+  useEffect(() => {
+    left.set(withTiming(inChat ? 1 : 0, { duration: inChat ? 180 : 260, easing: Easing.out(Easing.cubic) }));
+  }, [left, inChat]);
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => hidden.set(withTiming(1, { duration: 120 })));
     const hide = Keyboard.addListener('keyboardDidHide', () => hidden.set(withTiming(0, ease)));
@@ -40,37 +54,53 @@ export function TabBar({ state, emitter, navigateToTab }: Props) {
   }, [hidden]);
 
   const barStyle = useAnimatedStyle(() => ({
-    opacity: 1 - hidden.get(),
-    transform: [{ translateY: hidden.get() * 100 }],
+    opacity: 1 - Math.max(hidden.get(), left.get()),
+    transform: [{ translateY: Math.max(hidden.get(), left.get()) * 100 }],
   }));
   const bubbleStyle = useAnimatedStyle(() => ({ transform: [{ translateX: at.get() * item }] }));
 
   return (
-    <Animated.View
-      style={[s.bar, { bottom: insets.bottom + 10 }, barStyle]}
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      accessibilityRole="tablist"
-    >
-      {width ? <Animated.View style={[s.bubble, { width: item }, bubbleStyle]} /> : null}
-      {state.routes.map((route, i) => {
-        const tab = TABS[route.name];
-        if (!tab) return null;
-        const focused = state.index === i;
-        return (
-          <TabItem
-            key={route.key}
-            label={tab.label}
-            icon={focused ? tab.active : tab.icon}
-            focused={focused}
-            badge={route.name === 'chat' ? unread : 0}
-            onPress={() => {
-              const e = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-              if (!focused && !e.defaultPrevented) navigateToTab(route.key);
-            }}
-          />
-        );
-      })}
-    </Animated.View>
+    <>
+      {/* Cards melt away before they reach the bar; right under it they looked like a second one. */}
+      {state.routes[state.index]?.name === 'index' ? (
+        <Canvas style={[s.fade, { height: fade }]} pointerEvents="none">
+          <Rect x={0} y={0} width={window.width} height={fade}>
+            <LinearGradient
+              start={vec(0, 0)}
+              end={vec(0, fade)}
+              colors={[CLEAR, `${colors.cream}F0`, colors.cream]}
+              positions={[0, FADE / fade, Math.min(0.9, (FADE + 30) / fade)]}
+            />
+          </Rect>
+        </Canvas>
+      ) : null}
+      <Animated.View
+        style={[s.bar, { bottom: insets.bottom + 10 }, barStyle]}
+        pointerEvents={inChat ? 'none' : 'auto'}
+        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+        accessibilityRole="tablist"
+      >
+        {width ? <Animated.View style={[s.bubble, { width: item }, bubbleStyle]} /> : null}
+        {state.routes.map((route, i) => {
+          const tab = TABS[route.name];
+          if (!tab) return null;
+          const focused = state.index === i;
+          return (
+            <TabItem
+              key={route.key}
+              label={tab.label}
+              icon={focused ? tab.active : tab.icon}
+              focused={focused}
+              badge={route.name === 'chat' ? unread : 0}
+              onPress={() => {
+                const e = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+                if (!focused && !e.defaultPrevented) navigateToTab(route.key);
+              }}
+            />
+          );
+        })}
+      </Animated.View>
+    </>
   );
 }
 
@@ -104,7 +134,11 @@ function TabItem({ label, icon, focused, badge, onPress }: ItemProps) {
   );
 }
 
+/** Cream, see-through: plain `transparent` would fade through gray. */
+const CLEAR = `${colors.cream}00`;
+
 const s = StyleSheet.create({
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   bar: {
     position: 'absolute',
     alignSelf: 'center',

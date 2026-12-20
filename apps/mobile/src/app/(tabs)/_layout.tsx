@@ -5,6 +5,8 @@ import { colors } from '../../lib/theme';
 export default function TabsLayout() {
   return (
     <Tabs
+      // The chat has no tab bar: the phone's back button brings you home, like its arrow.
+      backBehavior="firstRoute"
       tabBar={(props) => <TabBar {...props} />}
       screenOptions={{ headerShown: false, animation: 'fade', sceneStyle: { backgroundColor: colors.cream } }}
     >

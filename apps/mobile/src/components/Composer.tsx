@@ -1,8 +1,8 @@
 import { MESSAGE_MAX } from '@lockheart/shared';
 import { useImperativeHandle, useRef, useState, type ComponentRef, type Ref } from 'react';
-import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, pinkCaret, space, TAB_BAR_SPACE } from '../lib/theme';
+import { colors, pinkCaret, space } from '../lib/theme';
 import { useKeyboardOpen } from '../lib/use-keyboard-open';
 import { Icon } from './Icon';
 import { Press } from './Press';
@@ -38,11 +38,16 @@ export function Composer({ ref, onSend, onPhoto, onType }: Props) {
     [text],
   );
 
+  // Photos and camera have no ripple: they open over the app, which would freeze it halfway until you're back.
   return (
-    <View style={[s.composer, { paddingBottom: keyboard ? space(2) : insets.bottom + TAB_BAR_SPACE + space(2) }]}>
-      <Press onPress={() => onPhoto('library')} style={s.photoButton} accessibilityLabel="Send photos">
+    <View style={[s.composer, { paddingBottom: keyboard ? space(2) : insets.bottom + space(2) }]}>
+      <Pressable
+        onPress={() => onPhoto('library')}
+        style={({ pressed }) => [s.photoButton, pressed && s.pressed]}
+        accessibilityLabel="Send photos"
+      >
         <Icon name="images-outline" size={24} color={colors.rose} />
-      </Press>
+      </Pressable>
       <View style={{ flex: 1 }}>
         <TextInput
           {...pinkCaret}
@@ -60,9 +65,13 @@ export function Composer({ ref, onSend, onPhoto, onType }: Props) {
         />
         {/* Gone as soon as you write, like the place it takes. */}
         {text ? null : (
-          <Press onPress={() => onPhoto('camera')} style={s.camera} accessibilityLabel="Take a photo">
+          <Pressable
+            onPress={() => onPhoto('camera')}
+            style={({ pressed }) => [s.camera, pressed && s.pressed]}
+            accessibilityLabel="Take a photo"
+          >
             <Icon name="camera-outline" size={24} color={colors.rose} />
-          </Press>
+          </Pressable>
         )}
       </View>
       <Press
@@ -79,6 +88,7 @@ export function Composer({ ref, onSend, onPhoto, onType }: Props) {
 }
 
 const s = StyleSheet.create({
+  pressed: { opacity: 0.5 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space(2), paddingHorizontal: space(4), paddingTop: space(2) },
   photoButton: {
     overflow: 'hidden',

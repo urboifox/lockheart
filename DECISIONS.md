@@ -185,3 +185,5 @@ Choices made while building Lockheart overnight, roughly in build order. Anythin
 108. **Links** in messages are found on the phone (`lib/links.ts`). Nothing fetches them, so there's no preview.
 109. **Ripples** are our own (`Press.tsx`): Android's is always a rectangle in React Native's round buttons.
 110. **"5m ago"** needs the time passed in (`useNow`): React Compiler keeps the words otherwise. The love jar's count comes with the live check, so it fills while the app is open.
+111. **The chat has no tab bar**: it's a room of its own, with a way back in its header; the phone's back button goes home too. On home, the page fades out before the tab bar, because a card right above it looked like a second bar.
+112. **No ripple on photos and camera**: they open over the app, which freezes its animations until you're back. Other ripples vanish when the app is paused.

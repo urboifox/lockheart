@@ -332,6 +332,7 @@ export default function Chat() {
             </Animated.View>
           ) : (
             <View style={s.headerRow}>
+              <IconButton icon="arrow-back" label="Back" size={40} onPress={() => router.navigate('/')} />
               <View style={{ flex: 1 }}>
                 <Animated.Text style={[s.title, s.fading, night && { color: colors.white }]} numberOfLines={1}>
                   {name}
@@ -648,7 +649,7 @@ const CLEAR = `${colors.line}00`;
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   header: {
-    paddingHorizontal: space(6),
+    paddingHorizontal: space(4),
     paddingBottom: space(2.5),
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
@@ -680,7 +681,7 @@ const s = StyleSheet.create({
   },
   freshText: { fontSize: 14, fontWeight: '800', color: colors.white },
   barSpot: { position: 'absolute' },
-  title: { fontSize: 26, fontWeight: '800', color: colors.ink },
+  title: { fontSize: 23, fontWeight: '800', color: colors.ink },
   fading: { transitionProperty: 'color', transitionDuration: 350 },
   status: { flexDirection: 'row', alignItems: 'center', gap: space(1.5) },
   statusText: { fontSize: 13, fontWeight: '700', color: colors.ink },

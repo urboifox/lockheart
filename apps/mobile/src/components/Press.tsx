@@ -1,5 +1,5 @@
-import { useRef, type ComponentRef } from 'react';
-import { Pressable, StyleSheet, View, type GestureResponderEvent, type PressableProps } from 'react-native';
+import { useEffect, useRef, type ComponentRef } from 'react';
+import { AppState, Pressable, StyleSheet, View, type GestureResponderEvent, type PressableProps } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 
 const INK = {
@@ -23,6 +23,14 @@ export function Press({ ripple = 'pink', style, children, onPressIn, onPressOut,
   const reach = useSharedValue(0);
   const grown = useSharedValue(0);
   const seen = useSharedValue(0);
+
+  // Something opened over the app: gone, instead of frozen until you're back.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') seen.set(0);
+    });
+    return () => sub.remove();
+  }, [seen]);
 
   const start = (e: GestureResponderEvent) => {
     onPressIn?.(e);
