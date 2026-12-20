@@ -10,7 +10,7 @@ import { colors } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { canVoice, voiceTime } from '../lib/voice';
 import { Icon } from './Icon';
-import { DOT, GAP, PlayingWave, tall, VoiceHalo, WAVE_HEIGHT } from './PlayingWave';
+import { DOT, GAP, PlayingWave, tall, useOwnProgress, VoiceHalo, WAVE_HEIGHT, type Place } from './PlayingWave';
 import { Press } from './Press';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- only in builds that have it, see lib/voice
@@ -21,6 +21,11 @@ const usePlayer = sound?.usePlayer ?? (() => NOTHING);
 /** For a screen with voice messages: leaving it pauses the one that plays. */
 export function usePauseOnLeave() {
   useFocusEffect(useCallback(() => () => sound?.pauseVoice(), []));
+}
+
+/** For a list of them: when one ends, the next one plays by itself. `find` has to stay the same function. */
+export function usePlayAfter(find: (id: string) => { id: string; ms: number; localUri?: string } | null) {
+  useFocusEffect(useCallback(() => sound?.playAfter(find), [find]));
 }
 
 const WIDTH = VOICE_DOTS * DOT + (VOICE_DOTS - 1) * GAP;
@@ -63,6 +68,7 @@ export function VoiceBubble({ id, voice, mine, localUri, onListen, onLongPress, 
     sound?.dropVoice(it, to).catch(fail);
   };
   const progress = sound?.progress;
+  const place = sound && { id, progress: sound.progress, owner: sound.owner };
   const drag = usePanGesture({
     enabled: !!sound,
     maxPointers: 1,
@@ -91,7 +97,7 @@ export function VoiceBubble({ id, voice, mine, localUri, onListen, onLongPress, 
   return (
     <View style={s.row}>
       <View>
-        {current && player.playing && sound ? <VoiceHalo wave={voice.wave} progress={sound.progress} /> : null}
+        {current && player.playing && place ? <VoiceHalo wave={voice.wave} place={place} /> : null}
         <Press
           onPress={() => play()}
           onLongPress={onLongPress}
@@ -122,11 +128,12 @@ export function VoiceBubble({ id, voice, mine, localUri, onListen, onLongPress, 
               {voice.wave.map((level, i) => (
                 <View key={i} style={[s.dot, { height: tall(level / 100), backgroundColor: mine ? '#E29AAC' : colors.roseSoft }]} />
               ))}
-              {current && sound ? (
+              {place ? (
                 <PlayingWave
                   wave={voice.wave}
-                  progress={sound.progress}
-                  playing={player.playing || player.dragging}
+                  place={place}
+                  current={current}
+                  playing={current && (player.playing || player.dragging)}
                   grip={grip}
                   off={mine ? QUIET.mine : QUIET.theirs}
                 />
@@ -136,9 +143,9 @@ export function VoiceBubble({ id, voice, mine, localUri, onListen, onLongPress, 
         </GestureDetector>
         <View style={s.foot}>
           <Icon name="mic" size={13} color={mine && voice.played ? colors.roseDark : fresh ? colors.rose : colors.muted} />
-          {current ? (
+          {current && place ? (
             <>
-              <Elapsed ms={voice.ms} />
+              <Elapsed ms={voice.ms} place={place} />
               <Animated.View entering={FadeIn.duration(160)}>
                 <Pressable
                   onPress={() => sound?.nextRate()}
@@ -165,10 +172,11 @@ export function VoiceBubble({ id, voice, mine, localUri, onListen, onLongPress, 
 const QUIET = { mine: [226, 154, 172], theirs: [247, 169, 186] };
 
 /** How far it is, in seconds. Only drawn again when the second changes. */
-function Elapsed({ ms }: { ms: number }) {
+function Elapsed({ ms, place }: { ms: number; place: Place }) {
+  const progress = useOwnProgress(place);
   const [at, setAt] = useState(0);
   useAnimatedReaction(
-    () => Math.floor(((sound?.progress.get() ?? 0) * ms) / 1000),
+    () => Math.floor((progress.get() * ms) / 1000),
     (now, before) => {
       if (now !== before) scheduleOnRN(setAt, now);
     },

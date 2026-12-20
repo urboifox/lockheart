@@ -22,9 +22,15 @@ let turn = 0;
 /** Your finger is on the wave: whether to play on after, or null. */
 let held: { resume: boolean } | null = null;
 let seeking = 0;
+/** What to play when one ends, if anything. Set by the screen that's open. */
+let after: ((id: string) => Voice | null) | null = null;
 const listeners = new Set<() => void>();
 /** How far the current one is, 0 to 1, moving smoothly between the player's reports. */
 export const progress = makeMutable(0);
+/** Whose `progress` it is, known on the UI thread: a bubble that just ended keeps its own last place while it fades. */
+export const owner = makeMutable('');
+/** The next one is in the player, but what it reports can still be about the last one. */
+let arriving = false;
 
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -46,6 +52,36 @@ function glide(from: number) {
   if (state.playing) progress.set(withTiming(1, { duration: ((1 - from) * length * 1000) / state.rate, easing: Easing.linear }));
 }
 
+/** Puts it at a place, standing still. */
+function place(id: string | null, at: number) {
+  arriving = false;
+  cancelAnimation(progress);
+  // First, so nobody follows it there who shouldn't.
+  owner.set(id ?? '');
+  progress.set(at);
+}
+
+/** Further off than this, it didn't drift: it was moved. In seconds. */
+const MOVED = 0.35;
+/**
+ * The player said where it really is. From where the wave is now, it goes just as fast as it takes to end together.
+ * Jumping there with every report made it shake, most of all at the start and in short ones.
+ */
+function follow(at: number, sounding: boolean) {
+  const off = Math.abs(progress.get() - at) * length > MOVED;
+  if (!state.playing) {
+    if (off) glide(at);
+    else cancelAnimation(progress);
+    return;
+  }
+  // It was told to play, but there's no sound yet.
+  if (!sounding) return;
+  if (off) return glide(at);
+  // Or the new movement counts from when the old one began, and runs ahead.
+  cancelAnimation(progress);
+  progress.set(withTiming(1, { duration: ((1 - at) * length * 1000) / state.rate, easing: Easing.linear }));
+}
+
 /** Lets go of the player. Its `remove()` only forgets it while the sound goes on, so it has to be paused and released. */
 function silence() {
   const old = player;
@@ -61,13 +97,12 @@ export function stopVoice() {
   wanted = false;
   held = null;
   silence();
-  cancelAnimation(progress);
-  progress.set(0);
+  place(null, 0);
   set({ id: null, playing: false, loading: false, dragging: false });
 }
 
 /** Plays or pauses the current one. What you see changes right away. */
-async function go(on: boolean) {
+async function go(on: boolean, next = false) {
   wanted = on;
   askedAt = Date.now();
   const p = player;
@@ -79,15 +114,17 @@ async function go(on: boolean) {
   }
   set({ playing: true });
   if (!p) return;
-  // Every time: the little sound on sending leaves it on "quiet on a silent phone".
-  await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false, interruptionMode: 'doNotMix' });
+  // Every time: the little sound on sending leaves it on "quiet on a silent phone". But not between two voice
+  // messages: it also turns on the speaker, while you may be listening at your ear.
+  if (!next) await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false, interruptionMode: 'doNotMix' });
   // You paused it, or another one started meanwhile.
   if (player !== p || !wanted || held) return;
   p.play();
   Ear?.start(p);
   // Android can say no, like during a call.
+  const mine = turn;
   setTimeout(() => {
-    if (player === p && wanted && !held && !p.playing && !p.isBuffering) void go(false);
+    if (mine === turn && player === p && wanted && !held && !p.playing && !p.isBuffering) void go(false);
   }, SURE_MS);
 }
 
@@ -108,11 +145,30 @@ Ear?.addListener('onAway', pauseVoice);
 
 export type Voice = { id: string; ms: number; localUri?: string };
 
-async function start({ id, ms, localUri }: Voice, from: number) {
-  stopVoice();
+/** Which one comes after the one that ends. Returns how to undo it. */
+export function playAfter(find: (id: string) => Voice | null) {
+  after = find;
+  return () => {
+    if (after === find) after = null;
+  };
+}
+
+function ended() {
+  // Not if you paused it right at the end.
+  const next = wanted && state.id ? after?.(state.id) : null;
+  if (!next) return stopVoice();
+  // If it can't be fetched, it just ends here: you didn't ask for that one.
+  start(next, 0, true).catch(() => {});
+}
+
+/** `next`: it follows another one, in the same player, so at your ear it stays there. */
+async function start({ id, ms, localUri }: Voice, from: number, next = false) {
+  const same = next ? player : null;
+  if (same) turn++;
+  else stopVoice();
   const mine = turn;
   length = Math.max(0.1, ms / 1000);
-  progress.set(from);
+  place(id, from);
   const here = voiceOnPhone(id) ?? localUri;
   wanted = true;
   // Until it's told to play, its reports only say that it isn't yet.
@@ -121,13 +177,23 @@ async function start({ id, ms, localUri }: Voice, from: number) {
   try {
     const uri = here ?? (await fetchVoice(id));
     if (mine !== turn) return;
+    if (same) {
+      arriving = true;
+      same.replace(uri);
+      set({ loading: false });
+      if (wanted && !held) await go(true, true);
+      else same.pause();
+      return;
+    }
     const p = createAudioPlayer(uri, { updateInterval: 200 });
     player = p;
     p.addListener('playbackStatusUpdate', (now) => {
-      if (player !== p) return;
+      // While the next one is fetched, it's still about the last one.
+      if (player !== p || state.loading || (arriving && !now.playing)) return;
+      arriving = false;
       if (now.duration) length = now.duration;
       if (held) return;
-      if (now.didJustFinish) return stopVoice();
+      if (now.didJustFinish) return ended();
       // It stopped or went on by itself: a call, or the app was away.
       if (now.playing !== state.playing && Date.now() - askedAt > SURE_MS) {
         wanted = now.playing;
@@ -135,7 +201,7 @@ async function start({ id, ms, localUri }: Voice, from: number) {
         else Ear?.stop();
         set({ playing: wanted });
       }
-      if (!seeking) glide(Math.min(1, now.currentTime / length));
+      if (!seeking) follow(Math.min(1, now.currentTime / length), now.playing && !now.isBuffering);
     });
     if (from) await p.seekTo(from * length);
     if (mine !== turn) return;
@@ -180,7 +246,7 @@ export function grabVoice(voice: Voice, to: number) {
   if (state.id !== voice.id) {
     stopVoice();
     length = Math.max(0.1, voice.ms / 1000);
-    progress.set(to);
+    place(voice.id, to);
     held = { resume: true };
     return set({ id: voice.id, playing: true, dragging: true });
   }

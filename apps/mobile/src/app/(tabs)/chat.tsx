@@ -37,7 +37,7 @@ import { AnswerBar } from '../../components/AnswerBar';
 import { Composer, type ComposerHandle } from '../../components/Composer';
 import { LinkedText } from '../../components/LinkedText';
 import { Press } from '../../components/Press';
-import { usePauseOnLeave, VoiceBubble } from '../../components/VoiceBubble';
+import { usePauseOnLeave, usePlayAfter, VoiceBubble } from '../../components/VoiceBubble';
 import type { Recording } from '../../components/VoiceRecorder';
 import { REACTION_BAR, ReactionBar, ReactionPill } from '../../components/Reactions';
 import { SwipeToReply } from '../../components/SwipeToReply';
@@ -330,6 +330,17 @@ export default function Chat() {
     onQuote: jumpTo,
     onListen: chat.played,
   });
+
+  const { voiceAfter } = useStable({
+    /** Only if it's the very next message, whoever sent it. */
+    voiceAfter: (id: string) => {
+      const next = messages?.[messages.findIndex((m) => m.id === id) - 1];
+      if (!next?.voice || next.state === 'failed') return null;
+      if (!next.fromMe && !next.voice.played) chat.played(next);
+      return { id: next.id, ms: next.voice.ms, localUri: next.localUri };
+    },
+  });
+  usePlayAfter(voiceAfter);
 
   const night = magic.dark;
 

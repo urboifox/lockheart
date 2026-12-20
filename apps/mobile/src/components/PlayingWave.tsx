@@ -1,8 +1,9 @@
 import { BlurStyle, Canvas, createPicture, Picture, Skia, type SkCanvas } from '@shopify/react-native-skia';
-import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { StyleSheet } from 'react-native';
 import Animated, {
   Easing,
+  useAnimatedReaction,
   useDerivedValue,
   useFrameCallback,
   useSharedValue,
@@ -12,6 +13,7 @@ import Animated, {
   FadeOut,
   useAnimatedStyle,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { HEART, rand, stamp } from '../lib/hearts';
 
 export const DOT = 3.2;
@@ -70,6 +72,8 @@ function draw(canvas: SkCanvas, wave: number[], progress: number, t: number, lif
   for (let n = 0; n < 5; n++) {
     const round = t / 1.9 + n / 5;
     const k = round - Math.floor(round);
+    // They come one after another: none is halfway up when it starts.
+    if (round - k < n / 5) continue;
     const id = Math.floor(round) * 5 + n;
     paint.setColor(Skia.Color(id % 3 ? '#E8456B' : '#F2708D'));
     paint.setAlphaf(0.95 * life * Math.min(1, k * 6) * Math.min(1, (1 - k) * 1.7));
@@ -86,9 +90,33 @@ function draw(canvas: SkCanvas, wave: number[], progress: number, t: number, lif
   }
 }
 
-type Props = { wave: number[]; progress: SharedValue<number>; playing: boolean; grip: SharedValue<number>; off: number[] };
+/** Where the player is, and whose voice message that's about. */
+export type Place = { id: string; progress: SharedValue<number>; owner: SharedValue<string> };
 
-export function PlayingWave({ wave, progress, playing, grip, off }: Props) {
+/** How far this one is. When the player lets go of it, it stays where it was. */
+export function useOwnProgress({ id, progress, owner }: Place) {
+  const at = useSharedValue(0);
+  useAnimatedReaction(
+    () => (owner.get() === id ? progress.get() : null),
+    (now) => {
+      if (now !== null) at.set(now);
+    },
+  );
+  return at;
+}
+
+type Props = { wave: number[]; place: Place; current: boolean; playing: boolean; grip: SharedValue<number>; off: number[] };
+
+/** Stays a moment after it ended, to fade out where it was. */
+export function PlayingWave(props: Props) {
+  const [shown, setShown] = useState(props.current);
+  if (props.current && !shown) setShown(true);
+  return shown || props.current ? <Wave {...props} onGone={() => setShown(false)} /> : null;
+}
+
+function Wave({ wave, place, current, playing, grip, off, onGone }: Props & { onGone: () => void }) {
+  const progress = useOwnProgress(place);
+  const there = useSharedValue(1);
   const t = useSharedValue(0);
   const life = useSharedValue(0);
   const clock = useFrameCallback((frame) => {
@@ -96,10 +124,22 @@ export function PlayingWave({ wave, progress, playing, grip, off }: Props) {
     t.set(t.get() + Math.min(frame.timeSincePreviousFrame ?? 16, 50) / 1000);
   }, false);
   useEffect(() => {
+    if (!current) {
+      // The hearts float on while everything fades. The last report can be a little before the end.
+      if (progress.get() > 0.9) progress.set(withTiming(1, { duration: 120 }));
+      there.set(
+        withTiming(0, { duration: 420, easing: Easing.inOut(Easing.quad) }, (done) => {
+          if (done) scheduleOnRN(onGone);
+        }),
+      );
+      return;
+    }
+    there.set(withTiming(1, { duration: 120 }));
     clock.setActive(playing);
     life.set(withTiming(playing ? 1 : 0, { duration: playing ? 260 : 200, easing: Easing.out(Easing.quad) }));
-    return () => clock.setActive(false);
-  }, [playing, clock, life]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it starts, stops or ends
+  }, [current, playing]);
+  const fade = useAnimatedStyle(() => ({ opacity: there.get() }));
   const picture = useDerivedValue(() => {
     const now = progress.get();
     const time = t.get();
@@ -111,18 +151,19 @@ export function PlayingWave({ wave, progress, playing, grip, off }: Props) {
     });
   });
   return (
-    <View style={s.spot} pointerEvents="none">
+    <Animated.View style={[s.spot, fade]} pointerEvents="none">
       <Canvas style={StyleSheet.absoluteFill}>
         <Picture picture={picture} />
       </Canvas>
-    </View>
+    </Animated.View>
   );
 }
 
 const s = StyleSheet.create({ spot: { position: 'absolute', left: -ROOM, right: -ROOM, top: -ROOM, bottom: -ROOM } });
 
 /** Behind the play button: a soft ring that breathes with the voice. */
-export function VoiceHalo({ wave, progress }: { wave: number[]; progress: SharedValue<number> }) {
+export function VoiceHalo({ wave, place }: { wave: number[]; place: Place }) {
+  const progress = useOwnProgress(place);
   const t = useSharedValue(0);
   useFrameCallback((frame) => {
     'worklet';
