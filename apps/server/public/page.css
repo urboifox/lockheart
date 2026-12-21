@@ -4,6 +4,9 @@
 :root{color-scheme:light;--rose:#E8456B;--deep:#C7304F;--ink:#3A1F2A;--soft:#74505D;--blush:#FFD3DC;--cream:#FFF7F8;--spring:cubic-bezier(.2,1.5,.4,1)}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
+/* See-through, as in the app: a solid one covers the line above in the big titles. */
+::selection{background:#e8456b47}.end ::selection{background:#ffffff4d}img::selection{background:transparent}
+input{caret-color:var(--rose)}
 html.lenis{height:auto}.lenis.lenis-stopped{overflow:hidden}
 body{margin:0;background:var(--cream);color:var(--ink);font:500 18px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
 h1,h2,p,ol{margin:0;padding:0}
