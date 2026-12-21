@@ -1,7 +1,20 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, FadeIn, FadeOut, Keyframe, SlideInDown, SlideOutDown } from 'react-native-reanimated';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  Keyframe,
+  SlideInDown,
+  SlideOutDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 import { tallText } from '../lib/tall-text';
 import { colors, radius, shadow, space } from '../lib/theme';
 import { CalendarSheet } from './CalendarSheet';
@@ -51,15 +64,17 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const [req, setReq] = useState<Request | null>(null);
   // The open request, kept in a ref so the API object (created once) can resolve it.
   const reqRef = useRef<Request | null>(null);
+  // How far the open sheet is pulled down, 0 to 1. The dark behind it fades along.
+  const pulled = useSharedValue(0);
+  const dim = useAnimatedStyle(() => ({ opacity: 1 - 0.8 * pulled.get() }));
   const open = useCallback((r: Request) => {
     reqRef.current?.resolve(null);
     reqRef.current = r;
     // An open keyboard would cover a sheet. A popup moves above it.
     if (!r.popup) Keyboard.dismiss();
+    pulled.set(0);
     setReq(r);
-  }, []);
-  const insets = useSafeAreaInsets();
-
+  }, [pulled]);
   const close = useCallback((value: unknown) => {
     reqRef.current?.resolve(value);
     reqRef.current = null;
@@ -116,18 +131,14 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       {children}
       {req && (
         <View style={StyleSheet.absoluteFill}>
-          <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={[StyleSheet.absoluteFill, s.backdrop]}>
+          <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
+            <Animated.View style={[StyleSheet.absoluteFill, s.backdrop, dim]} />
             <Pressable style={StyleSheet.absoluteFill} onPress={() => close(null)} accessibilityLabel="Close" />
           </Animated.View>
           {req.popup ? (
             <Popup title={req.title} message={req.message} actions={req.actions} onDone={close} />
           ) : (
-            <Animated.View
-              entering={SlideInDown.duration(240).easing(Easing.out(Easing.cubic))}
-              exiting={SlideOutDown.duration(160)}
-              style={[s.sheet, { paddingBottom: insets.bottom + space(4) }]}
-            >
-              <View style={s.handle} />
+            <Sheet pulled={pulled} onClose={close}>
               {req.Content ? (
                 <req.Content done={close} />
               ) : req.date ? (
@@ -160,11 +171,56 @@ export function DialogProvider({ children }: { children: ReactNode }) {
                   </View>
                 </>
               )}
-            </Animated.View>
+            </Sheet>
           )}
         </View>
       )}
     </Ctx.Provider>
+  );
+}
+
+/** Slides up from the bottom. Pull it down, by the handle or anywhere on it, to close it. */
+function Sheet({ pulled, onClose, children }: { pulled: SharedValue<number>; onClose: (v: unknown) => void; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const y = useSharedValue(0);
+  const height = useSharedValue(1);
+  const dismiss = () => onClose(null);
+  const pan = usePanGesture({
+    maxPointers: 1,
+    // Later than a list or a wheel inside it, so those still scroll.
+    activeOffsetY: 14,
+    failOffsetX: [-24, 24],
+    onUpdate: (e) => {
+      'worklet';
+      // Counted from where the pull began to count, so it doesn't jump.
+      y.set(Math.max(0, e.translationY));
+      pulled.set(Math.min(1, y.get() / height.get()));
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      // Far enough, the same on a tall sheet, or a quick flick. It leaves from where the finger let go.
+      if (y.get() > 72 || (e.velocityY > 700 && y.get() > 12)) scheduleOnRN(dismiss);
+      else {
+        y.set(withTiming(0, { duration: 200, easing: Easing.out(Easing.cubic) }));
+        pulled.set(withTiming(0, { duration: 200 }));
+      }
+    },
+  });
+  const drag = useAnimatedStyle(() => ({ transform: [{ translateY: y.get() }] }));
+  return (
+    <Animated.View
+      entering={SlideInDown.duration(240).easing(Easing.out(Easing.cubic))}
+      exiting={SlideOutDown.duration(160)}
+      style={s.sheetSpace}
+      onLayout={(e) => height.set(e.nativeEvent.layout.height)}
+    >
+      <GestureDetector gesture={pan}>
+        <Animated.View style={[s.sheet, { paddingBottom: insets.bottom + space(4) }, drag]} collapsable={false}>
+          <View style={s.handle} />
+          {children}
+        </Animated.View>
+      </GestureDetector>
+    </Animated.View>
   );
 }
 
@@ -265,11 +321,8 @@ const s = StyleSheet.create({
   },
   tileText: { fontSize: 15, fontWeight: '700', color: colors.ink, textAlign: 'center' },
   backdrop: { backgroundColor: 'rgba(58,31,42,0.35)' },
+  sheetSpace: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
     backgroundColor: colors.cream,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,

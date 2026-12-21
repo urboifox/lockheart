@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+// This one takes the finger for itself, so scrolling doesn't pull the sheet down.
+import { ScrollView } from 'react-native-gesture-handler';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { colors, radius, space } from '../lib/theme';
 import { Icon } from './Icon';

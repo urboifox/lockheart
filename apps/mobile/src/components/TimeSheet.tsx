@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+// This one takes the finger for itself, so scrolling doesn't pull the sheet down.
+import { ScrollView } from 'react-native-gesture-handler';
 import { colors, radius, space } from '../lib/theme';
 
 const ROW = 46;
