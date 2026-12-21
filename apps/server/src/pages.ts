@@ -1,14 +1,23 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { STATUSES } from '@lockheart/shared';
 import { Hono } from 'hono';
 
-/** The front page and its pictures. Next to both src/ and dist/. */
+/** The front page and its files. Next to both src/ and dist/. */
 const PUBLIC = new URL('../public/', import.meta.url);
-const LANDING = readFileSync(new URL('index.html', PUBLIC), 'utf8');
-const TYPES: Record<string, string> = { webp: 'image/webp', png: 'image/png' };
-const PICTURES = new Map(
+const read = (name: string) => readFileSync(new URL(name, PUBLIC), 'utf8');
+const MOODS = STATUSES.map(
+  (m) => `<button type="button" data-notice="${m.notice}"><img src="/site/${m.id}.webp" width="192" height="192" alt="" loading="lazy">${m.label}</button>`,
+).join('');
+// Style and script go inside the page, so a new version never meets an old one kept by the browser.
+const LANDING = read('index.html')
+  .replace('{{CSS}}', () => read('page.css'))
+  .replace('{{JS}}', () => read('page.js'))
+  .replace('{{MOODS}}', () => MOODS);
+const TYPES: Record<string, string> = { webp: 'image/webp', png: 'image/png', woff2: 'font/woff2' };
+const FILES = new Map(
   readdirSync(PUBLIC).flatMap((name) => {
     const type = TYPES[name.split('.').pop()!];
-    return type ? [[name, { type, body: new Uint8Array(readFileSync(new URL(name, PUBLIC))) }] as const] : [];
+    return type || name === 'lenis.js' ? [[name, { type: type ?? 'text/javascript', body: new Uint8Array(readFileSync(new URL(name, PUBLIC))) }] as const] : [];
   }),
 );
 const PLAY = '<svg viewBox="0 0 20 22" fill="currentColor" aria-hidden="true"><path d="M2 1.6C2 .4 3.3-.4 4.4.2l14 9.2c1 .6 1 2 0 2.6l-14 9.2C3.3 21.8 2 21 2 19.8z"/></svg>';
@@ -90,9 +99,9 @@ export function pageRoutes(playUrl?: string) {
   const front = landing(playUrl);
   app.get('/', (c) => c.html(front));
   app.get('/site/:name', (c) => {
-    const picture = PICTURES.get(c.req.param('name'));
-    if (!picture) return c.notFound();
-    return c.body(picture.body, 200, { 'Content-Type': picture.type, 'Cache-Control': 'public, max-age=86400' });
+    const file = FILES.get(c.req.param('name'));
+    if (!file) return c.notFound();
+    return c.body(file.body, 200, { 'Content-Type': file.type, 'Cache-Control': 'public, max-age=86400' });
   });
   app.get('/privacy', (c) => c.html(PRIVACY));
   app.get('/delete-account', (c) => c.html(DELETE_ACCOUNT));

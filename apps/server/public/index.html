@@ -9,233 +9,110 @@
 <meta property="og:title" content="Lockheart, an app for two">
 <meta property="og:description" content="Draw something and it lands on your partner's lock screen.">
 <link rel="icon" href="/site/icon.png">
-<style>
-:root{color-scheme:light;--rose:#E8456B;--deep:#C7304F;--ink:#3A1F2A;--soft:#7A5563;--blush:#FFD3DC;--cream:#FFF7F8}
-*{box-sizing:border-box;min-width:0}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--cream);color:var(--ink);font:17px/1.55 ui-rounded,"SF Pro Rounded",Nunito,Roboto,system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3,p,ul{margin:0}
-h1,h2{line-height:1.05;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
-h1{font-size:clamp(38px,5.4vw,60px)}
-h2{font-size:clamp(30px,3.8vw,44px)}
-h3{font-size:20px;line-height:1.25}
-img{display:block;max-width:100%;height:auto}
-a{color:inherit}
-:focus-visible{outline:3px solid var(--deep);outline-offset:4px}
-.in{width:min(1120px,100% - 40px);margin-inline:auto}
-
-.top{position:relative;background:var(--blush);overflow:hidden}
-.top .in{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:24px;min-height:min(860px,100svh);padding-block:96px 56px}
-.brand{position:absolute;z-index:1;top:24px;left:0;display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px}
-.brand svg{width:32px}
-.wave{position:absolute;inset:auto 0 0;width:100%;height:46%}
-.say{display:grid;gap:22px;justify-items:start}
-.say p{font-size:19px;max-width:30em;color:#5A3442}
-.jar{justify-self:center;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;font:inherit;color:var(--deep);font-size:15px;font-weight:700}
-.jar canvas{display:block;width:min(420px,78vw,62svh);aspect-ratio:320/450}
-.get{display:inline-flex;align-items:center;gap:12px;min-height:58px;padding:0 28px;border-radius:29px;background:var(--rose);color:#fff;font-weight:800;font-size:18px;text-decoration:none;box-shadow:0 8px 20px #c7304f40}
-a.get:hover{background:var(--deep)}
-span.get{background:#fff;color:var(--deep);box-shadow:0 6px 18px #c7304f26}
-.get svg{width:20px;flex:none}
-
-.lock .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(28px,6vw,88px);align-items:center;padding-block:clamp(64px,9vw,120px)}
-.lock svg{width:min(300px,72vw);justify-self:center;display:block}
-.text{display:grid;gap:18px}
-.text p{max-width:32em;color:var(--soft)}
-
-.moods{background:#fff}
-.moods .in{padding-block:clamp(56px,8vw,96px);display:grid;gap:36px}
-.moods ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:24px 12px;text-align:center;font-weight:700;font-size:15px}
-.moods img{width:92px;margin:0 auto 8px}
-
-.more .in{padding-block:clamp(56px,8vw,104px);display:grid;gap:40px}
-.more dl{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px clamp(28px,6vw,88px)}
-.more dt{font-weight:800;font-size:22px;line-height:1.25;margin-bottom:6px}
-.more dd{margin:0;color:var(--soft);max-width:30em}
-
-.end{background:var(--rose);color:#fff}
-.end .in{padding-block:clamp(64px,9vw,112px) 32px;display:grid;gap:22px;justify-items:start}
-.end p{max-width:34em;font-size:18px}
-.end a.get{background:#fff;color:var(--deep);box-shadow:none}
-.end :focus-visible{outline-color:#fff}
-footer{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:56px;font-size:15px;width:100%}
-footer a{display:inline-flex;align-items:center;min-height:44px}
-
-@media(max-width:760px){
-  .top .in{grid-template-columns:minmax(0,1fr);padding-block:92px 36px;gap:28px;justify-items:center;text-align:center;min-height:0}
-  .say{justify-items:center}
-  .jar canvas{width:min(300px,72vw,44svh)}
-  .lock .in,.more dl{grid-template-columns:minmax(0,1fr)}
-  .moods ul{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .moods img{width:68px}
-}
-</style>
+<link rel="preload" href="/site/baloo.woff2" as="font" type="font/woff2" crossorigin>
+<style>{{CSS}}</style>
 </head>
 <body>
-<header class="top">
-  <svg class="wave" viewBox="0 0 1200 400" preserveAspectRatio="none" aria-hidden="true">
-    <path fill="#FFC1CE" d="M0 90C210 10 390 30 610 90S1010 160 1200 60V400H0Z"/>
-    <path fill="#FBA9BB" d="M0 200C230 270 420 150 640 180S1030 280 1200 190V400H0Z"/>
-  </svg>
-  <div class="in">
-    <div class="brand">
-      <svg viewBox="150 210 724 630" aria-hidden="true"><path fill="#E8456B" d="M512 827C300 675 164 550 164 404C164 300 246 222 346 222C420 222 474 268 512 328C550 268 604 222 678 222C778 222 860 300 860 404C860 550 724 675 512 827Z"/><path fill="#FFD3DC" d="M485 498A45 45 0 1 1 539 498L550 603H474Z"/></svg>
-      Lockheart
-    </div>
-    <div class="say">
-      <h1>A small app for just the two of you</h1>
-      <p>Draw something and it lands on your partner’s lock screen. Chat, share your mood, and fill a jar of hearts together.</p>
-      {{PLAY}}
-    </div>
-    <button class="jar" id="jar" type="button" aria-label="Drop a heart into the jar"><canvas id="c"></canvas><span id="hint">Tap the jar</span></button>
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<header class="hero" id="hero">
+  <svg class="wave w1" viewBox="0 0 2400 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60C200 0 400 0 600 60S1000 120 1200 60S1600 0 1800 60S2200 120 2400 60V400H0Z"/></svg>
+  <svg class="wave w2" viewBox="0 0 2400 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60C200 120 400 120 600 60S1000 0 1200 60S1600 120 1800 60S2200 0 2400 60V400H0Z"/></svg>
+  <div class="brand">
+    <svg viewBox="150 210 724 630" aria-hidden="true"><path fill="#E8456B" d="M512 827C300 675 164 550 164 404C164 300 246 222 346 222C420 222 474 268 512 328C550 268 604 222 678 222C778 222 860 300 860 404C860 550 724 675 512 827Z"/><path fill="#FFD3DC" d="M485 498A45 45 0 1 1 539 498L550 603H474Z"/></svg>
+    Lockheart
+  </div>
+  <h1><span><i>Just</i> <i>the</i> <i>two</i></span> <span><i>of</i> <i>you</i></span></h1>
+  <p class="lead">Draw something and it lands on your partner’s lock screen. Chat, share your mood, and fill a jar of hearts together.</p>
+  <div class="cta">{{PLAY}}</div>
+  <button class="jar" id="jar" type="button" aria-label="Drop hearts into the jar"><canvas id="c"></canvas></button>
+  <svg class="wave w3" viewBox="0 0 2400 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60C200 10 400 10 600 60S1000 110 1200 60S1600 10 1800 60S2200 110 2400 60V400H0Z"/></svg>
+  <p class="hint" id="hint" aria-live="polite">Tap the jar to fill it</p>
+  <div class="memory" id="memory" hidden>
+    <button type="button" id="again" aria-label="Close the memory and start again">
+      <svg viewBox="0 0 260 220" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="7">
+        <path stroke="#FFC94D" d="M206 44a20 20 0 1 0 .1 0M206 8v12M243 44h-10M178 18l7 8M234 18l-7 8"/>
+        <path stroke="#3A1F2A" d="M84 98a20 20 0 1 0 .1 0M84 138v44M84 182l-16 28M84 182l16 28M84 152l-26 14M84 152l42 6"/>
+        <path stroke="#E8456B" d="M168 102a19 19 0 1 0 .1 0M168 140l-18 44h36zM160 184v26M176 184v26M166 154l-40 4M170 154l26 12"/>
+        <path stroke="#E8456B" d="M126 92c-17-13-27-24-24-37 3-11 18-12 24 1 6-13 21-12 24-1 3 13-7 24-24 37"/>
+      </g></svg>
+      <b>us at the beach</b>
+      <small>An old memory! Tap to start again.</small>
+    </button>
   </div>
 </header>
 
 <main>
-  <section class="lock"><div class="in">
-    <svg viewBox="0 0 300 600" role="img" aria-label="A phone with a hand-drawn heart and the words good morning on its lock screen">
-      <defs><clipPath id="s"><rect x="12" y="12" width="276" height="576" rx="36"/></clipPath></defs>
-      <rect width="300" height="600" rx="47" fill="#3A1F2A"/>
-      <g clip-path="url(#s)">
-        <rect width="300" height="600" fill="#FFE4EA"/>
-        <path fill="#FFD0DA" d="M0 420C70 380 150 450 300 400V600H0Z"/>
-        <text x="150" y="122" text-anchor="middle" font-size="60" font-weight="700" fill="#3A1F2A">9:41</text>
-        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <path stroke="#E8456B" stroke-width="11" d="M150 392C96 350 62 312 70 268C77 230 126 222 149 266C168 220 224 226 230 268C237 314 202 350 147 394"/>
-          <path stroke="#E8456B" stroke-width="7" d="M128 300v12M172 298v12M124 336q26 24 52 -2"/>
-          <path stroke="#F27A95" stroke-width="7" d="M52 208l12 18M250 204l-10 18M150 190v18"/>
+  <section class="lock" id="lock"><div class="stage">
+    <ol class="steps">
+      <li><h2>You draw it</h2>
+      <li><h2>You send it</h2>
+      <li><h2>It’s their lock screen</h2><p>The first thing they see when they pick up their phone.</p>
+    </ol>
+    <div class="phones">
+      <div class="phone mine"><div class="screen"><svg id="sketch" viewBox="0 0 260 300" role="img" aria-label="A hand-drawn heart with a smile and the words good morning">
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round" id="ink">
+          <path pathLength="1" stroke="#E8456B" stroke-width="10" d="M131 208C78 168 44 130 52 87C59 50 108 42 130 85C150 40 206 46 212 87C218 132 184 168 128 210"/>
+          <path pathLength="1" stroke="#E8456B" stroke-width="7" d="M108 112v14"/><path pathLength="1" stroke="#E8456B" stroke-width="7" d="M156 110v14"/>
+          <path pathLength="1" stroke="#E8456B" stroke-width="7" d="M102 144q30 28 62-2"/>
+          <path pathLength="1" stroke="#F7A9BA" stroke-width="7" d="M34 32l13 19M230 28l-11 19M131 12v20"/>
         </g>
-        <text x="150" y="466" text-anchor="middle" font-size="31" font-family="'Segoe Print','Bradley Hand','Comic Sans MS',cursive" fill="#C7304F" transform="rotate(-4 150 466)">good morning</text>
-        <rect x="105" y="566" width="90" height="5" rx="2.5" fill="#3A1F2A"/>
-      </g>
-      <circle cx="150" cy="34" r="6" fill="#3A1F2A"/>
-    </svg>
-    <div class="text">
-      <h2>Your drawing, on their lock screen</h2>
-      <p>Scribble something or write on a photo, then send it. It becomes their lock screen, so it’s the first thing they see when they pick up their phone.</p>
+        <text id="words" x="130" y="268" text-anchor="middle">good morning</text>
+      </svg></div><span class="pen" id="pen"></span></div>
+      <div class="phone theirs"><div class="screen"><time>8:02</time><svg viewBox="0 0 260 300" aria-hidden="true">
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path stroke="#E8456B" stroke-width="10" d="M131 208C78 168 44 130 52 87C59 50 108 42 130 85C150 40 206 46 212 87C218 132 184 168 128 210"/>
+          <path stroke="#E8456B" stroke-width="7" d="M108 112v14M156 110v14M102 144q30 28 62-2"/>
+          <path stroke="#F7A9BA" stroke-width="7" d="M34 32l13 19M230 28l-11 19M131 12v20"/>
+        </g>
+        <text x="130" y="268" text-anchor="middle">good morning</text>
+      </svg></div></div>
+      <svg class="fly" id="fly" viewBox="0 0 24 24" aria-hidden="true"><path fill="#E8456B" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.4 2.9 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.1 1.8-1.9 3.3-3.1 5.4-3.1 3.7 0 5.7 3.9 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>
     </div>
   </div></section>
 
-  <section class="moods"><div class="in">
-    <h2>Say how you are in one tap</h2>
-    <ul>
-      <li><img src="/site/together.webp" width="192" height="192" alt="">Together
-      <li><img src="/site/inlove.webp" width="192" height="192" alt="">In love
-      <li><img src="/site/missing.webp" width="192" height="192" alt="">Missing you
-      <li><img src="/site/hug.webp" width="192" height="192" alt="">Need a hug
-      <li><img src="/site/cozy.webp" width="192" height="192" alt="">Cozy
-      <li><img src="/site/cooking.webp" width="192" height="192" alt="">Cooking
-      <li><img src="/site/working.webp" width="192" height="192" alt="">Working
-      <li><img src="/site/sleeping.webp" width="192" height="192" alt="">Sleeping
-    </ul>
-  </div></section>
+  <section class="moods">
+    <h2>How are you feeling?</h2>
+    <p>Tap one. This is what they’d get.</p>
+    <div class="belt" id="belt">{{MOODS}}</div>
+    <div class="note" id="note" role="status"><img src="/site/icon.png" width="44" height="44" alt=""><span><b>Lockheart</b><span id="said">Your love is in love</span></span></div>
+  </section>
 
-  <section class="more"><div class="in">
-    <h2>More to do together</h2>
-    <dl>
-      <div><dt>Chat</dt><dd>Messages, photos and voice messages, with one person in the list.</dd></div>
-      <div><dt>Touch</dt><dd>Put a finger on the screen and they see it glow on theirs. When your fingers meet, both phones buzz.</dd></div>
-      <div><dt>Love jar</dt><dd>Every message and drawing drops a heart in. When it’s full, you open it together and an old memory comes out.</dd></div>
-      <div><dt>Question of the day</dt><dd>One question for both of you, every day.</dd></div>
-    </dl>
+  <section class="touch" id="touch">
+    <canvas id="glow" aria-hidden="true"></canvas>
+    <div><h2 id="touchsay">Someone’s waiting for your finger</h2>
+    <p>In Touch you see where their finger is, live. Reach for it.</p></div>
+  </section>
+
+  <section class="talk"><div class="in">
+    <div class="chat" id="chat">
+      <h2>Talk all day</h2>
+      <p class="b a">did you eat?</p>
+      <p class="b me">not yet, come over</p>
+      <p class="b a voice" aria-label="A voice message, 9 seconds"><svg viewBox="0 0 24 24" width="22" aria-hidden="true"><path fill="#E8456B" d="M7 4.5v15l12-7.5z"/></svg><span id="bars" aria-hidden="true"></span>0:09</p>
+      <p class="b me">on my way ♡</p>
+    </div>
+    <form class="ask" id="ask">
+      <h2>One question a day</h2>
+      <p class="q">What’s a small thing I do that you love?</p>
+      <p class="their"><span>the way you laugh at your own jokes</span></p>
+      <label for="answer">Answer to see theirs</label>
+      <div class="row"><input id="answer" autocomplete="off" maxlength="80" placeholder="Your answer"><button type="submit">Show</button></div>
+      <small>Only here on the page, nothing is sent.</small>
+    </form>
   </div></section>
 </main>
 
-<div class="end"><div class="in">
-  <h2>Only you two can read it</h2>
-  <p>With end-to-end encryption on, your messages, photos and drawings are locked with a key that only your two phones have. We can’t open them. There are no ads.</p>
-  {{PLAY}}
-  <footer><a href="/privacy">Privacy policy</a><a href="/delete-account">Delete your account</a></footer>
-</div></div>
-
-<script>
-{
-  // The love jar from the app: hearts that fall, push each other away and come to rest.
-  const c = document.getElementById('c'), x = c.getContext('2d'), W = 320, H = 450, R = 14.5, MAX = 85;
-  const PINKS = ['#E8456B', '#F27A95', '#F7A9BA', '#C7304F', '#FF8FA8', '#FFC2CE'];
-  const glass = new Path2D('M62 44C62 58 14 66 14 104V312C14 342 32 360 62 360H218C248 360 266 342 266 312V104C266 66 218 58 218 44Z');
-  const heart = new Path2D('M12 21s-7.5-4.6-9.6-9.3C.9 8.4 2.9 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.1 1.8-1.9 3.3-3.1 5.4-3.1 3.7 0 5.7 3.9 4.2 7.2C19.5 16.4 12 21 12 21z');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const hearts = [];
-  let lid = 0, waiting = 0, calm = 0, running = false, last = 0;
-  const add = (px, py) => hearts.push({ x: px, y: py, ox: px, oy: py, turn: (Math.random() - 0.5) * 1.2, color: PINKS[hearts.length % PINKS.length] });
-  // In loose rows, so they don't start on top of each other and burst apart.
-  for (let i = 0; i < 46; i++) add(48 + (i % 7) * 30 + Math.random() * 6, 338 - Math.floor(i / 7) * 31 - Math.random() * 6);
-
-  function step() {
-    // One at a time through the neck, or they push each other back out.
-    if (waiting && !hearts.some((h) => h.y < 40)) { waiting--; add(140 + (Math.random() - 0.5) * 30, 4); hearts.at(-1).oy = -1; }
-    for (const h of hearts) {
-      const vx = (h.x - h.ox) * 0.965, vy = (h.y - h.oy) * 0.965;
-      h.ox = h.x; h.oy = h.y;
-      h.x += vx; h.y += vy + 0.4;
-    }
-    for (let round = 0; round < 4; round++) {
-      for (let i = 0; i < hearts.length; i++) for (let j = i + 1; j < hearts.length; j++) {
-        const a = hearts[i], b = hearts[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01;
-        if (d >= 2 * R) continue;
-        const p = (2 * R - d) / d / 2;
-        a.x -= dx * p; a.y -= dy * p; b.x += dx * p; b.y += dy * p;
-      }
-      for (const h of hearts) {
-        // The neck is narrow, the floor has round corners.
-        const k = Math.max(0, Math.min(1, (h.y - 44) / 80));
-        const side = 60 + 47 * k * k * (3 - 2 * k);
-        h.x = Math.max(140 - side, Math.min(140 + side, h.x));
-        h.y = Math.min(356 - R, h.y);
-        const cx = Math.max(64, Math.min(216, h.x)), dx = h.x - cx, dy = h.y - 310, d = Math.hypot(dx, dy);
-        if (dy > 0 && d > 46 - R) { h.x = cx + dx * (46 - R) / d; h.y = 310 + dy * (46 - R) / d; }
-      }
-    }
-    if (!waiting) lid *= 0.93;
-  }
-  function draw() {
-    const s = c.width / W;
-    x.setTransform(1, 0, 0, 1, 0, 0);
-    x.clearRect(0, 0, c.width, c.height);
-    x.setTransform(s, 0, 0, s, 20 * s, 74 * s);
-    x.fillStyle = '#ffffffb0'; x.fill(glass);
-    for (const h of hearts) {
-      x.save(); x.translate(h.x, h.y); x.rotate(h.turn + h.x * 0.026); x.scale(1.56, 1.56); x.translate(-12, -12.4);
-      x.fillStyle = h.color; x.fill(heart); x.restore();
-    }
-    x.lineCap = x.lineJoin = 'round';
-    x.lineWidth = 5; x.strokeStyle = '#F08DA4'; x.stroke(glass);
-    x.lineWidth = 8; x.strokeStyle = '#ffffffc0'; x.beginPath(); x.moveTo(34, 120); x.lineTo(34, 210); x.moveTo(34, 232); x.lineTo(34, 242); x.stroke();
-    x.save(); x.translate(140 + lid * 30, 30 - lid * 46); x.rotate(lid * 0.22);
-    x.fillStyle = '#E8456B'; x.beginPath(); x.roundRect(-90, -18, 180, 34, 12); x.fill();
-    x.fillStyle = '#F27A95'; x.beginPath(); x.roundRect(-90, -18, 180, 13, 8); x.fill();
-    x.restore();
-  }
-  function frame(now) {
-    // The same speed on every screen, and nothing to do once they lie still.
-    const steps = Math.min(3, Math.round((now - last) / 16.7));
-    if (steps > 0) {
-      last = now;
-      for (let i = 0; i < steps; i++) step();
-      draw();
-      calm = !waiting && lid < 0.004 && hearts.every((h) => Math.hypot(h.x - h.ox, h.y - h.oy) < 0.12) ? calm + steps : 0;
-    }
-    if (calm > 30) running = false; else requestAnimationFrame(frame);
-  }
-  function wake() {
-    calm = 0;
-    if (still) { for (let i = 0; i < 400; i++) step(); lid = 0; draw(); return; }
-    if (running) return;
-    running = true; last = performance.now(); requestAnimationFrame(frame);
-  }
-  const size = () => { if (!c.clientWidth) return; c.width = Math.round(c.clientWidth * Math.min(3, devicePixelRatio || 1)); c.height = Math.round(c.width * H / W); draw(); };
-  document.getElementById('jar').addEventListener('click', () => {
-    lid = 1;
-    if (hearts.length + waiting < MAX) waiting++;
-    else document.getElementById('hint').textContent = 'It’s full!';
-    wake();
-  });
-  new ResizeObserver(size).observe(c);
-  // Settled a little already, so the first look isn't a pile in the air.
-  for (let i = 0; i < 20; i++) step();
-  size(); wake();
-}
-</script>
+<div class="end" id="end">
+  <svg class="lockheart" id="big" viewBox="150 210 724 630" aria-hidden="true"><path fill="#D93A60" d="M512 827C300 675 164 550 164 404C164 300 246 222 346 222C420 222 474 268 512 328C550 268 604 222 678 222C778 222 860 300 860 404C860 550 724 675 512 827Z"/><path fill="#E8456B" d="M485 498A45 45 0 1 1 539 498L550 603H474Z"/></svg>
+  <div class="in">
+    <h2>Only you two have the key</h2>
+    <p>With end-to-end encryption on, your messages, photos and drawings are locked with a key that only your two phones have. We can’t open them. There are no ads.</p>
+    {{PLAY}}
+    <footer><a href="/privacy">Privacy policy</a><a href="/delete-account">Delete your account</a></footer>
+  </div>
+</div>
+<script src="/site/lenis.js"></script>
+<script>{{JS}}</script>
 </body>
 </html>

@@ -133,7 +133,12 @@ describe('public pages', () => {
     expect(front.status).toBe(200);
     expect(String(front.data)).toContain('Coming soon to Google Play');
     expect((await t.req('GET', '/site/together.webp')).headers.get('content-type')).toBe('image/webp');
-    // Only pictures, and only the ones in that folder.
+    const lenis = await t.req('GET', '/site/lenis.js');
+    expect(lenis.headers.get('content-type')).toContain('javascript');
+    expect(String(lenis.data)).toContain('globalThis.Lenis=');
+    expect(String(front.data)).not.toContain('{{');
+    // Only what the page asks for, not the page's own source.
+    expect((await t.req('GET', '/site/page.js')).status).toBe(404);
     expect((await t.req('GET', '/site/index.html')).status).toBe(404);
     const live = await (await pageRoutes('https://play.google.com/store/apps/details?id=a&hl=en').request('/')).text();
     expect(live).toContain('href="https://play.google.com/store/apps/details?id=a&amp;hl=en"');
