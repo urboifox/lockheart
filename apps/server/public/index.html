@@ -79,6 +79,7 @@
   </section>
 
   <section class="touch" id="touch">
+    <canvas id="tide" aria-hidden="true"></canvas>
     <canvas id="glow" aria-hidden="true"></canvas>
     <div><h2 id="touchsay">Someone’s waiting for your finger</h2>
     <p>In Touch you see where their finger is, live. Reach for it.</p></div>
@@ -92,14 +93,19 @@
       <p class="b a voice" aria-label="A voice message, 9 seconds"><svg viewBox="0 0 24 24" width="22" aria-hidden="true"><path fill="#E8456B" d="M7 4.5v15l12-7.5z"/></svg><span id="bars" aria-hidden="true"></span>0:09</p>
       <p class="b me">on my way ♡</p>
     </div>
-    <form class="ask" id="ask">
+    <div>
       <h2>One question a day</h2>
-      <p class="q">What’s a small thing I do that you love?</p>
-      <p class="their"><span>the way you laugh at your own jokes</span></p>
-      <label for="answer">Answer to see theirs</label>
-      <div class="row"><input id="answer" autocomplete="off" maxlength="80" placeholder="Your answer"><button type="submit">Show</button></div>
-      <small>Only here on the page, nothing is sent.</small>
-    </form>
+      <form class="ask" id="ask">
+        <img class="face" src="/site/happy.webp" alt="" width="96" height="96"><img class="face glad" src="/site/overjoyed.webp" alt="" width="96" height="96">
+        <button class="keep" id="keep" type="button" aria-label="Save these answers" aria-pressed="false" hidden><svg viewBox="0 0 24 24" width="28" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.4 2.9 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.1 1.8-1.9 3.3-3.1 5.4-3.1 3.7 0 5.7 3.9 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg></button>
+        <p class="day">Today</p>
+        <p class="q">What’s a small thing I do that you love?</p>
+        <div class="box locked" id="locked"><svg viewBox="0 0 24 24" width="22" aria-hidden="true"><path fill="#E8456B" d="M17 9V7A5 5 0 0 0 7 7v2a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7a3 3 0 0 0-3-3zM9 7a3 3 0 0 1 6 0v2H9z"/></svg><p><b>Your love answered</b>Write yours to open it</p></div>
+        <div class="write" id="write"><input id="answer" autocomplete="off" maxlength="80" placeholder="Your answer" aria-label="Your answer"><button type="submit"><svg viewBox="0 0 24 24" width="20" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.4 2.9 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.1 1.8-1.9 3.3-3.1 5.4-3.1 3.7 0 5.7 3.9 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>Answer</button>
+        <small>Only here on the page, nothing is sent.</small></div>
+        <div class="both" id="both" aria-live="polite" hidden><div class="box"><b>Your love</b>the way you laugh at your own jokes</div><div class="box you"><b>You</b><span id="yours"></span></div></div>
+      </form>
+    </div>
   </div></section>
 </main>
 

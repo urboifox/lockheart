@@ -277,7 +277,8 @@
   };
   $('hero').addEventListener('pointermove', (e) => e.pointerType === 'mouse' && leanBy((e.clientX / innerWidth - 0.5) * 1.8));
   addEventListener('deviceorientation', (e) => e.gamma !== null && leanBy(e.gamma / 40));
-  new IntersectionObserver(([e]) => {
+  new IntersectionObserver((seen) => {
+    const e = seen.at(-1);
     seen = e.isIntersecting;
     if (seen) wake();
   }).observe($('hero'));
@@ -371,7 +372,8 @@
     place();
     return beltSeen;
   });
-  new IntersectionObserver(([e]) => {
+  new IntersectionObserver((seen) => {
+    const e = seen.at(-1);
     beltSeen = e.isIntersecting && !still;
     if (beltSeen) drift();
   }).observe(belt);
@@ -392,95 +394,372 @@
     note.classList.add('pop');
   });
 
-  // ---------- Touch: their glow wanders, yours is where you point ----------
+  // ---------- Touch: the app's own glow (WarmGlow.tsx) and liquid (ChatLiquid.tsx) ----------
   const touch = $('touch');
   const g = $('glow');
   const gx = g.getContext('2d');
-  /** A soft round light, painted once. */
-  const light = (rgb) => {
-    const l = document.createElement('canvas');
-    l.width = l.height = 256;
-    const lx = l.getContext('2d');
-    const grad = lx.createRadialGradient(128, 128, 0, 128, 128, 128);
-    for (const [at, a] of [[0, 0.95], [0.25, 0.7], [0.55, 0.22], [1, 0]]) grad.addColorStop(at, `rgba(${rgb},${a})`);
-    lx.fillStyle = grad;
-    lx.fillRect(0, 0, 256, 256);
-    return l;
+  const STAR = new Path2D('M10 0C10.7 6 14 9.3 20 10C14 10.7 10.7 14 10 20C9.3 14 6 10.7 0 10C6 9.3 9.3 6 10 0Z');
+  const LITTLE = new Path2D('M0 .55L-.5 .05A.35355 .35355 0 0 1 0 -.45A.35355 .35355 0 0 1 .5 .05Z');
+  const SLOTS = 26;
+  const EMBERS = 14;
+  /** An ember, the warmth left behind where a finger was, cools down in this time. */
+  const EMBER_S = 1.5;
+  const HEAD = `precision highp float;
+uniform vec2 size;
+uniform float t;
+uniform float scale;
+#define AT vec2(gl_FragCoord.x / scale, size.y - gl_FragCoord.y / scale)
+`;
+  const LIQUID = `${HEAD}uniform float slosh;
+float swell(float x, float shift, float speed) {
+  float a = 7.0 + 12.0 * slosh;
+  float w = min(size.x, 700.0);
+  return a * sin(x / w * 5.2 + t * speed + shift) + a * 0.55 * sin(x / w * 9.4 - t * speed * 1.35 + shift * 2.0);
+}
+void main() {
+  vec2 p = AT;
+  vec3 c = mix(vec3(1.0, 0.886, 0.914), vec3(1.0, 0.835, 0.878), clamp((p.y + 40.0) / size.y, 0.0, 1.0));
+  for (int i = 0; i < 3; i++) {
+    float n = float(i);
+    float y = size.y * (0.3 + 0.25 * n) + 2.2 * swell(p.x, n * 1.9, 0.35 + 0.1 * n);
+    c = mix(c, vec3(1.0, 0.8, 0.85), 0.22 * smoothstep(-1.5, 1.5, p.y - y));
+  }
+  gl_FragColor = vec4(c, 1.0);
+}`;
+  // Yours is a cooler pink than your partner's, and where they meet it turns golden. `a` is x, y, radius and half length,
+  // `b` is the direction, how warm it is, and whose (0 yours, 1 theirs, 2 and 3 the same for embers).
+  const WARM = `${HEAD}uniform vec4 a[${SLOTS}];
+uniform vec4 b[${SLOTS}];
+float hash(vec2 p) {
+  p = fract(p * vec2(0.1031, 0.1137));
+  p += dot(p, p.yx + 33.33);
+  return fract((p.x + p.y) * p.x * 17.0);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec3 ramp(float h, vec3 edge, vec3 mid, vec3 core) {
+  return mix(mix(edge, mid, smoothstep(0.05, 0.8, h)), core, smoothstep(0.72, 1.0, h));
+}
+float grains(vec2 p, float cell, float much) {
+  vec2 id = floor(p / cell);
+  float h = hash(id + 50.0);
+  vec2 c = (id + 0.5 + 0.5 * (vec2(hash(id + 11.0), hash(id + 27.0)) - 0.5)) * cell;
+  float blink = pow(0.5 + 0.5 * sin(t * (1.0 + 2.6 * h) + h * 44.0), 4.0);
+  float r = cell * (0.1 + 0.14 * hash(id + 3.0));
+  return step(1.0 - much, hash(id + 7.0)) * blink * (1.0 - smoothstep(r * 0.5, r, length(p - c)));
+}
+float glint(vec2 p, float cell, float much) {
+  vec2 id = floor(p / cell);
+  float h = hash(id + 90.0);
+  vec2 d = abs(p - (id + 0.5 + 0.4 * (vec2(hash(id + 31.0), hash(id + 57.0)) - 0.5)) * cell);
+  float blink = pow(0.5 + 0.5 * sin(t * (0.8 + 1.7 * h) + h * 70.0), 10.0);
+  float r = cell * 0.3 * (0.5 + 0.5 * blink);
+  return step(1.0 - much, hash(id + 17.0)) * blink * smoothstep(0.0, 0.25, max(0.0, 1.0 - sqrt(d.x / r) - sqrt(d.y / r)));
+}
+void main() {
+  vec2 p = AT;
+  vec2 q = p + 26.0 * (vec2(noise(p * 0.013 + vec2(t * 0.3, 0.0)), noise(p * 0.013 + vec2(7.0, -t * 0.27))) - 0.5);
+  vec2 cold = vec2(1.0);
+  vec2 rest = vec2(0.0);
+  for (int i = 0; i < ${SLOTS}; i++) {
+    if (b[i].z <= 0.0) break;
+    vec2 d = q - a[i].xy;
+    float u = max(abs(dot(d, b[i].xy)) - a[i].w, 0.0);
+    float v = dot(d, vec2(-b[i].y, b[i].x));
+    float f = b[i].z * exp(-1.9 * (u * u + v * v) / (a[i].z * a[i].z));
+    if (b[i].w < 0.5) cold.x *= 1.0 - f;
+    else if (b[i].w < 1.5) cold.y *= 1.0 - f;
+    else if (b[i].w < 2.5) rest.x = max(rest.x, f);
+    else rest.y = max(rest.y, f);
+  }
+  vec2 h = max(1.0 - cold, rest);
+  float sum = 1.0 - (1.0 - h.x) * (1.0 - h.y);
+  if (sum < 0.004) discard;
+  float meet = smoothstep(0.03, 0.42, h.x * h.y);
+  vec3 mine = ramp(sum, vec3(1.0, 0.72, 0.85), vec3(0.965, 0.45, 0.68), vec3(0.94, 0.30, 0.57));
+  vec3 theirs = ramp(sum, vec3(1.0, 0.72, 0.76), vec3(0.965, 0.42, 0.52), vec3(0.92, 0.27, 0.41));
+  vec3 warm = mix(mine, theirs, h.y / max(h.x + h.y, 0.001));
+  warm = mix(warm, vec3(1.0, 0.90, 0.80), meet * (0.62 + 0.14 * sin(t * 5.0)));
+  float alpha = pow(sum, 0.85) * 0.96 * smoothstep(0.004, 0.05, sum);
+  float lit = smoothstep(0.03, 0.42, sum);
+  float g = lit <= 0.0 ? 0.0 : min(1.0, grains(p, 4.0, 0.3 + 0.65 * lit) * 0.8 + grains(p + 40.0, 7.0, 0.3 + 0.6 * lit) + glint(p, 24.0, 0.3 + 0.4 * lit + 0.3 * meet)) * lit;
+  gl_FragColor = vec4(mix(warm * alpha, mix(vec3(1.0), vec3(1.0, 0.93, 0.80), hash(floor(p / 9.0))), g), mix(alpha, 1.0, g));
+}`;
+
+  // Without WebGL the page's own pink stays, with the sparkles on it.
+  const tide = $('tide');
+  const gl = tide.getContext('webgl', { alpha: false, antialias: false });
+  let paints = null;
+  const setUp = () => {
+    const make = (source, names) => {
+      const program = gl.createProgram();
+      for (const [type, text] of [[gl.VERTEX_SHADER, 'attribute vec2 at; void main() { gl_Position = vec4(at, 0.0, 1.0); }'], [gl.FRAGMENT_SHADER, source]]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, text);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+      }
+      gl.bindAttribLocation(program, 0, 'at');
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+      return { program, ...Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(program, n)])) };
+    };
+    const liquid = make(LIQUID, ['size', 't', 'scale', 'slosh']);
+    const warm = make(WARM, ['size', 't', 'scale', 'a', 'b']);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    paints = liquid && warm && { liquid, warm };
+    tide.hidden = !paints;
   };
-  const lights = [light('255,96,140'), light('255,168,120')];
-  let [touchSeen, gw, gh, t, me, warm, kissed] = [false, 1, 1, 0, null, 0, 0];
-  const pos = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
-  let dust = [];
+  if (gl) {
+    setUp();
+    tide.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      paints = null;
+    });
+    tide.addEventListener('webglcontextrestored', setUp);
+  }
+
+  // Everything below is in the app's points: a big screen shows the same thing bigger.
+  let [touchSeen, k, gw, gh, t, near, slosh, kissed, together] = [false, 1, 1, 1, 0, 0, 0, 0, 0];
+  let me = null;
+  const them = { x: 0, y: 0 };
+  let blobs = [];
+  let embers = [];
+  let sparks = [];
+  let bursts = [];
+  const px = Math.min(1.5, dpr);
   const say = $('touchsay');
   const fitGlow = () => {
-    [gw, gh] = [touch.clientWidth, touch.clientHeight];
-    g.width = gw * dpr;
-    g.height = gh * dpr;
+    const [w, h] = [touch.clientWidth, touch.clientHeight];
+    k = clamp(Math.min(w / 390, h / 560), 1, 1.7);
+    [gw, gh] = [w / k, h / k];
+    [g.width, g.height] = [w * dpr, h * dpr];
+    [tide.width, tide.height] = [w * px, h * px];
   };
-  new ResizeObserver(fitGlow).observe(touch);
+  new ResizeObserver(() => {
+    fitGlow();
+    glow();
+  }).observe(touch);
   fitGlow();
-  const glow = loop((steps) => {
-    const size = Math.min(gw, gh) * 0.62;
-    for (let n = 0; n < steps; n++) {
-      t++;
-      const them = { x: gw * (0.6 + 0.26 * Math.sin(t / 90)), y: gh * (0.36 + 0.2 * Math.sin(t / 61 + 1)) };
-      if (me) {
-        // They reach for you too.
-        const near = clamp(warm * 0.9);
-        them.x += (me.x - them.x) * near;
-        them.y += (me.y - them.y) * near;
-        pos[0].x += (me.x - pos[0].x) * 0.35;
-        pos[0].y += (me.y - pos[0].y) * 0.35;
+  Object.assign(them, { x: gw * 0.6, y: gh * 0.4 });
+
+  /** A fingertip, lying the way a thumb comes in from the lower corner on its side. */
+  const lookOf = ({ x, y }) => ({ x, y, r: 46 + 1.9 * 18, len: 18 * 0.28 * 1.35, ang: Math.atan2(y - gh * 1.02, x - (x < gw / 2 ? -0.12 : 1.12) * gw) });
+  const stepGlow = (dt) => {
+    t += dt;
+    slosh *= Math.exp(-1.3 * dt);
+    together = clamp(together + (me ? dt / 1.8 : -dt / 0.7));
+    // They wander, and reach for you once you're there.
+    const go = { x: gw * (0.6 + 0.24 * Math.sin(t * 0.66)), y: gh * (0.36 + 0.18 * Math.sin(t * 0.98 + 1)) };
+    if (me) {
+      go.x += (me.x - go.x) * together * 0.93;
+      go.y += (me.y - go.y) * together * 0.93;
+    }
+    const ease = 1 - Math.exp(-4.4 * dt);
+    them.x += (go.x - them.x) * ease;
+    them.y += (go.y - them.y) * ease;
+
+    for (const b of blobs) b.gone = true;
+    for (const [who, at] of [me, them].entries()) {
+      if (!at) continue;
+      const to = lookOf(at);
+      let b = blobs.find((o) => o.who === who);
+      if (!b || (!who && b.warm < 0.05)) {
+        blobs = blobs.filter((o) => o !== b);
+        blobs.push((b = { ...to, who, warm: 0, held: 0, owed: 0, leftX: to.x, leftY: to.y }));
       }
-      warm = clamp(warm + (me ? 1 / 130 : -1 / 40));
-      pos[1].x += (them.x - pos[1].x) * 0.07;
-      pos[1].y += (them.y - pos[1].y) * 0.07;
-      const far = Math.hypot(pos[0].x - pos[1].x, pos[0].y - pos[1].y);
-      if (me && !kissed && warm > 0.3 && far < size * 0.22) {
-        kissed = 1;
-        const r = touch.getBoundingClientRect();
-        burst(r.left + (pos[0].x + pos[1].x) / 2, r.top + (pos[0].y + pos[1].y) / 2, 70, 19, 34);
-        navigator.vibrate?.([35, 70, 90]);
-        say.textContent = 'There you are';
-      } else if (kissed && (!me || far > size * 0.6)) kissed = 0;
-      for (const [i, p] of pos.entries())
-        if ((i || warm > 0.02) && Math.random() < 0.6) {
-          const a = rnd(0, 6.283);
-          const d = size * 0.3 * Math.sqrt(Math.random());
-          dust.push({ x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d, vx: Math.cos(a) * 0.5, vy: Math.sin(a) * 0.5 - 0.2, age: 0, life: rnd(40, 90), r: rnd(0.7, 2.6) });
+      b.gone = false;
+      const quick = 1 - Math.exp(-dt * (who ? 18 : 60));
+      b.x += (to.x - b.x) * quick;
+      b.y += (to.y - b.y) * quick;
+      // Half a turn looks the same, so it goes the short way.
+      let d = (to.ang - b.ang) % Math.PI;
+      if (d > Math.PI / 2) d -= Math.PI;
+      if (d < -Math.PI / 2) d += Math.PI;
+      b.ang += d * (1 - Math.exp(-dt * 12));
+    }
+    for (const e of embers) e.age += dt;
+    for (const b of blobs) {
+      b.held += dt;
+      // Warmer the longer it stays. Lifted, it cools down.
+      const want = b.gone ? 0 : 0.74 + 0.25 * (1 - Math.exp(-b.held / 1.6));
+      b.warm += (want - b.warm) * (1 - Math.exp(-dt * (b.gone ? 3.2 : 9)));
+      if (!b.gone && Math.hypot(b.x - b.leftX, b.y - b.leftY) > b.r * 0.42) {
+        embers.push({ x: b.leftX, y: b.leftY, r: b.r * 0.95, len: b.len, ang: b.ang, who: b.who, warm: b.warm * 0.62, age: 0 });
+        b.leftX = b.x;
+        b.leftY = b.y;
+      }
+    }
+    embers = embers.filter((e) => e.age < EMBER_S).slice(-EMBERS);
+    blobs = blobs.filter((b) => !b.gone || b.warm > 0.01);
+
+    const pair = [0, 1].map((who) => blobs.find((b) => b.who === who && !b.gone));
+    const far = pair[0] && pair[1] ? Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y) : Infinity;
+    near += (clamp((330 - far) / 230) - near) * Math.min(1, dt * 5);
+    if (!kissed && together > 0.35 && far < 62) {
+      kissed = 1;
+      slosh = 1;
+      bursts.push({ x: (pair[0].x + pair[1].x) / 2, y: (pair[0].y + pair[1].y) / 2, age: 0 });
+      navigator.vibrate?.([60, 80, 180]);
+      say.textContent = 'There you are';
+    } else if (kissed && far > 170) kissed = 0;
+
+    const slow = Math.exp(-0.9 * dt);
+    for (const s of sparks) {
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vx *= slow;
+      s.vy *= slow;
+      s.age += dt;
+    }
+    sparks = sparks.filter((s) => s.age < s.life);
+    for (const b of blobs) {
+      if (b.gone) continue;
+      b.owed += dt * (26 + 14 * near);
+      for (; b.owed >= 1; b.owed--) {
+        // Out of the glow, in every direction, slowing down as they go.
+        const turn = rnd(0, Math.PI * 2);
+        const along = rnd(-1, 1) * b.len;
+        const from = b.r * rnd(0.35, 0.95);
+        const speed = rnd(35, 100);
+        const s = { x: b.x + Math.cos(b.ang) * along + Math.cos(turn) * from, y: b.y + Math.sin(b.ang) * along + Math.sin(turn) * from, vx: Math.cos(turn) * speed, vy: Math.sin(turn) * speed - 12, age: 0, life: rnd(1.2, 2.1), size: 7 + 13 * Math.random() * Math.random(), id: Math.floor(rnd(0, 1e4)) };
+        const other = pair[b.who ? 0 : 1];
+        if (other && near > 0.1 && Math.random() < 0.35) {
+          // Over to the other finger.
+          s.life = rnd(1.1, 1.6);
+          s.vx = ((other.x - s.x) / s.life) * 1.6;
+          s.vy = ((other.y - s.y) / s.life) * 1.6;
         }
-      for (const d of dust) {
-        d.x += d.vx;
-        d.y += d.vy;
-        d.age++;
+        sparks.push(s);
       }
-      dust = dust.filter((d) => d.age < d.life);
     }
-    gx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    gx.globalCompositeOperation = 'source-over';
+    for (const b of bursts) b.age += dt;
+    bursts = bursts.filter((b) => b.age < 2.4);
+  };
+
+  const paintTide = () => {
+    if (!paints) return;
+    const use = (p) => {
+      gl.useProgram(p.program);
+      gl.uniform2f(p.size, gw, gh);
+      gl.uniform1f(p.t, t);
+      gl.uniform1f(p.scale, px * k);
+    };
+    gl.viewport(0, 0, tide.width, tide.height);
+    use(paints.liquid);
+    gl.uniform1f(paints.liquid.slosh, slosh);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const a = new Float32Array(SLOTS * 4);
+    const b = new Float32Array(SLOTS * 4);
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    let n = 0;
+    const add = (l, r, warm, who) => {
+      if (n >= SLOTS || warm <= 0) return;
+      a.set([l.x, l.y, r, l.len], n * 4);
+      b.set([Math.cos(l.ang), Math.sin(l.ang), warm, who], n * 4);
+      n++;
+      const reach = r * 1.75 + 14 + l.len;
+      box[0] = Math.min(box[0], l.x - reach);
+      box[1] = Math.min(box[1], l.y - reach);
+      box[2] = Math.max(box[2], l.x + reach);
+      box[3] = Math.max(box[3], l.y + reach);
+    };
+    // It starts small and spreads while you hold.
+    for (const o of blobs) add(o, o.r * (0.72 + 0.28 * Math.min(1, o.warm / 0.74)) * (0.9 + 0.5 * (1 - Math.exp(-o.held / 2.2))), o.warm, o.who);
+    for (const e of embers) add(e, e.r, e.warm * (1 - e.age / EMBER_S) ** 1.6, e.who + 2);
+    if (!n) return;
+    use(paints.warm);
+    gl.uniform4fv(paints.warm.a, a);
+    gl.uniform4fv(paints.warm.b, b);
+    // Only where something is warm: it's too much work for a whole screen.
+    const z = px * k;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.enable(gl.BLEND);
+    gl.scissor(Math.floor(box[0] * z), Math.floor((gh - box[3]) * z), Math.ceil((box[2] - box[0]) * z), Math.ceil((box[3] - box[1]) * z));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.SCISSOR_TEST);
+  };
+
+  /** Always the same "random" number for the same n. */
+  const seeded = (n) => {
+    const v = Math.sin(n * 12.9898 + 4.1) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const stamp = (path, x, y, size, turn, color, mid) => {
+    gx.save();
+    gx.translate(x, y);
+    gx.rotate(turn);
+    gx.scale(size / 20, size / 20);
+    gx.translate(-mid[0], -mid[1]);
+    gx.fillStyle = color;
+    gx.fill(path);
+    gx.restore();
+  };
+  const TONES = ['#FFFFFF', '#F9B4C4', '#FFD3DC', '#FFFFFF', '#F27A95'];
+  const SOFT = ['#F48DA4', '#F9BCCA', '#F7A9BA', '#F2708D', '#FFE4EA'];
+  const paintLights = () => {
+    gx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
     gx.clearRect(0, 0, gw, gh);
-    gx.globalCompositeOperation = 'lighter';
-    for (const i of [1, 0]) {
-      const s = size * (1 + 0.05 * Math.sin(t / 14 + i)) * (kissed ? 1.25 : 1);
-      gx.globalAlpha = i ? 1 : clamp(warm * 6);
-      gx.drawImage(lights[i], pos[i].x - s / 2, pos[i].y - s / 2, s, s);
+    // The little hearts drifting up while you're both in.
+    gx.fillStyle = '#FFF7FA';
+    for (let n = 0; n < 9; n++) {
+      const seed = seeded(n);
+      const up = (t * (0.035 + 0.03 * seed) + seed * 7) % 1;
+      const r = 9 + 11 * ((seed * 13.7) % 1);
+      gx.save();
+      gx.globalAlpha = 0.6 * Math.sin(up * Math.PI);
+      gx.translate((gw * (n + 0.5)) / 9 + 14 * Math.sin(t * 0.6 + n * 2), gh * (1.05 - 1.15 * up));
+      gx.scale(r, r);
+      gx.fill(LITTLE);
+      gx.restore();
     }
-    gx.fillStyle = '#FFE9EE';
-    for (const d of dust) {
-      gx.globalAlpha = Math.sin((d.age / d.life) * Math.PI) * (0.5 + 0.5 * Math.sin(d.age * 0.5 + d.r * 9));
-      gx.fillRect(d.x - d.r / 2, d.y - d.r / 2, d.r, d.r);
+    for (const s of sparks) {
+      const lit = Math.sin((s.age / s.life) * Math.PI);
+      const tone = TONES[s.id % TONES.length];
+      gx.globalAlpha = clamp(lit * (0.65 + 0.35 * Math.sin(s.age * 9 + s.id)));
+      if (s.id % 3) stamp(STAR, s.x, s.y, s.size * (0.6 + 0.6 * lit), (20 * (seeded(s.id) - 0.5) * Math.PI) / 180, tone, [10, 10]);
+      else {
+        gx.fillStyle = tone;
+        gx.beginPath();
+        gx.arc(s.x, s.y, s.size * 0.16, 0, 7);
+        gx.fill();
+      }
     }
+    for (const b of bursts)
+      for (let i = 0; i < 54; i++) {
+        const turn = (i / 54) * Math.PI * 2 + seeded(i);
+        const far = (90 + 240 * seeded(i + 7)) * (1 - Math.exp(-3 * b.age));
+        gx.globalAlpha = clamp((2.4 - b.age) / 0.9);
+        // Every third one is a sparkle.
+        stamp(i % 3 ? HEART : STAR, b.x + Math.cos(turn) * far, b.y + Math.sin(turn) * far + 70 * b.age * b.age, (12 + 24 * seeded(i + 3)) * Math.min(1, b.age * 7), (40 * Math.sin(b.age * 3 + i) * Math.PI) / 180, i % 3 ? SOFT[i % 5] : i % 2 ? '#FFFFFF' : '#FBC3D0', i % 3 ? [12, 12.5] : [10, 10]);
+      }
+    gx.globalAlpha = 1;
+  };
+  const glow = loop((steps) => {
+    // With reduced motion it's one still picture.
+    if (still) for (let i = 0; i < 90 && t < 1.5; i++) stepGlow(1 / 60);
+    else for (let i = 0; i < steps; i++) stepGlow(1 / 60);
+    paintTide();
+    paintLights();
     return touchSeen;
   });
-  new IntersectionObserver(([e]) => {
+  new IntersectionObserver((seen) => {
+    const e = seen.at(-1);
     touchSeen = e.isIntersecting && !still;
     if (touchSeen) glow();
   }).observe(touch);
   const point = (e) => {
     const r = touch.getBoundingClientRect();
-    const at = { x: e.clientX - r.left, y: e.clientY - r.top };
-    if (!me && warm < 0.05) Object.assign(pos[0], at);
-    me = at;
+    me = { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
   };
   const lift = () => (me = null);
   touch.addEventListener('pointermove', point);
@@ -491,18 +770,37 @@
   // ---------- Chat and the question ----------
   document.querySelectorAll('.b').forEach((b, i) => b.style.setProperty('--n', i));
   $('bars').innerHTML = [9, 16, 26, 14, 30, 22, 12, 28, 18, 32, 20, 10, 24, 15, 8].map((h, i) => `<i style="height:${h}px;--n:${i}"></i>`).join('');
-  new IntersectionObserver(([e], me) => {
+  new IntersectionObserver((seen, me) => {
+    const e = seen.at(-1);
     if (!e.isIntersecting) return;
     e.target.classList.add('go');
     me.disconnect();
   }, { threshold: 0.4 }).observe($('chat'));
+  const field = $('answer');
+  field.addEventListener('animationend', () => field.classList.remove('nope'));
   $('ask').addEventListener('submit', (e) => {
     e.preventDefault();
-    const field = $('answer');
-    if (!field.value.trim()) return field.focus();
-    e.currentTarget.classList.add('done');
-    field.blur();
-    const r = document.querySelector('.their').getBoundingClientRect();
-    burst(r.left + r.width / 2, r.top + r.height / 2, 24, 10, 22);
+    const text = field.value.trim();
+    if (!text) {
+      field.classList.add('nope');
+      return field.focus();
+    }
+    const card = e.currentTarget;
+    const from = card.offsetHeight;
+    $('yours').textContent = text;
+    $('write').hidden = $('locked').hidden = true;
+    $('both').hidden = $('keep').hidden = false;
+    card.classList.add('done');
+    const to = card.offsetHeight;
+    if (!still) card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 450, easing: 'cubic-bezier(.3,1,.4,1)' });
+    const r = card.getBoundingClientRect();
+    burst(r.left + r.width / 2, r.top + 10, 34, 13, 24);
+  });
+  $('keep').addEventListener('click', (e) => {
+    const heart = e.currentTarget;
+    const on = heart.getAttribute('aria-pressed') !== 'true';
+    heart.setAttribute('aria-pressed', on);
+    const r = heart.getBoundingClientRect();
+    if (on) burst(r.left + 24, r.top + 24, 10, 6, 16);
   });
 }

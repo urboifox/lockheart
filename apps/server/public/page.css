@@ -24,7 +24,8 @@ a{color:inherit}
 .hero h1{position:absolute;inset:clamp(76px,11svh,130px) 0 auto;text-align:center;font-size:min(17vw,29svh,340px);line-height:.8;color:var(--rose);letter-spacing:-.045em}
 .hero h1 span{display:block;white-space:nowrap}
 /* The jar stands between the last two words. */
-.hero h1 span+span{display:flex;justify-content:center;gap:min(57svh,110vw,720px)}
+.hero h1 span+span{display:grid;grid-template-columns:1fr 1fr;gap:min(52svh,110vw,680px)}
+.hero h1 span+span i:first-child{justify-self:end}.hero h1 span+span i:last-child{justify-self:start}
 .hero h1 i{display:inline-block;font-style:normal;animation:up 1s var(--spring) backwards}
 .hero h1 i:nth-child(2){animation-delay:.08s}.hero h1 i:nth-child(3){animation-delay:.16s}
 .hero h1 span+span i{animation-delay:.24s}.hero h1 span+span i+i{animation-delay:.32s}
@@ -88,13 +89,15 @@ a.get:hover{transform:scale(1.05) rotate(-1.5deg)}
 @keyframes drop{from{transform:translateY(-50px) scale(.8);opacity:0}}
 
 /* Touch */
-.touch{position:relative;height:100svh;min-height:560px;background:radial-gradient(120% 90% at 50% 100%,#8A2347,#4C1230 70%);color:#fff;overflow:hidden;cursor:none;touch-action:pan-y;display:grid;align-items:end;-webkit-user-select:none;user-select:none}
+.touch{position:relative;height:100svh;min-height:560px;background:linear-gradient(#FFE2E9,#FFD5E0);color:var(--deep);overflow:hidden;cursor:none;touch-action:pan-y;display:grid;align-items:end;-webkit-user-select:none;user-select:none}
 .touch canvas{position:absolute;inset:0;width:100%;height:100%}
-.touch div{position:relative;pointer-events:none;padding:0 max(20px,4vw) clamp(40px,8vh,90px);display:grid;gap:16px}
-.touch h2{font-size:clamp(46px,9vw,132px);max-width:9em}
-.touch p{font-size:20px;color:#FFD3DC}
+.touch canvas[hidden]{display:none}
+.touch div{text-align:center;justify-items:center;position:relative;pointer-events:none;padding:0 max(20px,4vw) clamp(40px,8vh,90px);display:grid;gap:16px}
+.touch h2{font-size:clamp(38px,6vw,88px)}
+.touch p{font-size:20px;color:#96485F}
 
 /* Chat and question */
+.talk{background:linear-gradient(#FFD5E0,#FFF7F8)}
 .talk .in{padding-block:clamp(84px,14vh,170px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(48px,8vw,130px);align-items:start}
 .talk h2{font-size:clamp(38px,4.6vw,62px);margin-bottom:28px}
 .chat{display:grid;gap:10px;justify-items:start}
@@ -106,17 +109,31 @@ a.get:hover{transform:scale(1.05) rotate(-1.5deg)}
 .js .go .b{opacity:1;transform:none;transition:opacity .3s,transform .6s var(--spring);transition-delay:calc(var(--n)*.55s)}
 .go .voice i{animation:talk 1s ease-in-out infinite alternate;animation-delay:calc(var(--n)*-.17s)}
 @keyframes talk{to{transform:scaleY(.4)}}
-.ask{display:grid;gap:12px}
-.q{font:700 clamp(24px,2.6vw,32px)/1.15 Baloo,sans-serif;color:var(--deep)}
-.their{background:#fff;border-radius:22px;padding:18px 22px;font-size:20px;font-weight:700}
-.their span{display:inline-block;transition:filter .7s}
-.js .ask:not(.done) .their span{filter:blur(9px);user-select:none}
-.ask label{font-weight:700;margin-top:6px}
-.row{display:flex;gap:10px}
-.row input{flex:1;min-height:56px;padding:0 20px;border:2px solid #F2CDD6;border-radius:28px;background:#fff}
-.row input:focus{border-color:var(--rose);outline:0}
-.row button{min-height:56px;padding:4px 26px 0;border:0;border-radius:28px;background:var(--rose);color:#fff;font:700 19px/1 Baloo,sans-serif}
+.ask{position:relative;margin-top:92px;background:#fff;border-radius:36px;padding:68px clamp(20px,2.6vw,36px) clamp(22px,2.6vw,34px);box-shadow:0 22px 60px #c7304f24;display:grid;gap:14px;text-align:center}
+.face{position:absolute;left:50%;top:-54px;width:112px;height:112px;margin-left:-56px;transition:transform .6s var(--spring),opacity .2s}
+.face.glad,.ask.done .face{opacity:0;transform:scale(.4) rotate(-20deg)}
+.ask.done .face.glad{opacity:1;transform:none}
+.day{font-size:16px;font-weight:700;color:var(--soft)}
+.q{font:700 clamp(26px,2.7vw,36px)/1.12 Baloo,sans-serif;text-wrap:balance;margin-bottom:8px}
+.box{background:#FFE4EA;border-radius:20px;padding:14px 20px;text-align:left;font-size:19px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.box b{display:block;font-size:14px;font-weight:800;color:var(--deep)}
+.both .box{max-width:88%;justify-self:start;border-bottom-left-radius:7px}
+.both .you{background:#F9C3CF;justify-self:end;border-radius:20px 20px 7px}
+.keep{position:absolute;top:14px;right:14px;width:48px;height:48px;border:0;background:none;padding:0;display:grid;place-items:center;transition:transform .4s var(--spring)}
+.keep svg{fill:none;stroke:#F7A9BA;stroke-width:2;transition:fill .2s}.keep[aria-pressed=true] svg{fill:var(--rose);stroke:var(--rose)}.keep:active{transform:scale(.8)}
+.locked{display:flex;align-items:center;gap:14px;font-size:17px}
+.locked svg{flex:none}
+.write,.both{display:grid;gap:12px}
+.ask [hidden]{display:none}
+.write input{width:100%;min-height:60px;padding:0 22px;border:2px solid #F2CDD6;border-radius:20px;background:#FFF7F8}
+.write input:focus{border-color:var(--rose);outline:0}
+.write button{min-height:60px;padding:4px 26px 0;border:0;border-radius:30px;background:var(--rose);color:#fff;font:700 21px/1 Baloo,sans-serif;display:flex;align-items:center;justify-content:center;gap:10px}
+.write button svg{fill:#fff;margin-top:-4px}
 .ask small{font-size:14px;color:var(--soft)}
+.nope{animation:nope .4s}
+@keyframes nope{25%,75%{transform:translateX(-7px)}50%{transform:translateX(7px)}}
+.both .box{animation:open .7s var(--spring) both}.both .you{animation-delay:.16s}
+@keyframes open{from{opacity:0;transform:translateY(24px) scale(.85)}}
 
 .end{position:relative;background:var(--rose);color:#fff;overflow:hidden;min-height:100svh;display:grid}
 .end .in{position:relative;padding-block:clamp(90px,16vh,190px) 28px;display:grid;gap:26px;justify-items:start;align-content:end}
@@ -134,7 +151,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px}
   .lead{inset:calc(74px + min(33vw,27.5svh) + 10px) 24px auto;width:auto;font-size:16px;line-height:1.35;max-width:26em;margin-inline:auto}
   .cta{inset:auto 0 calc(26px + 34px + env(safe-area-inset-bottom));}
   .jar{bottom:122px}.jar canvas{height:min(122vw,calc((100svh - 270px - min(33vw,27.5svh))*1.1))}
-  .hero h1 span+span{gap:.22em}
+  .hero h1 span+span{display:flex;justify-content:center;gap:.22em}
   .w3{height:23%}
   .hint{font-size:18px}
   .stage{grid-template-columns:minmax(0,1fr);align-content:center;gap:28px}
