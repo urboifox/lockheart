@@ -381,8 +381,11 @@
   belt.addEventListener('pointerenter', (e) => (hold = e.pointerType === 'mouse'));
   belt.addEventListener('pointerleave', () => (hold = false));
   let bounce = null;
+  // It shrinks and drifts while it's pressed, so letting go can land beside it: what counts is where the press began.
+  let pressed = null;
+  belt.addEventListener('pointerdown', (e) => (pressed = e.target.closest('button')));
   belt.addEventListener('click', (e) => {
-    const m = e.target.closest('button');
+    const m = e.target.closest('button') ?? pressed;
     if (!m) return;
     // Every copy of it: the row can start over at any moment, and then another one is on the screen.
     for (const o of belt.querySelectorAll('button')) o.classList.toggle('on', o.dataset.notice === m.dataset.notice);
@@ -926,11 +929,10 @@ void main() {
         if (held !== o) return;
         held = null;
         card.classList.remove('held');
-        card.style.setProperty('--sway', '0deg');
       };
       card.addEventListener('pointerdown', (e) => {
         if (e.button || held) return;
-        from = { x: e.clientX - o.x, y: e.clientY - o.y, atX: e.clientX, atY: e.clientY, last: e.clientX };
+        from = { x: e.clientX - o.x, y: e.clientY - o.y, atX: e.clientX, atY: e.clientY };
         o.touch = e.pointerType === 'touch';
         // A finger has to rest on it first, otherwise it's scrolling the page.
         if (o.touch) timer = setTimeout(() => lift(o), 220);
@@ -950,9 +952,6 @@ void main() {
         o.y = clamp(e.clientY - from.y, -cy, h - cy);
         card.style.setProperty('--dx', `${o.x}px`);
         card.style.setProperty('--dy', `${o.y}px`);
-        // It swings on its pin.
-        if (!still) card.style.setProperty('--sway', `${clamp((e.clientX - from.last) * 0.9, -13, 13)}deg`);
-        from.last = e.clientX;
       });
       for (const name of ['pointerup', 'pointercancel']) card.addEventListener(name, drop);
       card.addEventListener('contextmenu', (e) => o.touch && e.preventDefault());

@@ -80,10 +80,11 @@ a.get:hover{transform:scale(1.05) rotate(-1.5deg)}
 .moods{position:relative;background:var(--blush);padding-block:clamp(80px,13vh,150px);text-align:center;overflow:hidden}
 .moods>p{margin-top:14px;font-size:20px}
 .belt{margin-top:clamp(28px,5vh,56px);display:grid;gap:18px}
-.belt>div{display:flex;gap:18px;width:max-content;will-change:transform}
-.belt button{flex:none;border:0;background:#fff;border-radius:34px;width:168px;padding:20px 10px 14px;font:700 19px/1.2 Baloo,sans-serif;transition:transform .4s var(--spring),background .2s}
-/* It lifts away from the mouse, so it keeps the place it had. */
-.belt button{position:relative}.belt button:hover::after{content:"";position:absolute;inset:-4px -8px -16px}
+.belt>div{display:flex;gap:18px;width:max-content}
+/* Picked at once, without a fade: a fading color flashed on some screens. */
+.belt button{flex:none;border:0;background:#fff;border-radius:34px;width:168px;padding:20px 10px 14px;font:700 19px/1.2 Baloo,sans-serif;transition:transform .4s var(--spring);will-change:transform}
+/* No dead space between them, and a lifted one keeps the place it had. */
+.belt button{position:relative}.belt button::after{content:"";position:absolute;inset:-9px}.belt button:hover::after{bottom:-18px}
 .belt button:hover{transform:translateY(-8px) rotate(-3deg)}.belt button:active{transform:scale(.9)}
 .belt button.on{background:var(--rose);color:#fff}
 .belt img{width:100px;margin:0 auto 8px;pointer-events:none}
@@ -150,13 +151,13 @@ a.get:hover{transform:scale(1.05) rotate(-1.5deg)}
 @keyframes open{from{opacity:0;transform:translateY(24px) scale(.85)}}
 
 /* The board: dotted paper, and cards the size of the app's (156 x 206), --u being one of its points */
-.board{--u:calc(min(17vw,29svh,300px)/156);position:relative;height:100svh;min-height:680px;overflow:hidden;background:radial-gradient(circle,#F2C7D1 1.7px,#F2C7D100 2.5px) 50% 0/30px 30px #FFF7F8;-webkit-user-select:none;user-select:none}
+.board{isolation:isolate;--u:calc(min(17vw,29svh,300px)/156);position:relative;height:100svh;min-height:680px;overflow:hidden;background:radial-gradient(circle,#F2C7D1 1.7px,#F2C7D100 2.5px) 50% 0/30px 30px #FFF7F8;-webkit-user-select:none;user-select:none}
 .board::before{content:"";position:absolute;inset:0 0 auto;height:140px;background:linear-gradient(#FFF7F8,#FFF7F800)}
 .say{position:absolute;inset:50% 20px auto;transform:translateY(-50%);text-align:center;display:grid;gap:12px;justify-items:center}
 .say h2{font-size:clamp(40px,min(6vw,12svh),92px)}.say p{font-size:20px;color:var(--soft);font-weight:600}
 .finger{display:none}@media(hover:none) and (pointer:coarse){.mouse{display:none}.finger{display:inline}}
-.card{position:absolute;left:var(--x);top:var(--y);width:calc(156*var(--u));height:calc(206*var(--u));margin:calc(-103*var(--u)) 0 0 calc(-78*var(--u));translate:var(--dx,0) var(--dy,0);transition:scale .25s var(--spring);cursor:grab;-webkit-touch-callout:none}
-.card>div{position:relative;height:100%;padding:calc(9*var(--u));background:#fff;border-radius:calc(4*var(--u));box-shadow:0 calc(3*var(--u)) calc(9*var(--u)) #3a1f2a2e;transform:rotate(calc(var(--r) + var(--sway,0deg)));transition:transform .3s ease-out,box-shadow .25s}
+.card{position:absolute;left:var(--x);top:var(--y);width:calc(156*var(--u));height:calc(206*var(--u));margin:calc(-103*var(--u)) 0 0 calc(-78*var(--u));translate:var(--dx,0) var(--dy,0);transition:scale .14s;will-change:translate,scale;cursor:grab;-webkit-touch-callout:none}
+.card>div{position:relative;height:100%;padding:calc(9*var(--u));background:#fff;border-radius:calc(4*var(--u));box-shadow:0 calc(3*var(--u)) calc(9*var(--u)) #3a1f2a2e;transform:rotate(var(--r))}
 .card.held{scale:1.07;cursor:grabbing}.card.held>div{box-shadow:0 calc(12*var(--u)) calc(26*var(--u)) #3a1f2a38}
 .shot{display:block;width:calc(138*var(--u));height:calc(138*var(--u));border-radius:calc(2*var(--u));pointer-events:none}
 .dated .shot{display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;font-size:calc(15*var(--u));color:#8C6B77}
@@ -167,7 +168,7 @@ a.get:hover{transform:scale(1.05) rotate(-1.5deg)}
 .c1{--x:13%;--y:25%;--r:-5deg}.c2{--x:37%;--y:21.5%;--r:3deg}.c3{--x:62%;--y:23%;--r:-3deg}.c4{--x:87%;--y:26%;--r:5deg}
 .c5{--x:15%;--y:77%;--r:4deg}.c6{--x:40%;--y:79%;--r:-4deg}.c7{--x:65%;--y:78%;--r:3deg}
 .more{--x:88%;--y:66%;left:calc(var(--x) + var(--off)*-34px);margin-top:calc(-103*var(--u) + var(--off)*26px)}
-.plus{position:absolute;z-index:1;right:max(20px,4vw);bottom:clamp(24px,6vh,60px);width:72px;height:72px;border:0;border-radius:50%;background:var(--rose);box-shadow:0 10px 26px #c7304f4d;display:grid;place-items:center;transition:transform .35s var(--spring)}
+.plus{position:absolute;z-index:9999;right:max(20px,4vw);bottom:clamp(24px,6vh,60px);width:72px;height:72px;border:0;border-radius:50%;background:var(--rose);box-shadow:0 10px 26px #c7304f4d;display:grid;place-items:center;transition:transform .35s var(--spring)}
 .plus:hover{transform:scale(1.07)}.plus:active{transform:scale(.9)}.plus.gone{transform:scale(0)}
 .js .board:not(.go) .card>div{opacity:0}.js .board:not(.go) .pin{scale:0}
 .js .go .card>div{animation:land .6s cubic-bezier(.3,.9,.4,1) both;animation-delay:calc(var(--n)*.13s)}
