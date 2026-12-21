@@ -26,6 +26,9 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default('Lockheart <lockheart@urboifox.dev>'),
 
+  /** Where the front page's button goes. Empty, or not a proper https link: it says "Coming soon". A typo here must not stop the server. */
+  PLAY_STORE_URL: z.url({ protocol: /^https$/ }).optional().catch(undefined),
+
   /** Optional Expo access token (only needed if you enable "enhanced push security" in your Expo project). */
   EXPO_ACCESS_TOKEN: z.string().optional(),
   /** When "true", pushes are logged instead of sent (used by tests). */

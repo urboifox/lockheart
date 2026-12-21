@@ -1,3 +1,4 @@
+import { pageRoutes } from '../src/pages';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeTestApp, type TestCtx } from './helpers';
 
@@ -125,5 +126,17 @@ describe('public pages', () => {
   it('serves the privacy policy and account deletion page without sign-in', async () => {
     expect((await t.req('GET', '/privacy')).status).toBe(200);
     expect((await t.req('GET', '/delete-account')).status).toBe(200);
+  });
+
+  it('shows the front page and its pictures, with the store link once there is one', async () => {
+    const front = await t.req('GET', '/');
+    expect(front.status).toBe(200);
+    expect(String(front.data)).toContain('Coming soon to Google Play');
+    expect((await t.req('GET', '/site/together.webp')).headers.get('content-type')).toBe('image/webp');
+    // Only pictures, and only the ones in that folder.
+    expect((await t.req('GET', '/site/index.html')).status).toBe(404);
+    const live = await (await pageRoutes('https://play.google.com/store/apps/details?id=a&hl=en').request('/')).text();
+    expect(live).toContain('href="https://play.google.com/store/apps/details?id=a&amp;hl=en"');
+    expect(live).not.toContain('Coming soon');
   });
 });

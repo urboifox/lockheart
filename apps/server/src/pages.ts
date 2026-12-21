@@ -1,4 +1,23 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { Hono } from 'hono';
+
+/** The front page and its pictures. Next to both src/ and dist/. */
+const PUBLIC = new URL('../public/', import.meta.url);
+const LANDING = readFileSync(new URL('index.html', PUBLIC), 'utf8');
+const TYPES: Record<string, string> = { webp: 'image/webp', png: 'image/png' };
+const PICTURES = new Map(
+  readdirSync(PUBLIC).flatMap((name) => {
+    const type = TYPES[name.split('.').pop()!];
+    return type ? [[name, { type, body: new Uint8Array(readFileSync(new URL(name, PUBLIC))) }] as const] : [];
+  }),
+);
+const PLAY = '<svg viewBox="0 0 20 22" fill="currentColor" aria-hidden="true"><path d="M2 1.6C2 .4 3.3-.4 4.4.2l14 9.2c1 .6 1 2 0 2.6l-14 9.2C3.3 21.8 2 21 2 19.8z"/></svg>';
+const landing = (playUrl?: string) => {
+  const url = playUrl?.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+  return LANDING.replaceAll('{{PLAY}}', () =>
+    url ? `<a class="get" href="${url}">${PLAY}Get it on Google Play</a>` : '<span class="get">Coming soon to Google Play</span>',
+  );
+};
 
 /**
  * Public pages Google Play asks for: a privacy policy and an account deletion page.
@@ -66,8 +85,15 @@ const DELETE_ACCOUNT = page(
 <p>Can't open the app anymore? Open an issue at <a href="https://github.com/urboifox/lockheart">github.com/urboifox/lockheart</a> with your username and we'll delete it for you.</p>`,
 );
 
-export function pageRoutes() {
+export function pageRoutes(playUrl?: string) {
   const app = new Hono();
+  const front = landing(playUrl);
+  app.get('/', (c) => c.html(front));
+  app.get('/site/:name', (c) => {
+    const picture = PICTURES.get(c.req.param('name'));
+    if (!picture) return c.notFound();
+    return c.body(picture.body, 200, { 'Content-Type': picture.type, 'Cache-Control': 'public, max-age=86400' });
+  });
   app.get('/privacy', (c) => c.html(PRIVACY));
   app.get('/delete-account', (c) => c.html(DELETE_ACCOUNT));
   return app;

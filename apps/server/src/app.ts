@@ -31,7 +31,7 @@ export function createApp(deps: Deps) {
   });
 
   app.route('/auth', authRoutes(deps));
-  app.route('/', pageRoutes());
+  app.route('/', pageRoutes(deps.env.PLAY_STORE_URL));
 
   // Everything else needs a session (checked once per request).
   const authed = new Hono<HonoEnv>();

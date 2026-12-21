@@ -19,6 +19,7 @@ COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /repo/apps/server/dist ./dist
 COPY --from=build /repo/apps/server/migrations ./migrations
+COPY --from=build /repo/apps/server/public ./public
 RUN mkdir -p /data/images && chown -R node:node /data
 USER node
 EXPOSE 3000
