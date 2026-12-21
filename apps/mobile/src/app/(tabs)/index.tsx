@@ -12,7 +12,7 @@ import { HeartButton } from '../../components/HeartButton';
 import { Icon, type IconName } from '../../components/Icon';
 import { JarButton } from '../../components/JarButton';
 import { KeyNote } from '../../components/KeyNote';
-import { StatusCard, StatusPicker } from '../../components/StatusCard';
+import { StatusCard, StatusPicker, TogetherToo } from '../../components/StatusCard';
 import { Button, IconButton, Screen } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -65,9 +65,10 @@ export default function Home() {
 
   const changeStatus = async () => {
     const choice = await dialog.sheet<StatusId | 'clear'>(({ done }) => <StatusPicker current={mine?.id ?? null} onPick={done} />);
-    if (!choice) return;
+    if (choice) await setStatus(choice === 'clear' ? null : choice);
+  };
+  const setStatus = async (id: StatusId | null) => {
     const before = mine;
-    const id = choice === 'clear' ? null : choice;
     setPicked({ status: id ? { id, at: new Date().toISOString() } : null });
     try {
       setPicked(await api.setStatus(id));
@@ -81,167 +82,162 @@ export default function Home() {
 
   return (
     <>
-    <Screen tabs>
-      <Animated.View entering={FadeInDown.duration(400)} style={s.header}>
-        <View style={{ flexShrink: 1 }}>
-          <Text style={s.hello}>Hi {me?.displayName ?? me?.username}</Text>
-          <Text style={s.title} numberOfLines={1}>
-            You & {partnerName}
-          </Text>
+      <Screen tabs>
+        <Animated.View entering={FadeInDown.duration(400)} style={s.header}>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={s.hello}>Hi {me?.displayName ?? me?.username}</Text>
+            <Text style={s.title} numberOfLines={1}>
+              You & {partnerName}
+            </Text>
+          </View>
+          <View style={s.corner}>
+            {live.jar ? <JarButton hearts={live.jar.hearts} onPress={() => router.push('/jar')} /> : null}
+            <IconButton icon="settings-outline" label="Settings" onPress={goSettings} />
+          </View>
+        </Animated.View>
+
+        <BatteryNote />
+        <KeyNote partner={partnerName} />
+
+        <View style={s.stats}>
+          <Stat
+            i={0}
+            icon="heart"
+            big={together == null ? '—' : together.toLocaleString()}
+            small={together == null ? 'add date' : 'together'}
+            onPress={goSettings}
+          />
+          <Stat
+            i={1}
+            icon="calendar"
+            big={days == null ? '—' : days === 0 ? 'Today' : String(Math.abs(days))}
+            small={countdownSmall(days, couple?.countdown.label ?? null)}
+            onPress={goSettings}
+          />
+          <Stat
+            i={2}
+            icon={isTogether(couple?.distanceKm ?? null) ? 'heart-circle' : 'location'}
+            big={isTogether(couple?.distanceKm ?? null) ? 'Together' : formatDistance(couple?.distanceKm ?? null)}
+            small="distance"
+          />
         </View>
-        <View style={s.corner}>
-          {live.jar ? <JarButton hearts={live.jar.hearts} onPress={() => router.push('/jar')} /> : null}
-          <IconButton icon="settings-outline" label="Settings" onPress={goSettings} />
-        </View>
-      </Animated.View>
 
-      <BatteryNote />
-      <KeyNote partner={partnerName} />
+        <Animated.View entering={FadeInDown.delay(150).duration(420)}>
+          <StatusCard
+            partnerName={partnerName}
+            partner={partnerStatus}
+            mine={mine}
+            onPressMine={() => void changeStatus()}
+            onPressPartner={() => router.navigate('/chat')}
+          />
+          {partnerStatus?.id === 'together' && couple && mine?.id !== 'together' ? (
+            <TogetherToo name={partnerName} onPress={() => void setStatus('together')} />
+          ) : null}
+        </Animated.View>
 
-      <View style={s.stats}>
-        <Stat
-          i={0}
-          icon="heart"
-          big={together == null ? '—' : together.toLocaleString()}
-          small={together == null ? 'add date' : 'together'}
-          onPress={goSettings}
-        />
-        <Stat
-          i={1}
-          icon="calendar"
-          big={days == null ? '—' : days === 0 ? 'Today' : String(Math.abs(days))}
-          small={countdownSmall(days, couple?.countdown.label ?? null)}
-          onPress={goSettings}
-        />
-        <Stat
-          i={2}
-          icon={isTogether(couple?.distanceKm ?? null) ? 'heart-circle' : 'location'}
-          big={isTogether(couple?.distanceKm ?? null) ? 'Together' : formatDistance(couple?.distanceKm ?? null)}
-          small="distance"
-        />
-      </View>
+        <Animated.View entering={FadeInDown.delay(180).duration(450)}>
+          <HeartButton onSend={() => api.tap().then(() => {})} partnerName={partnerName} />
+        </Animated.View>
 
-      <Animated.View entering={FadeInDown.delay(150).duration(420)}>
-        <StatusCard
-          partnerName={partnerName}
-          partner={partnerStatus}
-          mine={mine}
-          onPressMine={() => void changeStatus()}
-          onPressPartner={() => router.navigate('/chat')}
-        />
-      </Animated.View>
+        <Animated.View entering={FadeInDown.delay(260).duration(450)} style={s.pair}>
+          <Button title="Draw" icon="brush" onPress={() => router.push('/draw')} style={s.half} big />
+          <Button title="Touch" icon="finger-print" onPress={() => router.push('/kiss')} variant="secondary" style={s.half} big />
+        </Animated.View>
 
-      <Animated.View entering={FadeInDown.delay(180).duration(450)}>
-        <HeartButton onSend={() => api.tap().then(() => {})} partnerName={partnerName} />
-      </Animated.View>
+        {question ? (
+          <Animated.View entering={FadeInDown.duration(380)}>
+            <Press
+              onPress={() => router.push('/question')}
 
-      <Animated.View entering={FadeInDown.delay(260).duration(450)} style={s.pair}>
-        <Button title="Draw" icon="brush" onPress={() => router.push('/draw')} style={s.half} big />
-        <Button title="Touch" icon="finger-print" onPress={() => router.push('/kiss')} variant="secondary" style={s.half} big />
-      </Animated.View>
+              style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
+              accessibilityRole="button"
+              accessibilityLabel="Question of the day"
+            >
+              <View style={s.drawingsHead}>
+                <View style={s.drawingsIcon}>
+                  <Icon name="chatbubble-ellipses" size={20} color={colors.rose} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.drawingsTitle}>Question of the day</Text>
+                  <Text style={[s.drawingsSub, question.partnerAnswered && question.mine == null && s.waiting]} numberOfLines={1}>
+                    {question.mine != null
+                      ? question.partnerAnswered
+                        ? 'You’ve both answered'
+                        : `Waiting for ${partnerName}`
+                      : question.partnerAnswered
+                        ? `${partnerName} answered, your turn`
+                        : 'Tap to answer'}
+                  </Text>
+                </View>
+                <Icon name="chevron-forward" size={20} color={colors.muted} />
+              </View>
+            </Press>
+          </Animated.View>
+        ) : null}
 
-      {question ? (
-        <Animated.View entering={FadeInDown.duration(380)}>
+        <Animated.View entering={FadeInDown.delay(340).duration(450)}>
           <Press
-            onPress={() => router.push('/question')}
+            onPress={() => router.push('/history')}
 
             style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
             accessibilityRole="button"
-            accessibilityLabel="Question of the day"
+            accessibilityLabel="Our drawings"
           >
             <View style={s.drawingsHead}>
               <View style={s.drawingsIcon}>
-                <Icon name="chatbubble-ellipses" size={20} color={colors.rose} />
+                <Icon name="images" size={20} color={colors.rose} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={s.drawingsTitle}>Question of the day</Text>
-                <Text style={[s.drawingsSub, question.partnerAnswered && question.mine == null && s.waiting]} numberOfLines={1}>
-                  {question.mine != null
-                    ? question.partnerAnswered
-                      ? 'You’ve both answered'
-                      : `Waiting for ${partnerName}`
-                    : question.partnerAnswered
-                      ? `${partnerName} answered, your turn`
-                      : 'Tap to answer'}
+                <Text style={s.drawingsTitle}>Our drawings</Text>
+                <Text style={s.drawingsSub}>
+                  {recent == null ? ' ' : recent.length ? 'Everything you’ve sent each other' : 'Nothing yet, send the first one'}
                 </Text>
               </View>
               <Icon name="chevron-forward" size={20} color={colors.muted} />
             </View>
-          </Press>
-        </Animated.View>
-      ) : null}
-
-      <Animated.View entering={FadeInDown.delay(340).duration(450)}>
-        <Press
-          onPress={() => router.push('/history')}
-
-            style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
-          accessibilityRole="button"
-          accessibilityLabel="Our drawings"
-        >
-          <View style={s.drawingsHead}>
-            <View style={s.drawingsIcon}>
-              <Icon name="images" size={20} color={colors.rose} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.drawingsTitle}>Our drawings</Text>
-              <Text style={s.drawingsSub}>
-                {recent == null ? ' ' : recent.length ? 'Everything you’ve sent each other' : 'Nothing yet, send the first one'}
-              </Text>
-            </View>
-            <Icon name="chevron-forward" size={20} color={colors.muted} />
-          </View>
-          {recent && recent.length > 0 ? (
-            <View style={s.thumbs}>
-              {recent.map((d) => (
-                <Picture
-                  key={d.id}
-                  of="drawings"
-                  id={d.id}
-                  size="thumb"
-                  style={s.thumb}
-                  contentFit="cover"
-                  transition={200}
-                />
-              ))}
-              {Array.from({ length: 3 - recent.length }, (_, i) => (
-                <View key={`empty-${i}`} style={[s.thumb, s.thumbEmpty]} />
-              ))}
-            </View>
-          ) : null}
-        </Press>
-      </Animated.View>
-
-      <Animated.View entering={FadeInDown.delay(400).duration(450)}>
-        <Press
-          onPress={() => router.push('/list')}
-
-            style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
-          accessibilityRole="button"
-          accessibilityLabel="Things to do together"
-        >
-          <View style={s.drawingsHead}>
-            <View style={s.drawingsIcon}>
-              <Icon name="checkmark-done" size={20} color={colors.rose} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.drawingsTitle}>Things to do together</Text>
-              <Text style={s.drawingsSub} numberOfLines={1}>
-                {todos == null ? ' ' : todos[0] ? `Next: ${todos[0].title}` : 'Plans, wishes, little adventures'}
-              </Text>
-            </View>
-            {todos?.length ? (
-              <View style={s.count}>
-                <Text style={s.countText}>{todos.length}</Text>
+            {recent && recent.length > 0 ? (
+              <View style={s.thumbs}>
+                {recent.map((d) => (
+                  <Picture key={d.id} of="drawings" id={d.id} size="thumb" style={s.thumb} contentFit="cover" transition={200} />
+                ))}
+                {Array.from({ length: 3 - recent.length }, (_, i) => (
+                  <View key={`empty-${i}`} style={[s.thumb, s.thumbEmpty]} />
+                ))}
               </View>
             ) : null}
-            <Icon name="chevron-forward" size={20} color={colors.muted} />
-          </View>
-        </Press>
-      </Animated.View>
-    </Screen>
-    {/* Cards melt away before they reach the tab bar; right above it they looked like a second one. */}
-    <View style={[s.fade, { height: insets.bottom + TAB_BAR_SPACE + FADE }]} pointerEvents="none" />
+          </Press>
+        </Animated.View>
+
+        <Animated.View entering={FadeInDown.delay(400).duration(450)}>
+          <Press
+            onPress={() => router.push('/list')}
+
+            style={({ pressed }) => [s.drawings, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
+            accessibilityRole="button"
+            accessibilityLabel="Things to do together"
+          >
+            <View style={s.drawingsHead}>
+              <View style={s.drawingsIcon}>
+                <Icon name="checkmark-done" size={20} color={colors.rose} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.drawingsTitle}>Things to do together</Text>
+                <Text style={s.drawingsSub} numberOfLines={1}>
+                  {todos == null ? ' ' : todos[0] ? `Next: ${todos[0].title}` : 'Plans, wishes, little adventures'}
+                </Text>
+              </View>
+              {todos?.length ? (
+                <View style={s.count}>
+                  <Text style={s.countText}>{todos.length}</Text>
+                </View>
+              ) : null}
+              <Icon name="chevron-forward" size={20} color={colors.muted} />
+            </View>
+          </Press>
+        </Animated.View>
+      </Screen>
+      {/* Cards melt away before they reach the tab bar; right above it they looked like a second one. */}
+      <View style={[s.fade, { height: insets.bottom + TAB_BAR_SPACE + FADE }]} pointerEvents="none" />
     </>
   );
 }
@@ -256,7 +252,7 @@ function countdownSmall(days: number | null, label: string | null): string {
 function Stat({ i, icon, big, small, onPress }: { i: number; icon: IconName; big: string; small: string; onPress?: () => void }) {
   return (
     <Animated.View entering={FadeInDown.delay(60 + i * 60).duration(400)} style={{ flex: 1 }}>
-      <Press onPress={onPress} disabled={!onPress}  style={({ pressed }) => [s.stat, { transform: [{ scale: pressed ? 0.96 : 1 }] }]}>
+      <Press onPress={onPress} disabled={!onPress} style={({ pressed }) => [s.stat, { transform: [{ scale: pressed ? 0.96 : 1 }] }]}>
         <Icon name={icon} size={18} color={colors.rose} />
         <Text style={s.statBig} numberOfLines={1} adjustsFontSizeToFit>
           {big}
@@ -285,10 +281,26 @@ const s = StyleSheet.create({
   hello: { fontSize: 15, color: colors.muted, fontWeight: '600' },
   title: { fontSize: 26, fontWeight: '800', color: colors.ink },
   stats: { flexDirection: 'row', gap: space(2.5) },
-  stat: { overflow: 'hidden', backgroundColor: colors.white, borderRadius: radius.lg, paddingVertical: space(3.5), paddingHorizontal: space(2.5), alignItems: 'center', height: 104, ...shadow.card },
+  stat: {
+    overflow: 'hidden',
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    paddingVertical: space(3.5),
+    paddingHorizontal: space(2.5),
+    alignItems: 'center',
+    height: 104,
+    ...shadow.card,
+  },
   statBig: { fontSize: 22, fontWeight: '800', color: colors.ink, marginTop: space(1.5) },
   statSmall: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 2, lineHeight: 16 },
-  drawings: { overflow: 'hidden', marginTop: space(3), backgroundColor: colors.white, borderRadius: radius.lg, padding: space(4), ...shadow.card },
+  drawings: {
+    overflow: 'hidden',
+    marginTop: space(3),
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    padding: space(4),
+    ...shadow.card,
+  },
   corner: { flexDirection: 'row', gap: space(2.5) },
   pair: { flexDirection: 'row', gap: space(3) },
   half: { flex: 1, paddingHorizontal: space(2) },
@@ -297,7 +309,15 @@ const s = StyleSheet.create({
   drawingsTitle: { fontSize: 17, fontWeight: '800', color: colors.ink },
   drawingsSub: { fontSize: 13, color: colors.muted, marginTop: 1 },
   waiting: { color: colors.roseDark, fontWeight: '700' },
-  count: { minWidth: 26, height: 26, borderRadius: 13, paddingHorizontal: space(2), backgroundColor: colors.blush, alignItems: 'center', justifyContent: 'center' },
+  count: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
+    paddingHorizontal: space(2),
+    backgroundColor: colors.blush,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   countText: { fontSize: 13, fontWeight: '800', color: colors.roseDark },
   thumbs: { flexDirection: 'row', gap: space(2), marginTop: space(3.5) },
   thumb: { flex: 1, aspectRatio: 0.75, borderRadius: radius.md, backgroundColor: colors.blush },

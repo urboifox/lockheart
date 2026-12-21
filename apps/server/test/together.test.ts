@@ -1,3 +1,4 @@
+import { STATUSES } from '@lockheart/shared';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
@@ -57,6 +58,14 @@ describe('status', () => {
     expect(visible().map((p) => p.title!.split(' is ')[1])).toEqual(['hungry', 'going to sleep']);
     expect((await t.req('GET', '/couple', { token: b.token })).data.partner.status).toBeNull();
     expect((await t.req('PUT', '/me/status', { token: a.token, json: { status: 'nope' } })).status).toBe(400);
+  });
+
+  it('knows every status in the list', async () => {
+    const { a, b } = await t.couple();
+    for (const { id } of STATUSES) {
+      expect((await t.req('PUT', '/me/status', { token: a.token, json: { status: id } })).status).toBe(200);
+      expect((await t.req('GET', '/live', { token: b.token })).data.partnerStatus.id).toBe(id);
+    }
   });
 });
 

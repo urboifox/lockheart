@@ -8,6 +8,10 @@ export const STATUSES = [
   { id: 'hungry', label: 'Hungry', kind: 'feeling', notice: 'is hungry' },
   { id: 'tired', label: 'Tired', kind: 'feeling', notice: 'is tired' },
   { id: 'sick', label: 'Sick', kind: 'feeling', notice: 'is feeling sick' },
+  { id: 'hug', label: 'Need a hug', kind: 'feeling', notice: 'needs a hug' },
+  { id: 'bored', label: 'Bored', kind: 'feeling', notice: 'is bored' },
+  { id: 'cozy', label: 'Cozy', kind: 'feeling', notice: 'is feeling cozy' },
+  { id: 'inlove', label: 'In love', kind: 'feeling', notice: 'is in love' },
   { id: 'eating', label: 'Eating', kind: 'doing', notice: 'is eating' },
   { id: 'out', label: 'Out', kind: 'doing', notice: 'is out' },
   { id: 'sleeping', label: 'Sleeping', kind: 'doing', notice: 'is going to sleep' },
@@ -17,6 +21,10 @@ export const STATUSES = [
   // Was "Watching". The id stays, so saved statuses and phones with an older version keep working.
   { id: 'watching', label: 'Playing', kind: 'doing', notice: 'is playing' },
   { id: 'driving', label: 'On the way', kind: 'doing', notice: 'is on the way' },
+  { id: 'together', label: 'Together', kind: 'doing', notice: 'is with you ♡' },
+  { id: 'cooking', label: 'Cooking', kind: 'doing', notice: 'is cooking' },
+  { id: 'break', label: 'Break', kind: 'doing', notice: 'is taking a break' },
+  { id: 'selfcare', label: 'Selfcare', kind: 'doing', notice: 'is having some me time' },
 ] as const;
 
 export type StatusId = (typeof STATUSES)[number]['id'];

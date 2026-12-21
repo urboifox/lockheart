@@ -1,22 +1,11 @@
-import { BlurMask, Canvas, Group, Image, Path, Rect, Text } from '@shopify/react-native-skia';
+import { BlurMask, Canvas, Group, Image, Path, Rect } from '@shopify/react-native-skia';
 import { useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useRotationGesture, useSimultaneousGestures } from 'react-native-gesture-handler';
 import { HeartTrail, heartSizeFor, shapePath, type ShapeKind } from '../lib/brushes';
-import {
-  glowParts,
-  layerAt,
-  MAX_PHOTO_SCALE,
-  MIN_PHOTO_SCALE,
-  pointsToPath,
-  TEXT_SIZE,
-  textFont,
-  textOutline,
-  type Layer,
-  type Point,
-  type Stroke,
-} from '../lib/drawing';
+import { glowParts, layerAt, MAX_PHOTO_SCALE, MIN_PHOTO_SCALE, pointsToPath, type Layer, type Point, type Stroke } from '../lib/drawing';
 import { colors } from '../lib/theme';
+import { Line } from './Words';
 
 export type CanvasMode = 'draw' | 'arrange';
 export type Tool = 'pen' | 'glow' | 'hearts' | 'shape' | 'eraser';
@@ -214,7 +203,6 @@ export function DrawingCanvas(props: Props) {
   const gesture = useSimultaneousGestures(drawPan, movePan, pinch, rotate);
 
   const selected = mode === 'arrange' ? layers.find((l) => l.id === selectedId) : undefined;
-  const font = textFont();
   const transform = (l: Layer) => [{ translateX: l.cx }, { translateY: l.cy }, { rotate: l.rotation }, { scale: l.scale }];
 
   return (
@@ -238,20 +226,7 @@ export function DrawingCanvas(props: Props) {
           {layers.map((l) =>
             l.kind === 'text' ? (
               <Group key={l.id} transform={transform(l)}>
-                {l.border ? (
-                  <Text
-                    text={l.text}
-                    font={font}
-                    x={-l.w / 2 + TEXT_SIZE * 0.2}
-                    y={TEXT_SIZE * 0.36}
-                    color={textOutline(l.color)}
-                    opacity={0.9}
-                    style="stroke"
-                    strokeWidth={TEXT_SIZE * 0.14}
-                    strokeJoin="round"
-                  />
-                ) : null}
-                <Text text={l.text} font={font} x={-l.w / 2 + TEXT_SIZE * 0.2} y={TEXT_SIZE * 0.36} color={l.color} />
+                <Line text={l.text} color={l.color} border={l.border} />
               </Group>
             ) : null,
           )}

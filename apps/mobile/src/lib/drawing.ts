@@ -1,14 +1,15 @@
 import {
   BlendMode,
   BlurStyle,
-  matchFont,
   PaintStyle,
   Skia,
   StrokeCap,
   StrokeJoin,
+  TextDirection,
   type SkCanvas,
-  type SkFont,
   type SkImage,
+  type SkPaint,
+  type SkParagraph,
 } from '@shopify/react-native-skia';
 import { DRAWING_QUALITY, saveWebp, type ReadyPicture } from './pictures';
 
@@ -80,12 +81,50 @@ export const MAX_TEXT_LENGTH = 60;
 /** Font size of text at scale 1, in canvas units. */
 export const TEXT_SIZE = 40;
 
-let font: SkFont | null = null;
-/** The text font (system sans-serif, bold), created once. */
-export function textFont(): SkFont {
-  font ??= matchFont({ fontFamily: 'sans-serif', fontSize: TEXT_SIZE, fontWeight: 'bold' });
-  return font;
+/** A line of text ready to draw: its border first, then the letters. */
+export type Words = { border: SkParagraph | null; letters: SkParagraph; width: number; height: number };
+/** How wide the border is, for letters one unit big. Half of it lies under the letters. */
+const BORDER = 0.17;
+/** The first letter that has a direction says where the line starts. */
+const RIGHT_TO_LEFT = /^[^A-Za-z\u00C0-\u058F]*[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
+
+/**
+ * Sets a line of text in the phone's bold font. As a paragraph, because plain text in Skia only knows the letters of
+ * that one font: Arabic and emoji come from others, and Arabic letters have to join.
+ */
+export function setWords(text: string, color: string, border: boolean, size: number = TEXT_SIZE): Words {
+  const line = (paint: SkPaint) => {
+    const p = Skia.ParagraphBuilder.Make({
+      maxLines: 1,
+      textDirection: RIGHT_TO_LEFT.test(text) ? TextDirection.RTL : TextDirection.LTR,
+    })
+      .pushStyle({ fontFamilies: ['sans-serif'], fontSize: size, fontStyle: { weight: 700 } }, paint)
+      .addText(text)
+      .build();
+    p.layout(100000);
+    const width = Math.ceil(p.getMaxIntrinsicWidth()) + 1;
+    p.layout(width);
+    return { p, width };
+  };
+  const fill = Skia.Paint();
+  fill.setAntiAlias(true);
+  fill.setColor(Skia.Color(color));
+  const letters = line(fill);
+  return {
+    border: border ? line(strokePaint(textOutline(color), size * BORDER)).p : null,
+    letters: letters.p,
+    width: letters.width,
+    height: letters.p.getHeight(),
+  };
 }
+
+/** The biggest size, up to `most`, at which a line fits into `room`. */
+export function sizeFor(text: string, room: number, most: number): number {
+  return text ? Math.min(most, (room / setWords(text, '#000000', false).width) * TEXT_SIZE) : most;
+}
+
+/** The box around a line: a little air, and enough height for tall scripts. */
+const boxOf = (w: Words) => ({ w: Math.max(w.width, 10) + TEXT_SIZE * 0.4, h: Math.max(TEXT_SIZE * 1.35, w.height) });
 
 /** Outline color that keeps text readable on any photo: dark around light text, white around dark. */
 export function textOutline(color: string): string {
@@ -102,8 +141,7 @@ export function newTextLayer(
   canvas: { width: number; height: number },
   index: number,
 ): TextLayer {
-  const f = textFont();
-  const w = Math.max(f.measureText(text).width, 10) + TEXT_SIZE * 0.4;
+  const box = boxOf(setWords(text, color, false));
   return {
     kind: 'text',
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -112,18 +150,16 @@ export function newTextLayer(
     border,
     cx: canvas.width / 2,
     cy: canvas.height * 0.4 + index * 28,
-    w,
-    h: TEXT_SIZE * 1.35,
+    ...box,
     // Long lines start smaller so they fit the screen.
-    scale: Math.min(1.2, (canvas.width * 0.86) / w),
+    scale: Math.min(1.2, (canvas.width * 0.86) / box.w),
     rotation: 0,
   };
 }
 
 /** Re-measures a text layer after its words or look changed. */
 export function retext(l: TextLayer, text: string, color: string, border: boolean): TextLayer {
-  const w = Math.max(textFont().measureText(text).width, 10) + TEXT_SIZE * 0.4;
-  return { ...l, text, color, border, w };
+  return { ...l, text, color, border, ...boxOf(setWords(text, color, false)) };
 }
 export const MIN_PHOTO_SCALE = 0.15;
 export const MAX_PHOTO_SCALE = 6;
@@ -244,23 +280,9 @@ export function renderImage(opts: RenderOptions): SkImage {
     canvas.translate(l.cx, l.cy);
     canvas.rotate((l.rotation * 180) / Math.PI, 0, 0);
     canvas.scale(l.scale, l.scale);
-    const f = textFont();
-    const x = -l.w / 2 + TEXT_SIZE * 0.2;
-    const y = TEXT_SIZE * 0.36;
-    if (l.border) {
-      const outline = Skia.Paint();
-      outline.setAntiAlias(true);
-      outline.setStyle(PaintStyle.Stroke);
-      outline.setStrokeWidth(TEXT_SIZE * 0.14);
-      outline.setStrokeJoin(StrokeJoin.Round);
-      outline.setColor(Skia.Color(textOutline(l.color)));
-      outline.setAlphaf(0.9);
-      canvas.drawText(l.text, x, y, outline, f);
-    }
-    const fill = Skia.Paint();
-    fill.setAntiAlias(true);
-    fill.setColor(Skia.Color(l.color));
-    canvas.drawText(l.text, x, y, fill, f);
+    const words = setWords(l.text, l.color, l.border);
+    words.border?.paint(canvas, -words.width / 2, -words.height / 2);
+    words.letters.paint(canvas, -words.width / 2, -words.height / 2);
     canvas.restore();
   }
   surface.flush();

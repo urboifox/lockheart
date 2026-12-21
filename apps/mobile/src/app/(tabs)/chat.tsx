@@ -1,7 +1,7 @@
 import type { Reaction } from '@lockheart/shared';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -130,7 +130,10 @@ export default function Chat() {
   }, [focused, name, newestId]);
 
   const quote = replyTo && { id: replyTo.id, fromMe: replyTo.fromMe, text: replyTo.text, voice: !!replyTo.voice };
-  const toNewest = () => list.current?.scrollToOffset({ offset: 0, animated: true });
+  const toNewest = () => {
+    setSeeking(null);
+    list.current?.scrollToOffset({ offset: 0, animated: true });
+  };
 
   const stopEditing = () => {
     if (!editing) return;
@@ -188,10 +191,53 @@ export default function Chat() {
     composer.current?.openKeyboard();
   }, []);
 
-  const jumpTo = (id: string) => {
+  /** The message you just jumped to from an answer: its row lights up for a moment, so you see which one it is. */
+  const [found, setFound] = useState<string | null>(null);
+  const foundTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(foundTimer.current), []);
+  /** On the way to a message further up: it's being loaded, or the list isn't there yet. */
+  const [seeking, setSeeking] = useState<string | null>(null);
+  const goTo = useEffectEvent((id: string) => {
     const index = messages?.findIndex((m) => m.id === id) ?? -1;
-    if (index < 0) return toast('That one is further up');
-    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+    if (index < 0) return;
+    // From far away it would only be a blur. Not measured yet: see onScrollToIndexFailed.
+    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: !seeking });
+  });
+  const there = !!seeking && !!messages?.some((m) => m.id === seeking);
+  // Again and again until the list has built its way up to it.
+  useEffect(() => {
+    if (!seeking || !there) return;
+    goTo(seeking);
+    const timer = setInterval(() => goTo(seeking), 120);
+    return () => clearInterval(timer);
+  }, [seeking, there]);
+  const lightUp = (id: string) => {
+    clearTimeout(foundTimer.current);
+    setFound(id);
+    foundTimer.current = setTimeout(() => setFound(null), FOUND_MS);
+  };
+  const onVisible = useStable({
+    onVisible: ({ viewableItems }: { viewableItems: { key: string }[] }) => {
+      if (!seeking || !viewableItems.some((v) => v.key === seeking)) return;
+      lightUp(seeking);
+      setSeeking(null);
+    },
+  }).onVisible;
+  const jumpTo = async (id: string) => {
+    const index = messages?.findIndex((m) => m.id === id) ?? -1;
+    if (index >= 0 && index < NEAR) {
+      list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+      return lightUp(id);
+    }
+    setSeeking(id);
+    if (index >= 0) return;
+    try {
+      if (await chat.loadUntil(id)) return;
+      toast('Couldn’t find that message');
+    } catch (err) {
+      toast(errorMessage(err), true);
+    }
+    setSeeking(null);
   };
 
   const sendVoice = (recording: Recording) => {
@@ -318,6 +364,8 @@ export default function Chat() {
     lastTap.current = { id: m.id, at: Date.now(), open };
   };
 
+  // As far from the last bubble as the message they're writing will be.
+  const typingGap = messages?.[0]?.fromMe ? space(2.5) : 3;
   // Opening the chat, your partner typing or coming in: none of it should build every message again.
   const row = useStable({
     onPress,
@@ -326,7 +374,7 @@ export default function Chat() {
       stopEditing();
       startReply(m);
     },
-    onQuote: jumpTo,
+    onQuote: (id: string) => void jumpTo(id),
     onListen: chat.played,
   });
 
@@ -447,9 +495,15 @@ export default function Chat() {
               inverted
               // Not measured yet: go near it first, then exactly there.
               onScrollToIndexFailed={({ index, averageItemLength }) => {
+                // Looking for one far up: it comes back here on its own until it's there.
+                if (seeking) return list.current?.scrollToEnd({ animated: false });
                 list.current?.scrollToOffset({ offset: index * averageItemLength, animated: true });
                 setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 350);
               }}
+              maxToRenderPerBatch={seeking ? 40 : undefined}
+              updateCellsBatchingPeriod={seeking ? 16 : undefined}
+              onViewableItemsChanged={onVisible}
+              onScrollBeginDrag={() => setSeeking(null)}
               data={messages}
               CellRendererComponentStyle={({ item }) => heightOf(item.id)}
               extraData={heightOf}
@@ -459,15 +513,16 @@ export default function Chat() {
               keyboardDismissMode="interactive"
               onScroll={onScroll}
               scrollEventThrottle={16}
-              onEndReached={() => void chat.loadMore()}
+              onEndReached={() => (seeking ? undefined : void chat.loadMore())}
               onEndReachedThreshold={0.5}
               // Upside down, so this is under the newest message. Further up it would only push things around.
               ListHeaderComponent={
                 <>
-                  <TypingHearts kind="typing" on={chat.partnerDoes === 'typing' && !away} />
-                  <TypingHearts kind="recording" on={chat.partnerDoes === 'recording' && !away} />
+                  <TypingHearts kind="typing" gap={typingGap} on={chat.partnerDoes === 'typing' && !away} />
+                  <TypingHearts kind="recording" gap={typingGap} on={chat.partnerDoes === 'recording' && !away} />
                 </>
               }
+              ListHeaderComponentStyle={s.typing}
               ListFooterComponent={chat.hasMore ? <ActivityIndicator color={colors.rose} style={{ margin: 16 }} /> : undefined}
               renderItem={({ item, index }) => {
                 const older = messages[index + 1];
@@ -480,7 +535,9 @@ export default function Chat() {
                     first={!older || !sameGroup(older, item)}
                     last={!newer || !sameGroup(item, newer)}
                     mark={chat.marks(item)}
+                    partner={name}
                     selected={selected?.id === item.id}
+                    found={found === item.id}
                     animate={chat.isNew(item)}
                     {...row}
                   />
@@ -488,6 +545,15 @@ export default function Chat() {
               }}
             />
           )}
+
+          {seeking ? (
+            <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(160)} style={s.seeking} pointerEvents="none">
+              <View style={s.seekingPill}>
+                <ActivityIndicator color={colors.rose} size="small" />
+                <Text style={s.seekingText}>Going back to it</Text>
+              </View>
+            </Animated.View>
+          ) : null}
 
           {fresh && !selected ? (
             <Animated.View entering={ZoomIn.duration(180)} exiting={ZoomOut.duration(140)} style={s.fresh} pointerEvents="box-none">
@@ -520,6 +586,7 @@ export default function Chat() {
 
         <AnswerBar
           kind={editing ? 'edit' : replyTo ? 'reply' : null}
+          to={replyTo ? (replyTo.fromMe ? 'yourself' : name) : undefined}
           text={(editing ? editing.message.text : replyTo?.text) ?? (replyTo?.voice ? 'Voice message' : 'Photo')}
           onClose={() => (editing ? stopEditing() : setReplyTo(null))}
         />
@@ -563,7 +630,9 @@ type BubbleProps = {
   first: boolean;
   last: boolean;
   mark: Mark;
+  partner: string;
   selected: boolean;
+  found: boolean;
   animate: boolean;
   onPress: (m: ChatMessage) => void;
   onHold: (m: ChatMessage, bubble: ViewRef | null) => void;
@@ -571,6 +640,12 @@ type BubbleProps = {
   onQuote: (id: string) => void;
   onListen: (m: ChatMessage) => void;
 };
+
+/** How long the message you jumped to stays lit: getting there, and a good second to see it. */
+const FOUND_MS = 1500;
+
+/** This many messages up, it's a nice glide. Further, it goes there at once. */
+const NEAR = 40;
 
 const PHOTO_MAX = { width: 220, height: 280 };
 
@@ -580,7 +655,9 @@ const Bubble = memo(function Bubble({
   first,
   last,
   mark,
+  partner,
   selected,
+  found,
   animate,
   onPress,
   onHold,
@@ -608,6 +685,9 @@ const Bubble = memo(function Bubble({
           style={[s.line, { alignItems: mine ? 'flex-end' : 'flex-start', marginTop: first ? space(2.5) : 3 }]}
         >
           {selected ? <Animated.View entering={FadeIn.duration(120)} exiting={FadeOut.duration(120)} style={s.highlight} /> : null}
+          {found && !selected ? (
+            <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(600)} style={s.highlight} />
+          ) : null}
           <View ref={box} collapsable={false} style={s.box}>
             <Pressable
               onPress={() => onPress(m)}
@@ -632,6 +712,11 @@ const Bubble = memo(function Bubble({
                   style={[s.quote, mine ? s.quoteMine : s.quoteTheirs, m.photo && s.quotePhoto]}
                   accessibilityLabel="Go to the message this answers"
                 >
+                  {quote.fromMe || partner ? (
+                    <Text style={s.quoteName} numberOfLines={1}>
+                      {quote.fromMe ? 'You' : partner}
+                    </Text>
+                  ) : null}
                   <Text style={[s.quoteText, tallText(quote.text ?? '', 14)]} numberOfLines={2}>
                     {quote.text ?? (quote.voice ? 'Voice message' : 'Photo')}
                   </Text>
@@ -755,6 +840,18 @@ const s = StyleSheet.create({
     backgroundColor: colors.rose,
     ...shadow.float,
   },
+  seeking: { position: 'absolute', left: 0, right: 0, top: space(3), alignItems: 'center' },
+  seekingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(2),
+    height: 38,
+    paddingHorizontal: space(4),
+    borderRadius: 19,
+    backgroundColor: colors.white,
+    ...shadow.float,
+  },
+  seekingText: { fontSize: 14, fontWeight: '700', color: colors.ink },
   freshText: { fontSize: 14, fontWeight: '800', color: colors.white },
   barSpot: { position: 'absolute' },
   title: { fontSize: 23, fontWeight: '800', color: colors.ink },
@@ -765,6 +862,8 @@ const s = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space(8) },
   emptyTitle: { fontSize: 18, fontWeight: '800', color: colors.ink, marginTop: space(3), marginBottom: space(1) },
   list: { paddingHorizontal: space(4), paddingVertical: space(3) },
+  /** Over the messages, for the little hearts. */
+  typing: { zIndex: 1 },
   day: { alignSelf: 'center', fontSize: 12, fontWeight: '700', color: colors.muted, marginTop: space(5), marginBottom: space(1) },
   line: { maxWidth: '100%' },
   highlight: {
@@ -825,6 +924,7 @@ const s = StyleSheet.create({
   quoteMine: { backgroundColor: 'rgba(255,255,255,0.38)', borderLeftColor: colors.roseDark },
   quoteTheirs: { backgroundColor: colors.cream, borderLeftColor: colors.rose },
   quotePhoto: { margin: 6, marginHorizontal: 6, maxWidth: 208 },
+  quoteName: { fontSize: 12, fontWeight: '800', color: colors.roseDark },
   quoteText: { fontSize: 14, lineHeight: 19, color: colors.ink, opacity: 0.9 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   time: { fontSize: 11 },

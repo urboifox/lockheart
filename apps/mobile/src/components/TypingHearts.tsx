@@ -13,6 +13,7 @@ import Animated, {
 import { HEART, rand, stamp } from '../lib/hearts';
 import { colors } from '../lib/theme';
 
+/** The bubble, and above it room for the hearts that drift away: they float over the last message. */
 const HEIGHT = 58;
 const BUBBLE = { typing: 78, recording: 118, height: 38 };
 const STEP = 18;
@@ -111,7 +112,7 @@ function drawVoice(canvas: SkCanvas, t: number) {
 }
 
 /** Your partner is writing: hearts ride a wave where the message will be. Or talking: then it's their voice. */
-export function TypingHearts({ on, kind }: { on: boolean; kind: 'typing' | 'recording' }) {
+export function TypingHearts({ on, kind, gap }: { on: boolean; kind: 'typing' | 'recording'; gap: number }) {
   const width = BUBBLE[kind];
   const room = useSharedValue(0);
   const pop = useSharedValue(0);
@@ -128,7 +129,7 @@ export function TypingHearts({ on, kind }: { on: boolean; kind: 'typing' | 'reco
     return () => clock.setActive(false);
   }, [on, clock, room, pop]);
 
-  const row = useAnimatedStyle(() => ({ height: HEIGHT * room.get() }));
+  const row = useAnimatedStyle(() => ({ height: (BUBBLE.height + gap) * room.get() }));
   const bubble = useAnimatedStyle(() => ({ opacity: Math.min(1, pop.get() * 1.5), transform: [{ scale: 0.5 + 0.5 * pop.get() }] }));
   const picture = useDerivedValue(() => {
     const now = t.get();
@@ -140,7 +141,7 @@ export function TypingHearts({ on, kind }: { on: boolean; kind: 'typing' | 'reco
   });
   return (
     <Animated.View
-      style={[s.row, row]}
+      style={row}
       accessibilityLabel={!on ? undefined : kind === 'typing' ? 'Typing' : 'Recording a voice message'}
       pointerEvents="none"
     >
@@ -155,7 +156,6 @@ export function TypingHearts({ on, kind }: { on: boolean; kind: 'typing' | 'reco
 }
 
 const s = StyleSheet.create({
-  row: { overflow: 'hidden' },
   // Grows out of its corner, like someone starting to speak.
   spot: { position: 'absolute', left: 0, bottom: 0, height: HEIGHT, transformOrigin: 'left bottom' },
   bubble: {

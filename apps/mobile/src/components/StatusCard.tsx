@@ -1,7 +1,8 @@
 import { STATUSES, type Status, type StatusId } from '@lockheart/shared';
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { ZoomIn } from 'react-native-reanimated';
+import { Pressable, StyleSheet, Text, View, ScrollView, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { FadeInDown, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { formatAgo } from '../lib/format';
 import { STATUS_ICONS, statusLabel } from '../lib/status';
 import { colors, radius, shadow, space } from '../lib/theme';
@@ -62,10 +63,28 @@ function Half({ name, status, empty, onPress, add }: HalfProps) {
   );
 }
 
+/** Your partner says you're together: one tap says it back. */
+export function TogetherToo({ name, onPress }: { name: string; onPress: () => void }) {
+  return (
+    <Animated.View entering={FadeInDown.duration(300)} exiting={FadeOut.duration(180)} style={s.too}>
+      <Image source={STATUS_ICONS.together} style={s.tooIcon} />
+      <Text style={s.tooText} numberOfLines={2}>
+        {name} says you’re together
+      </Text>
+      <Press onPress={onPress} style={s.tooYes} ripple="white" accessibilityRole="button" accessibilityLabel="Together too">
+        <Text style={s.tooYesText}>Me too</Text>
+      </Press>
+    </Animated.View>
+  );
+}
+
 /** Contents of the status sheet. */
 export function StatusPicker({ current, onPick }: { current: StatusId | null; onPick: (id: StatusId | 'clear') => void }) {
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  // Small screens and big letters: the list moves, and there's always some room above the sheet to close it.
   return (
-    <View>
+    <ScrollView style={{ maxHeight: height - insets.top - insets.bottom - space(24) }} showsVerticalScrollIndicator={false} bounces={false}>
       <Text style={s.sheetTitle}>How are you?</Text>
       {(['feeling', 'doing'] as const).map((kind) => (
         <View key={kind}>
@@ -97,13 +116,22 @@ export function StatusPicker({ current, onPick }: { current: StatusId | null; on
           <Text style={s.clearText}>Clear my status</Text>
         </Pressable>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
   card: { flexDirection: 'row', marginTop: space(2.5), backgroundColor: colors.white, borderRadius: radius.lg, ...shadow.card },
-  half: { flex: 1, borderRadius: radius.lg, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', gap: space(2), paddingVertical: space(2.5), paddingHorizontal: space(3) },
+  half: {
+    flex: 1,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(2),
+    paddingVertical: space(2.5),
+    paddingHorizontal: space(3),
+  },
   divider: { width: 1, marginVertical: space(3.5), backgroundColor: colors.line },
   icon: { width: 48, height: 48 },
   blank: {
@@ -120,6 +148,28 @@ const s = StyleSheet.create({
   name: { fontSize: 12, color: colors.muted },
   label: { fontSize: 15, fontWeight: '800', color: colors.ink, marginTop: 1 },
   labelEmpty: { fontWeight: '600', color: colors.muted },
+  too: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(2),
+    marginTop: space(2.5),
+    paddingVertical: space(2),
+    paddingLeft: space(3),
+    paddingRight: space(2),
+    backgroundColor: colors.blush,
+    borderRadius: radius.lg,
+  },
+  tooIcon: { width: 36, height: 36 },
+  tooText: { flex: 1, fontSize: 14, fontWeight: '700', color: colors.ink },
+  tooYes: {
+    overflow: 'hidden',
+    height: 38,
+    borderRadius: 19,
+    paddingHorizontal: space(4),
+    justifyContent: 'center',
+    backgroundColor: colors.rose,
+  },
+  tooYesText: { fontSize: 14, fontWeight: '800', color: colors.white },
   sheetTitle: { fontSize: 20, fontWeight: '800', color: colors.ink },
   section: { fontSize: 13, fontWeight: '700', color: colors.muted, marginTop: space(4), marginBottom: space(1.5) },
   grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: space(1) },

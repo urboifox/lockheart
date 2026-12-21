@@ -31,6 +31,8 @@ const sentSound = () => {
   if (canVoice) void (require('./sent-sound') as typeof import('./sent-sound')).playSent();
 };
 
+/** Going back to an old message: as many at once as the server gives. */
+const BIG_PAGE = 100;
 /** This long without a letter and you're not typing anymore. */
 const TYPING_STOP_MS = 4000;
 
@@ -275,6 +277,37 @@ export function useChat() {
     }
   };
 
+  /** Where older ones start. Opened without a connection there's no cursor yet: from the oldest one on the phone. */
+  const olderFrom = useRef<string | null>(null);
+  useEffect(() => {
+    olderFrom.current = cursor ?? items?.at(-1)?.id ?? null;
+  }, [cursor, items]);
+  /** Loads older messages until this one is there. False if it isn't anywhere; throws without a connection. */
+  const loadUntil = async (id: string): Promise<boolean> => {
+    while (loadingMore.current) await new Promise((done) => setTimeout(done, 60));
+    loadingMore.current = true;
+    const older: ChatMessage[] = [];
+    let before = olderFrom.current;
+    try {
+      while (before && !older.some((m) => m.id === id)) {
+        const page = await api.messages({ before, limit: BIG_PAGE });
+        older.push(...page.items);
+        before = page.nextCursor;
+      }
+    } finally {
+      // What did arrive stays, even if the connection broke halfway.
+      if (older.length) {
+        setItems((prev) => {
+          const known = new Set(prev?.map((m) => m.id));
+          return [...(prev ?? []), ...older.filter((m) => !known.has(m.id))];
+        });
+        setCursor(before);
+      }
+      loadingMore.current = false;
+    }
+    return older.some((m) => m.id === id);
+  };
+
   const deliver = (msg: ChatMessage) => {
     const send = async () => {
       try {
@@ -433,6 +466,7 @@ export function useChat() {
     error,
     hasMore: !!cursor,
     loadMore,
+    loadUntil,
     sendText,
     sendPhotos,
     sendVoice,

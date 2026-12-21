@@ -2,6 +2,7 @@ import { Canvas, createPicture, Picture, Skia, PaintStyle, StrokeCap, StrokeJoin
 import { JAR_SHAKE_MS } from '@lockheart/shared';
 import { useEffect, useMemo } from 'react';
 import { SensorType, useAnimatedSensor, useDerivedValue, useFrameCallback, useSharedValue } from 'react-native-reanimated';
+import Tilt from '../../modules/tilt';
 import { HEART, rand, stamp } from '../lib/hearts';
 
 const PINKS = ['#E8456B', '#F27A95', '#F7A9BA', '#C7304F', '#FF8FA8', '#FFC2CE'];
@@ -47,12 +48,92 @@ const fly = (a: number[]) => {
   }
 };
 
+/** Every heart one step further: `gx`, `gy` how things fall, `kick` how hard it's shaken, `h` how long the step is in 60ths of a second. */
+const roll = (a: number[], gx: number, gy: number, kick: number, time: number, h: number, rounds: number) => {
+  'worklet';
+  const n = a.length / 4;
+  for (let i = 0; i < n; i++) {
+    const j = i * 4;
+    const x = a[j]!;
+    const y = a[j + 1]!;
+    // Shaking throws them around a bit, all differently.
+    a[j] = x + (x - a[j + 2]!) * 0.965 + gx * h * h + kick * h * 1.5 * Math.sin(time * 34 + rand(i) * 2);
+    a[j + 1] = y + (y - a[j + 3]!) * 0.965 + gy * h * h - kick * h * 1.9 * Math.max(0, Math.sin(time * 27 + rand(i + 4) * 7));
+    a[j + 2] = x;
+    a[j + 3] = y;
+  }
+  // Only neighbours from top to bottom are compared, so 100 hearts stay light.
+  const order: number[] = [];
+  for (let i = 0; i < n; i++) order.push(i);
+  order.sort((p, q) => a[p * 4 + 1]! - a[q * 4 + 1]!);
+  for (let round = 0; round < rounds; round++) {
+    for (let p = 0; p < n; p++) {
+      const i = order[p]! * 4;
+      for (let q = p + 1; q < n; q++) {
+        const k = order[q]! * 4;
+        const dy = a[k + 1]! - a[i + 1]!;
+        if (dy > 2 * R + 6) break;
+        const dx = a[k]! - a[i]!;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= 4 * R * R) continue;
+        const d = Math.sqrt(d2) || 0.01;
+        const push = ((2 * R - d) / d) * 0.5;
+        a[i] = a[i]! - dx * push;
+        a[i + 1] = a[i + 1]! - dy * push;
+        a[k] = a[k]! + dx * push;
+        a[k + 1] = a[k + 1]! + dy * push;
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const j = i * 4;
+      let x = Math.max(BOX.left + R, Math.min(BOX.right - R, a[j]!));
+      let y = Math.max(BOX.top + R, Math.min(BOX.bottom - R, a[j + 1]!));
+      const cx = x < BOX.left + BOX.corner ? BOX.left + BOX.corner : x > BOX.right - BOX.corner ? BOX.right - BOX.corner : x;
+      const cy = y > BOX.bottom - BOX.corner ? BOX.bottom - BOX.corner : y < BOX.top + BOX.corner ? BOX.top + BOX.corner : y;
+      const d = Math.hypot(x - cx, y - cy);
+      const most = BOX.corner - R;
+      if (cx !== x && cy !== y && d > most) {
+        x = cx + ((x - cx) / d) * most;
+        y = cy + ((y - cy) / d) * most;
+      }
+      a[j] = x;
+      a[j + 1] = y;
+    }
+  }
+};
+
+/** Lying still: after this many frames in which none moved further than this, nothing is worked out or drawn anymore. */
+const CALM_FRAMES = 30;
+const CALM_MOVE = 1;
+/** Tilting it this much (in m/s²) wakes them up. */
+const WAKE = 0.4;
+
+const moved = (before: number[], a: number[]) => {
+  'worklet';
+  if (before.length !== a.length) return true;
+  for (let j = 0; j < a.length; j += 4) if (Math.hypot(a[j]! - before[j]!, a[j + 1]! - before[j + 1]!) > CALM_MOVE) return true;
+  return false;
+};
+
 /**
  * A glass jar of hearts that roll when you tilt the phone. `open`: the lid flies off and they jump out.
  * `shake`: a little while one of you waits, or harder and harder until it pops.
  */
 export function JarHearts({ count, open, shake = 'no' }: { count: number; open: boolean; shake?: 'no' | 'little' | 'harder' }) {
   const gravity = useAnimatedSensor(SensorType.GRAVITY, { interval: 32 });
+  // Phones without a gyroscope have no gravity sensor, and it stays at zero. There the accelerometer says it.
+  const tilt = useSharedValue({ x: 0, y: 0 });
+  useEffect(() => {
+    let listening: { remove: () => void } | undefined;
+    const timer = setTimeout(() => {
+      const { x, y, z } = gravity.sensor.get();
+      if (x === 0 && y === 0 && z === 0) listening = Tilt?.addListener('onTilt', (pull) => tilt.set(pull));
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      listening?.remove();
+    };
+  }, [gravity, tilt]);
   // x, y and the place a moment before (its speed), four numbers per heart.
   const start = useMemo(() => {
     const a: number[] = [];
@@ -69,6 +150,14 @@ export function JarHearts({ count, open, shake = 'no' }: { count: number; open: 
   // How hard it shakes, 0 to 1, and how the jar stands because of it.
   const force = useSharedValue(0);
   const clock = useSharedValue(0);
+  /** Where they were a moment ago, and how it was held when they came to rest. */
+  const calm = useSharedValue<{ frames: number; rest: boolean; from: number[]; x: number; y: number }>({
+    frames: 0,
+    rest: false,
+    from: [],
+    x: 0,
+    y: 0,
+  });
 
   const loop = useFrameCallback((frame) => {
     'worklet';
@@ -76,8 +165,13 @@ export function JarHearts({ count, open, shake = 'no' }: { count: number; open: 
     if (open) popped.set(popped.get() + dt / 60);
     // All gone: nothing left to move.
     if (open && popped.get() > 2) return;
+    const own = gravity.sensor.get();
+    const g = own.x === 0 && own.y === 0 ? tilt.get() : own;
+    // At rest until you tilt it. Nothing may be set before this, or it's drawn again.
+    const c = calm.get();
+    const still = !open && shake === 'no' && force.get() === 0;
+    if (still && c.rest && Math.hypot(g.x - c.x, g.y - c.y) < WAKE) return;
     const a = body.get().slice();
-    const n = a.length / 4;
     clock.set(clock.get() + dt / 60);
     const now = force.get();
     if (open || shake === 'no') force.set(Math.max(0, now - dt * 0.06));
@@ -88,60 +182,16 @@ export function JarHearts({ count, open, shake = 'no' }: { count: number; open: 
       body.set(a);
       return;
     }
-    const g = gravity.sensor.get();
     // Reanimated reports where the pull goes: held upright, y is about -9.8.
     // Lying flat there's hardly any pull to a side; keep a little downwards so they never float.
-    const gx = g.x * 0.045 * dt * dt;
-    const gy = (g.x === 0 && g.y === 0 ? 9.8 : Math.abs(g.y) < 1.5 && Math.abs(g.x) < 1.5 ? 1.5 : -g.y) * 0.045 * dt * dt;
-    for (let i = 0; i < n; i++) {
-      const j = i * 4;
-      const x = a[j]!;
-      const y = a[j + 1]!;
-      // Shaking throws them around a bit, all differently.
-      const kick = now * now * dt;
-      a[j] = x + (x - a[j + 2]!) * 0.965 + gx + kick * 1.5 * Math.sin(clock.get() * 34 + rand(i) * 2);
-      a[j + 1] = y + (y - a[j + 3]!) * 0.965 + gy - kick * 1.9 * Math.max(0, Math.sin(clock.get() * 27 + rand(i + 4) * 7));
-      a[j + 2] = x;
-      a[j + 3] = y;
-    }
-    // Only neighbours from top to bottom are compared, so 100 hearts stay light.
-    const order: number[] = [];
-    for (let i = 0; i < n; i++) order.push(i);
-    order.sort((p, q) => a[p * 4 + 1]! - a[q * 4 + 1]!);
-    for (let round = 0; round < 3; round++) {
-      for (let p = 0; p < n; p++) {
-        const i = order[p]! * 4;
-        for (let q = p + 1; q < n; q++) {
-          const k = order[q]! * 4;
-          const dy = a[k + 1]! - a[i + 1]!;
-          if (dy > 2 * R + 6) break;
-          const dx = a[k]! - a[i]!;
-          const d2 = dx * dx + dy * dy;
-          if (d2 >= 4 * R * R) continue;
-          const d = Math.sqrt(d2) || 0.01;
-          const push = ((2 * R - d) / d) * 0.5;
-          a[i] = a[i]! - dx * push;
-          a[i + 1] = a[i + 1]! - dy * push;
-          a[k] = a[k]! + dx * push;
-          a[k + 1] = a[k + 1]! + dy * push;
-        }
-      }
-      for (let i = 0; i < n; i++) {
-        const j = i * 4;
-        let x = Math.max(BOX.left + R, Math.min(BOX.right - R, a[j]!));
-        let y = Math.max(BOX.top + R, Math.min(BOX.bottom - R, a[j + 1]!));
-        const cx = x < BOX.left + BOX.corner ? BOX.left + BOX.corner : x > BOX.right - BOX.corner ? BOX.right - BOX.corner : x;
-        const cy = y > BOX.bottom - BOX.corner ? BOX.bottom - BOX.corner : y < BOX.top + BOX.corner ? BOX.top + BOX.corner : y;
-        const d = Math.hypot(x - cx, y - cy);
-        const most = BOX.corner - R;
-        if (cx !== x && cy !== y && d > most) {
-          x = cx + ((x - cx) / d) * most;
-          y = cy + ((y - cy) / d) * most;
-        }
-        a[j] = x;
-        a[j + 1] = y;
-      }
-    }
+    const gx = g.x * 0.045;
+    const gy = (g.x === 0 && g.y === 0 ? 9.8 : Math.abs(g.y) < 1.5 && Math.abs(g.x) < 1.5 ? 1.5 : -g.y) * 0.045;
+    // Slow phones take two small steps for one: in a big one the hearts of a full jar throw each other around.
+    const steps = dt > 1.3 ? 2 : 1;
+    for (let k = 0; k < steps; k++) roll(a, gx, gy, now * now, clock.get(), dt / steps, steps === 2 ? 2 : 3);
+    if (!still || c.rest) calm.set({ frames: 0, rest: false, from: a, x: 0, y: 0 });
+    else if (c.frames < CALM_FRAMES) calm.set({ ...c, frames: c.frames + 1 });
+    else calm.set({ frames: 0, rest: !moved(c.from, a), from: a, x: g.x, y: g.y });
     body.set(a);
   }, true);
   useEffect(() => () => loop.setActive(false), [loop]);

@@ -33,7 +33,8 @@ function ready() {
 
 export function pictureOnPhone(p: Picture): string | null {
   const file = fileOf(p);
-  return file.exists ? file.uri : null;
+  // Empty: the phone went off before it was written down. Then it's loaded again.
+  return file.exists && file.size > 0 ? file.uri : null;
 }
 
 async function keep(p: Picture, bytes: Uint8Array): Promise<string> {
@@ -175,6 +176,5 @@ export async function packPicture(
 
 /** Your own picture, kept under its name instead of being downloaded again. */
 export async function keepPicture(p: Picture, uri: string) {
-  const file = fileOf(p);
-  if (!file.exists) await keep(p, await new File(uri).bytes());
+  if (!pictureOnPhone(p)) await keep(p, await new File(uri).bytes());
 }

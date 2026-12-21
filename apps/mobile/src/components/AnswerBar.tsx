@@ -7,16 +7,18 @@ import { Icon } from './Icon';
 type Props = {
   /** What you're answering or changing; null and it slides away. */
   kind: 'reply' | 'edit' | null;
+  /** Whose message you answer: "yourself" or a name. */
+  to?: string;
   text: string;
   disabled?: boolean;
   onClose: () => void;
 };
 
 /** Above the box you write in. Slides up from behind it, and back down when you're done. */
-export function AnswerBar({ kind, text, disabled, onClose }: Props) {
+export function AnswerBar({ kind, to, text, disabled, onClose }: Props) {
   // What it said last, for while it slides away.
-  const [last, setLast] = useState({ kind, text });
-  if (kind && (last.kind !== kind || last.text !== text)) setLast({ kind, text });
+  const [last, setLast] = useState({ kind, to, text });
+  if (kind && (last.kind !== kind || last.to !== to || last.text !== text)) setLast({ kind, to, text });
   const [height, setHeight] = useState(60);
   const open = useSharedValue(0);
   useEffect(() => {
@@ -30,7 +32,9 @@ export function AnswerBar({ kind, text, disabled, onClose }: Props) {
         <View style={s.bar}>
           {edit ? <Icon name="pencil" size={18} color={colors.rose} /> : <View style={s.line} />}
           <View style={{ flex: 1 }}>
-            <Text style={s.name}>{edit ? 'Edit message' : 'Reply'}</Text>
+            <Text style={s.name} numberOfLines={1}>
+              {edit ? 'Edit message' : last.to ? `Replying to ${last.to}` : 'Reply'}
+            </Text>
             <Text style={s.text} numberOfLines={1}>
               {last.text}
             </Text>

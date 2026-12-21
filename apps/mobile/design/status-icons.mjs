@@ -1,4 +1,4 @@
-// Draws the status characters: one heart, sixteen moods. Run: node design/status-icons.mjs
+// Draws the status characters: one heart, many moods. Run: node design/status-icons.mjs
 // Writes assets/status/<id>.png (and a contact sheet to the path given as the first argument).
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,18 @@ const ICONS = {
   // Shown as "Playing"; it keeps its first id so phones with an older version still know it.
   watching: body() + cheeks + eyes + smile + shape('M38 77H82Q94 77 97 89L101 103Q103 113 94 113Q88 113 84 107L81 103H39L36 107Q32 113 26 113Q17 113 19 103L23 89Q26 77 38 77Z', C.white) + line('M38 77H82Q94 77 97 89L101 103Q103 113 94 113Q88 113 84 107L81 103H39L36 107Q32 113 26 113Q17 113 19 103L23 89Q26 77 38 77Z', 4) + line('M42 84V96M36 90H48', 4.5) + `<circle cx="74" cy="94" r="3.600" fill="${C.rose}"/><circle cx="83" cy="86" r="3.600" fill="${C.gold}"/>` + line('M57 90H63', 3.5, C.soft),
   driving: `<g transform="translate(13 -2) scale(.78)">${body()}${cheeks}${eyes}${smile}</g>` + shape('M12 92Q12 76 28 74H92Q108 76 108 92V100H12Z', C.gold) + line('M12 92Q12 76 28 74H92Q108 76 108 92V100H12Z', 4) + `<circle cx="33" cy="101" r="9.500" fill="${C.ink}"/><circle cx="87" cy="101" r="9.500" fill="${C.ink}"/><circle cx="33" cy="101" r="3.500" fill="#fff"/><circle cx="87" cy="101" r="3.500" fill="#fff"/>` + line('M50 86H70', 4),
+  // Two of them cheek to cheek, one little heart above.
+  together: `<g transform="translate(-10 22) rotate(-9 36 40) scale(.72)">${body()}${cheeks}${shut}${smile}</g><g transform="translate(47 22) rotate(9 40 40) scale(.72)">${body(C.soft)}${cheeks}${shut}${smile}</g>` + mini(60, 15, 0.22, C.rose),
+  cooking: body() + cheeks + eyes + smile + shape('M36 30Q22 27 25 14Q29 3 42 6Q48 -2 60 -2Q72 -2 78 6Q91 3 95 14Q98 27 84 30V38H36Z', C.white) + line('M36 30Q22 27 25 14Q29 3 42 6Q48 -2 60 -2Q72 -2 78 6Q91 3 95 14Q98 27 84 30V38H36ZM50 28V22M60 28V20M70 28V22', 4) + shape('M24 86H78Q77 107 62 107H40Q25 107 24 86Z', C.gold) + line('M24 86H78Q77 107 62 107H40Q25 107 24 86ZM78 90H104', 4),
+  break: body() + cheeks + shut + smile + shape('M34 80H82V94Q82 109 67 109H49Q34 109 34 94Z', C.white) + line('M34 80H82V94Q82 109 67 109H49Q34 109 34 94ZM82 85H88Q96 85 96 92Q96 99 88 99H82', 4) + mini(58, 95, 0.14, C.rose) + line('M100 74Q95 68 100 62Q105 56 100 50M111 72Q107 67 111 62Q115 57 111 52', 3.5, C.pale),
+  selfcare: body() + shape('M27 48C27 36 38 33 60 38C82 33 93 36 93 48C93 68 74 82 60 88C46 82 27 68 27 48Z', C.mint) + `<circle cx="45" cy="52" r="9.500" fill="#E9F6D8" stroke="#6FA668" stroke-width="3.500"/><circle cx="75" cy="52" r="9.500" fill="#E9F6D8" stroke="#6FA668" stroke-width="3.500"/><g fill="#8FBF7F"><circle cx="45" cy="48.500" r="1.400"/><circle cx="42" cy="54" r="1.400"/><circle cx="48" cy="54" r="1.400"/><circle cx="75" cy="48.500" r="1.400"/><circle cx="72" cy="54" r="1.400"/><circle cx="78" cy="54" r="1.400"/></g>` + smile + spark(108, 20, 10) + spark(14, 90, 8),
+  // Arms wide open.
+  hug: line('M24 66Q8 62 3 44', 7) + line('M96 66Q112 62 117 44', 7) + body() + cheeks + line('M39 45L47 41', 3.5) + line('M81 45L73 41', 3.5) + `<circle cx="46" cy="54" r="5.500" fill="${C.ink}"/><circle cx="74" cy="54" r="5.500" fill="${C.ink}"/><circle cx="48" cy="51.700" r="2" fill="#fff"/><circle cx="76" cy="51.700" r="2" fill="#fff"/>` + line('M54 66Q60 71 66 66') + mini(18, 16, 0.14, C.pale) + mini(102, 14, 0.18, C.soft),
+  bored: body(C.soft) + cheeks + `<circle cx="46" cy="54" r="6" fill="#fff"/><circle cx="74" cy="54" r="6" fill="#fff"/><circle cx="48.500" cy="51.500" r="3.200" fill="${C.ink}"/><circle cx="76.500" cy="51.500" r="3.200" fill="${C.ink}"/>` + line('M39 48H53M67 48H81', 4) + line('M53 71L67 68') + `<circle cx="95" cy="23" r="3.200" fill="${C.soft}"/><circle cx="105" cy="18" r="3.200" fill="${C.soft}"/><circle cx="115" cy="13" r="3.200" fill="${C.soft}"/>`,
+  // A blanket over its head, held together in front.
+  cozy: shape('M60 4Q108 6 110 56Q111 88 116 108H4Q9 88 10 56Q12 6 60 4Z', C.gold) + line('M60 4Q108 6 110 56Q111 88 116 108H4Q9 88 10 56Q12 6 60 4Z', 4) + `<g transform="translate(9 9) scale(.85)">${body()}${cheeks}${shut}${line('M55 66Q60 70 65 66')}</g>` + shape('M12 74Q34 90 60 88Q86 90 108 74Q111 92 116 108H4Q9 92 12 74Z', C.gold) + line('M12 74Q34 90 60 88Q86 90 108 74M60 88V108', 4) + line('M29 98V101M43 101V104M77 101V104M91 98V101', 4, C.white),
+  // Hearts for eyes.
+  inlove: body() + cheeks + mini(44, 52, 0.22, C.white) + mini(76, 52, 0.22, C.white) + open + mini(104, 20, 0.24, C.soft) + mini(14, 24, 0.17, C.pale) + mini(110, 86, 0.14, C.pale),
 };
 
 const out = fileURLToPath(new URL('../assets/status/', import.meta.url));
@@ -54,4 +66,4 @@ for (const [id, art] of Object.entries(ICONS)) {
   tiles.push({ input: await sharp(png).resize(150, 150).toBuffer(), left: 15 + (i % 8) * 180, top: 15 + Math.floor(i / 8) * 180 });
   i++;
 }
-if (process.argv[2]) await sharp({ create: { width: 1440, height: 360, channels: 3, background: '#FFF7F8' } }).composite(tiles).png().toFile(process.argv[2]);
+if (process.argv[2]) await sharp({ create: { width: 1440, height: 180 * Math.ceil(tiles.length / 8), channels: 3, background: '#FFF7F8' } }).composite(tiles).png().toFile(process.argv[2]);

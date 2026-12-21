@@ -81,6 +81,7 @@ half4 main(float2 p) {
   float alpha = pow(sum, 0.85) * 0.96 * smoothstep(0.004, 0.05, sum);
   // Glitter lies where it's warm, thicker in the middle.
   float lit = smoothstep(0.03, 0.42, sum);
+  if (lit <= 0.0) return half4(half3(warm * alpha), half(alpha));
   float g = min(1.0, grains(p, 4.0, 0.3 + 0.65 * lit) * 0.8 + grains(p + 40.0, 7.0, 0.3 + 0.6 * lit) + glint(p, 24.0, 0.3 + 0.4 * lit + 0.3 * meet)) * lit;
   float3 c = mix(warm * alpha, mix(float3(1.0), float3(1.0, 0.93, 0.80), hash(floor(p / 9.0))), g);
   return half4(half3(c), half(mix(alpha, 1.0, g)));
@@ -260,20 +261,63 @@ export function useWarmth() {
 
 type Warmth = Pick<ReturnType<typeof useWarmth>, 't' | 'blobs' | 'embers' | 'bits'>;
 
+const STRIP = 16;
+/** The place all glows cover together, as flat pieces that don't overlap: x, y, width, height. Five numbers per glow, see `spots`. */
+export function warmStrips(spots: number[]): [number, number, number, number][] {
+  'worklet';
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (let i = 0; i < spots.length; i += 5) {
+    const down = Math.abs(spots[i + 3]!) + spots[i + 4]!;
+    top = Math.min(top, spots[i + 1]! - down);
+    bottom = Math.max(bottom, spots[i + 1]! + down);
+  }
+  const out: [number, number, number, number][] = [];
+  for (let y = Math.floor(top / STRIP) * STRIP; y < bottom; y += STRIP) {
+    const parts: [number, number][] = [];
+    for (let i = 0; i < spots.length; i += 5) {
+      const [x, my, ax, ay, reach] = [spots[i]!, spots[i + 1]!, spots[i + 2]!, spots[i + 3]!, spots[i + 4]!];
+      // The part of its length that this strip is in reach of.
+      let from = -1;
+      let to = 1;
+      if (Math.abs(ay) > 0.01) {
+        const p = (y - reach - my) / ay;
+        const q = (y + STRIP + reach - my) / ay;
+        from = Math.max(-1, Math.min(p, q));
+        to = Math.min(1, Math.max(p, q));
+      } else if (my < y - reach || my > y + STRIP + reach) continue;
+      if (from >= to) continue;
+      const [a, b] = [my + from * ay, my + to * ay];
+      const away = Math.max(0, y - Math.max(a, b), Math.min(a, b) - y - STRIP);
+      const half = Math.sqrt(Math.max(0, reach * reach - away * away));
+      const [l, r] = [x + from * ax, x + to * ax];
+      parts.push([Math.min(l, r) - half, Math.max(l, r) + half]);
+    }
+    parts.sort((a, b) => a[0] - b[0]);
+    let last: [number, number] | null = null;
+    for (const part of parts) {
+      if (last && part[0] <= last[1]) last[1] = Math.max(last[1], part[1]);
+      else {
+        if (last) out.push([last[0], y, last[1] - last[0], STRIP]);
+        last = part;
+      }
+    }
+    if (last) out.push([last[0], y, last[1] - last[0], STRIP]);
+  }
+  return out;
+}
+
 function drawGlow(canvas: SkCanvas, t: number, blobs: Blob[], embers: Ember[]) {
   'worklet';
   const a: number[] = [];
   const b: number[] = [];
-  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  // Each one's middle, its half length across and down, and how far it reaches.
+  const spots: number[] = [];
   const add = (l: Look, r: number, warm: number, who: number) => {
     if (a.length >= SLOTS * 4 || warm <= 0) return;
     a.push(l.x, l.y, r, l.len);
     b.push(Math.cos(l.ang), Math.sin(l.ang), warm, who);
-    const reach = l.len + r * 1.75 + 14;
-    left = Math.min(left, l.x - reach);
-    top = Math.min(top, l.y - reach);
-    right = Math.max(right, l.x + reach);
-    bottom = Math.max(bottom, l.y + reach);
+    spots.push(l.x, l.y, l.len * Math.cos(l.ang), l.len * Math.sin(l.ang), r * 1.75 + 14);
   };
   // It starts small and spreads while you hold.
   for (const o of blobs)
@@ -286,8 +330,10 @@ function drawGlow(canvas: SkCanvas, t: number, blobs: Blob[], embers: Ember[]) {
   }
   const paint = Skia.Paint();
   paint.setShader(GLOW.makeShader([t, ...a, ...b]));
-  // Only where something is warm: the shader is too much work for a whole screen.
-  canvas.drawRect(Skia.XYWHRect(left, top, right - left, bottom - top), paint);
+  // Only where something is warm: the shader is too much work for a whole screen, or for what lies between two fingers.
+  // Without smooth edges, so no dot is painted twice where two pieces touch.
+  paint.setAntiAlias(false);
+  for (const [x, y, w, h] of warmStrips(spots)) canvas.drawRect(Skia.XYWHRect(x, y, w, h), paint);
 }
 
 /** Little four-pointed stars and dots of light. */

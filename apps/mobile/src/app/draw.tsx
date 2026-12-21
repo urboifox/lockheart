@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDialog } from '../components/Dialog';
 import { DrawingCanvas, type CanvasMode, type Tool } from '../components/DrawingCanvas';
 import { Icon, type IconName } from '../components/Icon';
-import { TextBorder } from '../components/OutlinedText';
+import { UNSEEN, Words } from '../components/Words';
 import { Reveal } from '../components/Reveal';
 import { TimeSheet } from '../components/TimeSheet';
 import { IconButton } from '../components/ui';
@@ -37,10 +37,8 @@ import {
   newTextLayer,
   PALETTE,
   retext,
+  sizeFor,
   SIZES,
-  TEXT_SIZE,
-  textFont,
-  textOutline,
   type Layer,
   type Stroke,
 } from '../lib/drawing';
@@ -262,7 +260,9 @@ export default function Draw() {
       [
         { label: 'Tonight at midnight', value: 'midnight', icon: 'moon-outline' },
         { label: 'Tomorrow at 9 in the morning', value: 'morning', icon: 'sunny-outline' },
-        ...(special ? [{ label: `On the day: ${countdown?.label || 'our countdown'}`, value: 'special' as const, icon: 'heart-outline' as const }] : []),
+        ...(special
+          ? [{ label: `On the day: ${countdown?.label || 'our countdown'}`, value: 'special' as const, icon: 'heart-outline' as const }]
+          : []),
         { label: 'Pick a day and time', value: 'pick', icon: 'calendar-outline' },
       ],
       `It stays a secret until then. After that it lands on ${partnerName ?? 'your love'}’s lock screen.`,
@@ -323,8 +323,7 @@ export default function Draw() {
   const dotColor = erase ? colors.muted : color === '#FFFFFF' ? colors.line : color;
 
   // Long lines get smaller while typing, so the whole text (and its border) always fits.
-  const typingWidth = editing?.value ? textFont().measureText(editing.value).width / TEXT_SIZE : 1;
-  const typingSize = Math.min(34, (window.width - 72) / typingWidth);
+  const typingSize = sizeFor(editing?.value ?? '', window.width - 72, 34);
 
   const history = (
     <View style={s.history}>
@@ -529,7 +528,11 @@ export default function Draw() {
               hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel="Open later"
-              style={({ pressed }) => [s.later, (!hasContent || sending) && { opacity: 0.5 }, { transform: [{ scale: pressed ? 0.92 : 1 }] }]}
+              style={({ pressed }) => [
+                s.later,
+                (!hasContent || sending) && { opacity: 0.5 },
+                { transform: [{ scale: pressed ? 0.92 : 1 }] },
+              ]}
             >
               <Icon name="time-outline" size={22} color={colors.roseDark} />
             </Pressable>
@@ -568,14 +571,7 @@ export default function Draw() {
             </Pressable>
           </View>
           <View>
-            {editing.border && editing.value ? (
-              <TextBorder
-                text={editing.value}
-                color={textOutline(editing.color)}
-                width={typingSize * 0.07}
-                style={[s.textInput, { fontSize: typingSize }]}
-              />
-            ) : null}
+            {editing.value ? <Words text={editing.value} color={editing.color} border={editing.border} size={typingSize} /> : null}
             <TextInput
               {...pinkCaret}
               autoFocus
@@ -586,7 +582,7 @@ export default function Draw() {
               placeholder="Write something sweet"
               placeholderTextColor="rgba(255,255,255,0.55)"
               returnKeyType="done"
-              style={[s.textInput, { fontSize: typingSize, color: editing.color }]}
+              style={[s.textInput, { fontSize: typingSize, color: UNSEEN }]}
             />
           </View>
           <View style={s.textColors}>
@@ -613,9 +609,8 @@ export default function Draw() {
             accessibilityLabel="Text border"
             style={({ pressed }) => [s.borderBtn, editing.border && s.borderOn, { transform: [{ scale: pressed ? 0.95 : 1 }] }]}
           >
-            <View>
-              {editing.border ? <TextBorder text="A" color={colors.ink} width={1.8} style={s.borderLetter} /> : null}
-              <Text style={[s.borderLetter, { color: colors.white }]}>A</Text>
+            <View style={s.borderLetter}>
+              <Words text="A" color={colors.white} border={editing.border} size={22} />
             </View>
             <Text style={[s.borderText, editing.border && { color: colors.ink }]}>{editing.border ? 'Border on' : 'No border'}</Text>
           </Pressable>
@@ -702,7 +697,7 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.2)',
   },
   borderOn: { backgroundColor: colors.white, ...shadow.float },
-  borderLetter: { fontSize: 22, lineHeight: 28, fontWeight: 'bold' },
+  borderLetter: { width: 18, height: 28 },
   borderText: { color: colors.white, fontSize: 16, fontWeight: '700' },
   textDone: { backgroundColor: colors.rose, borderRadius: radius.pill, paddingHorizontal: 18, height: 38, justifyContent: 'center' },
   textDoneText: { color: '#fff', fontSize: 16, fontWeight: '800' },

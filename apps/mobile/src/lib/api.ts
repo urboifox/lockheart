@@ -254,10 +254,10 @@ export const api = {
   deleteMoment: (id: string) => request(`/moments/${id}`, { method: 'DELETE' }),
 
   /** `read`: whatever comes back is on your screen, so it counts as seen right away. */
-  messages: async (opts: { before?: string; here?: boolean; read?: boolean } = {}) =>
+  messages: async (opts: { before?: string; limit?: number; here?: boolean; read?: boolean } = {}) =>
     openMessages(
       await request<MessagesPage>(
-        `/messages${opts.before ? `?before=${encodeURIComponent(opts.before)}` : opts.here ? `?here=1${opts.read ? '&read=1' : ''}` : ''}`,
+        `/messages${opts.before ? `?before=${encodeURIComponent(opts.before)}${opts.limit ? `&limit=${opts.limit}` : ''}` : opts.here ? `?here=1${opts.read ? '&read=1' : ''}` : ''}`,
       ),
     ),
   sendMessage: async (id: string, text: string, replyTo?: string) =>

@@ -18,6 +18,14 @@ export const STATUS_ICONS: Record<StatusId, number> = {
   studying: require('../../assets/status/studying.png'),
   watching: require('../../assets/status/watching.png'),
   driving: require('../../assets/status/driving.png'),
+  hug: require('../../assets/status/hug.png'),
+  bored: require('../../assets/status/bored.png'),
+  cozy: require('../../assets/status/cozy.png'),
+  inlove: require('../../assets/status/inlove.png'),
+  together: require('../../assets/status/together.png'),
+  cooking: require('../../assets/status/cooking.png'),
+  break: require('../../assets/status/break.png'),
+  selfcare: require('../../assets/status/selfcare.png'),
 };
 
 export const statusLabel = (id: StatusId) => STATUSES.find((s) => s.id === id)?.label ?? '';

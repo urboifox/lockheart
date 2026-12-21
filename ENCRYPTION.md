@@ -1,6 +1,6 @@
 # End-to-end encryption: the plan
 
-Status: built and tested on the emulator on 2026-12-20 (version 1.1.0). Not live yet, and the old chat isn't moved yet.
+Status: live since version 1.1.0.
 
 **Goal:** what the two of you write, say, draw and photograph can only be opened on your two phones. The server, its
 backups, Expo and Google only ever hold scrambled data.

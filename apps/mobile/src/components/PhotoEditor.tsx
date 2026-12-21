@@ -1,6 +1,6 @@
 import type { SkImage } from '@shopify/react-native-skia';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useDrawHistory, type DrawState } from '../lib/draw-history';
 import {
@@ -10,14 +10,14 @@ import {
   newTextLayer,
   PALETTE,
   retext,
-  textOutline,
+  sizeFor,
   type Layer,
   type PhotoLayer,
 } from '../lib/drawing';
 import { colors, pinkCaret, radius } from '../lib/theme';
 import { DrawingCanvas, type Tool } from './DrawingCanvas';
 import { Icon, type IconName } from './Icon';
-import { TextBorder } from './OutlinedText';
+import { UNSEEN, Words } from './Words';
 import { Press } from './Press';
 
 const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
@@ -53,6 +53,7 @@ type Props = {
 /** One photo you can draw and write on. */
 export function PhotoEditor({ image, size, load, onChange, bar, onRotate, onClose, busy, onBusy }: Props) {
   const [start] = useState(load);
+  const window = useWindowDimensions();
   const { doc, past, future, dispatch } = useDrawHistory(start);
   useEffect(() => onChange({ doc, past, future }), [doc, past, future, onChange]);
   const [tool, setTool] = useState<Tool>('pen');
@@ -61,6 +62,8 @@ export function PhotoEditor({ image, size, load, onChange, bar, onRotate, onClos
   const [typing, setTyping] = useState<{ id: string | null; value: string; color: string } | null>(null);
   const [base] = useState(() => photoBase(image, size));
   const drawing = busy && !typing;
+  // Long lines get smaller while typing, so all of it always fits.
+  const typingSize = sizeFor(typing?.value ?? '', window.width - 72, 32);
   const texts = doc.layers.filter((l) => l.kind === 'text');
   const selected = texts.find((l) => l.id === selectedId);
 
@@ -176,7 +179,7 @@ export function PhotoEditor({ image, size, load, onChange, bar, onRotate, onClos
             </Pressable>
           </View>
           <View style={{ marginTop: bar + 40 }}>
-            {typing.value ? <TextBorder text={typing.value} color={textOutline(typing.color)} width={2.2} style={s.typed} /> : null}
+            {typing.value ? <Words text={typing.value} color={typing.color} border size={typingSize} /> : null}
             <TextInput
               {...pinkCaret}
               autoFocus
@@ -187,7 +190,7 @@ export function PhotoEditor({ image, size, load, onChange, bar, onRotate, onClos
               placeholder="Write something sweet"
               placeholderTextColor="rgba(255,255,255,0.55)"
               returnKeyType="done"
-              style={[s.typed, { color: typing.color }]}
+              style={[s.typed, { fontSize: typingSize, color: UNSEEN }]}
             />
           </View>
           <View style={{ marginTop: 14 }}>
