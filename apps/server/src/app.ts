@@ -15,6 +15,7 @@ import { moveRoutes } from './routes/move';
 import { questionRoutes } from './routes/question';
 import { togetherRoutes } from './routes/together';
 import { pageRoutes } from './pages';
+import { Receipts } from './receipts';
 
 export function createApp(deps: Deps) {
   const app = new Hono<HonoEnv>();
@@ -33,6 +34,11 @@ export function createApp(deps: Deps) {
   app.route('/auth', authRoutes(deps));
   app.route('/', pageRoutes(deps.env.PLAY_STORE_URL));
 
+  const chatRooms = new ChatRooms(deps.sql);
+  const receipts = new Receipts(deps.sql, chatRooms);
+  // From the phone's push receiver, which has no session: the code is all it needs.
+  app.post('/arrived/:code', async (c) => ((await receipts.take(c.req.param('code'))) ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)));
+
   // Everything else needs a session (checked once per request).
   const authed = new Hono<HonoEnv>();
   authed.use('*', requireAuth(deps));
@@ -40,8 +46,7 @@ export function createApp(deps: Deps) {
   authed.route('/', meRoutes(deps));
   authed.route('/', keyRoutes(deps));
   authed.route('/', moveRoutes(deps));
-  const chatRooms = new ChatRooms(deps.sql);
-  authed.route('/', togetherRoutes(deps, chatRooms));
+  authed.route('/', togetherRoutes(deps, chatRooms, receipts));
   authed.route('/', questionRoutes(deps));
   const jarRooms = new JarRooms((coupleId) => openJar(deps, coupleId));
   authed.route('/', kissRoutes(deps, jarRooms, chatRooms));

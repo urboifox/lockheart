@@ -1,6 +1,8 @@
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { AppState } from 'react-native';
+import Receipt from '../../modules/receipt';
+import { API_URL } from '../lib/config';
 import { isChatOpen } from '../lib/live';
 import { handlePush } from './handle-push';
 import { parsePushData } from './push-data';
@@ -31,6 +33,8 @@ TaskManager.defineTask<Notifications.NotificationTaskPayload>(BACKGROUND_NOTIFIC
 Notifications.registerTaskAsync(BACKGROUND_NOTIFICATION_TASK).catch((err) =>
   console.warn('[task] register failed', err),
 );
+
+if (API_URL) Receipt?.setServer(API_URL);
 
 // Foreground presentation: show the banner, silently (no sound also means no vibration: use-app-sync buzzes taps itself);
 // never show data-only ones.

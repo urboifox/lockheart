@@ -22,7 +22,7 @@ export async function makeTestApp(opts: { rateLimit?: boolean } = {}) {
   const pusher = new MemoryPusher();
   const mailer = new MemoryMailer();
   const storage = new LocalStorage(dir);
-  const deps = { env, sql, storage, pusher, mailer, limiter: new RateLimiter(opts.rateLimit ?? false) };
+  const deps = { env, sql, storage, pusher, mailer, limiter: new RateLimiter(opts.rateLimit ?? false), askArrivedAfterMs: 150 };
   const app = createApp(deps);
 
   async function req(method: string, path: string, init: { token?: string; json?: unknown; body?: BodyInit } = {}) {

@@ -12,6 +12,8 @@ export type Deps = {
   pusher: Pusher;
   mailer: Mailer;
   limiter: RateLimiter;
+  /** How long a phone gets to say that a message arrived before it's asked. Tests make it short. */
+  askArrivedAfterMs?: number;
 };
 
 export type UserRow = {

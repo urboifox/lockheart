@@ -559,7 +559,8 @@ export type MoveOriginals = { items: { kind: MoveKind; item: string; was: Record
 
 /** Notification channel for chat messages (created by the app). */
 export const CHAT_CHANNEL_ID = 'chat_v1';
-export type ChatPushData = { type: 'chat'; messageId: string };
+/** `receipt`: the phone sends this code back (POST /arrived/:code) as soon as the push reaches it. */
+export type ChatPushData = { type: 'chat'; messageId: string; receipt?: string };
 /** Silent, next to a chat notification: asks the phone to report that messages arrived. */
 /** `voiceId`: it was a voice message, so the phone can fetch it right away. */
 export type ArrivedPushData = { type: 'arrived'; voiceId?: string };

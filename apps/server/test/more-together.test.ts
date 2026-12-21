@@ -1,3 +1,4 @@
+import { REACTIONS } from '@lockheart/shared';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
@@ -21,6 +22,7 @@ function form(fields: Record<string, string>, image?: Buffer) {
   return f;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function withPush() {
   const pair = await t.couple();
   const to = `ExponentPushToken[${randomUUID()}]`;
@@ -187,7 +189,10 @@ describe('chat marks and presence', () => {
     const { a, b, sentToB } = await withPush();
     const id = randomUUID();
     const { createdAt } = (await t.req('POST', '/messages', { token: a.token, json: { id, text: 'Hi' } })).data;
-    expect(sentToB().map((p) => [p.data.type, p.priority, !!p.title])).toEqual([['chat', 'high', true], ['arrived', 'normal', false]]);
+    expect(sentToB().map((p) => [p.data.type, p.priority, !!p.title])).toEqual([['chat', 'high', true]]);
+    // The phone said nothing, so its app is asked to.
+    await sleep(400);
+    expect(sentToB().slice(1).map((p) => [p.data.type, p.priority, !!p.title])).toEqual([['arrived', 'normal', false]]);
     const marks = async () => {
       const { partnerDeliveredAt, partnerReadAt } = (await t.req('GET', '/messages', { token: a.token })).data;
       return [!!partnerDeliveredAt && partnerDeliveredAt >= createdAt, !!partnerReadAt && partnerReadAt >= createdAt];
@@ -204,6 +209,41 @@ describe('chat marks and presence', () => {
     expect((await delivered()) >= next.createdAt).toBe(false);
     await t.req('GET', '/live', { token: b.token });
     expect((await delivered()) >= next.createdAt).toBe(true);
+  });
+
+  it('arrives with the code from the notification, without a login', async () => {
+    const { a, b, sentToB } = await withPush();
+    const say = async (text: string) => (await t.req('POST', '/messages', { token: a.token, json: { id: randomUUID(), text } })).data;
+    const delivered = async () => (await t.req('GET', '/messages', { token: a.token })).data.partnerDeliveredAt;
+    const first = await say('One');
+    const second = await say('Two');
+    const [one, two] = sentToB().map((p) => p.data.receipt as string);
+    expect(one).toMatch(/^[\w-]{24}$/);
+    expect(two).not.toBe(one);
+
+    // Only up to the message it came with, and a late one never takes a check back.
+    expect((await t.req('POST', `/arrived/${one}`)).status).toBe(200);
+    expect(await delivered()).toBe(first.createdAt);
+    expect((await t.req('POST', `/arrived/${two}`)).status).toBe(200);
+    expect((await t.req('POST', `/arrived/${one}`)).status).toBe(200);
+    expect(await delivered()).toBe(second.createdAt);
+    expect((await t.req('POST', `/arrived/${'x'.repeat(24)}`)).status).toBe(404);
+
+    // Nothing left to ask, so the app isn't woken up.
+    await sleep(400);
+    expect(sentToB().map((p) => p.data.type)).toEqual(['chat', 'chat']);
+
+    // A reaction is no message: no code. And after leaving, an old code does nothing.
+    const { id } = (await t.req('POST', '/messages', { token: b.token, json: { id: randomUUID(), text: 'Hey' } })).data;
+    expect((await t.req('PUT', `/messages/${id}/reaction`, { token: a.token, json: { reaction: REACTIONS[0] } })).status).toBe(200);
+    expect(sentToB()).toHaveLength(3);
+    expect(sentToB().at(-1)!.data.receipt).toBeUndefined();
+    await say('Three');
+    const three = sentToB().at(-1)!.data.receipt;
+    await t.req('POST', '/pair/leave', { token: b.token });
+    await t.req('POST', `/arrived/${three}`);
+    const [row] = await t.sql`SELECT couple_id, chat_delivered_at FROM users WHERE id = ${b.user.id}`;
+    expect([row!.couple_id, row!.chat_delivered_at]).toEqual([null, null]);
   });
 
   it('knows when you are both in the chat', async () => {
