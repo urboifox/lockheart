@@ -380,18 +380,18 @@
   place();
   belt.addEventListener('pointerenter', (e) => (hold = e.pointerType === 'mouse'));
   belt.addEventListener('pointerleave', () => (hold = false));
+  let bounce = null;
   belt.addEventListener('click', (e) => {
     const m = e.target.closest('button');
     if (!m) return;
-    belt.querySelectorAll('.on').forEach((o) => o.classList.remove('on'));
-    m.classList.add('on');
+    // Every copy of it: the row can start over at any moment, and then another one is on the screen.
+    for (const o of belt.querySelectorAll('button')) o.classList.toggle('on', o.dataset.notice === m.dataset.notice);
     const r = m.getBoundingClientRect();
     burst(r.left + r.width / 2, r.top + 60, 14, 8, 20);
     $('said').textContent = `Your love ${m.dataset.notice}`;
-    const note = $('note');
-    note.classList.remove('pop');
-    void note.offsetWidth;
-    note.classList.add('pop');
+    // It only bounces, and never fades: pressing quickly would make it flicker.
+    bounce?.cancel();
+    if (!still) bounce = $('note').animate([{ transform: 'none' }, { transform: 'translateY(-10px) scale(1.04)', offset: 0.35 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
   });
 
   // ---------- Touch: the app's own glow (WarmGlow.tsx) and liquid (ChatLiquid.tsx) ----------
@@ -903,4 +903,95 @@ void main() {
     const r = heart.getBoundingClientRect();
     if (on) burst(r.left + 24, r.top + 24, 10, 6, 16);
   });
+
+  // ---------- The board: cards you can move, like in the app ----------
+  {
+    const board = $('board');
+    const cards = [...board.querySelectorAll('.card')];
+    let held = null;
+    let top = 1;
+    const lift = (o) => {
+      held = o;
+      o.card.style.zIndex = ++top;
+      o.card.classList.add('held');
+      if (o.touch) navigator.vibrate?.(12);
+    };
+    const movable = (card) => {
+      const o = { card, x: 0, y: 0 };
+      let from = null;
+      let timer = 0;
+      const drop = () => {
+        clearTimeout(timer);
+        from = null;
+        if (held !== o) return;
+        held = null;
+        card.classList.remove('held');
+        card.style.setProperty('--sway', '0deg');
+      };
+      card.addEventListener('pointerdown', (e) => {
+        if (e.button || held) return;
+        from = { x: e.clientX - o.x, y: e.clientY - o.y, atX: e.clientX, atY: e.clientY, last: e.clientX };
+        o.touch = e.pointerType === 'touch';
+        // A finger has to rest on it first, otherwise it's scrolling the page.
+        if (o.touch) timer = setTimeout(() => lift(o), 220);
+        else lift(o);
+        card.setPointerCapture(e.pointerId);
+      });
+      card.addEventListener('pointermove', (e) => {
+        if (!from) return;
+        if (held !== o) {
+          if (Math.hypot(e.clientX - from.atX, e.clientY - from.atY) > 9) drop();
+          return;
+        }
+        // Its middle stays on the board.
+        const [w, h] = [board.clientWidth, board.clientHeight];
+        const [cx, cy] = [card.offsetLeft + card.offsetWidth / 2, card.offsetTop + card.offsetHeight / 2];
+        o.x = clamp(e.clientX - from.x, -cx, w - cx);
+        o.y = clamp(e.clientY - from.y, -cy, h - cy);
+        card.style.setProperty('--dx', `${o.x}px`);
+        card.style.setProperty('--dy', `${o.y}px`);
+        // It swings on its pin.
+        if (!still) card.style.setProperty('--sway', `${clamp((e.clientX - from.last) * 0.9, -13, 13)}deg`);
+        from.last = e.clientX;
+      });
+      for (const name of ['pointerup', 'pointercancel']) card.addEventListener(name, drop);
+      card.addEventListener('contextmenu', (e) => o.touch && e.preventDefault());
+    };
+    cards.forEach((card, i) => {
+      card.style.setProperty('--n', i);
+      movable(card);
+    });
+    board.addEventListener('touchmove', (e) => held && e.preventDefault(), { passive: false });
+    board.addEventListener('dragstart', (e) => e.preventDefault());
+
+    const titles = ['the day you found us', 'and pressed it again', 'okay, one more'];
+    const tints = ['#FFF1D6', '#F0E8FA', '#FFE4EA'];
+    let added = 0;
+    $('plus').addEventListener('click', (e) => {
+      const n = added++;
+      if (n > 2) return;
+      const card = board.querySelector('.c2').cloneNode(true);
+      const now = new Date();
+      card.className = 'card dated more';
+      card.removeAttribute('style');
+      const shot = card.querySelector('.shot');
+      shot.style.background = tints[n];
+      shot.innerHTML = `<b>${now.getDate()}</b>${now.toLocaleDateString('en', { month: 'long' })}`;
+      card.querySelector('figcaption').textContent = titles[n];
+      card.style.setProperty('--n', 0);
+      card.style.setProperty('--r', `${[-4, 5, -2][n]}deg`);
+      card.style.zIndex = ++top;
+      card.style.setProperty('--off', n);
+      board.append(card);
+      movable(card);
+      const r = card.getBoundingClientRect();
+      setTimeout(() => burst(r.left + r.width / 2, r.top, 16, 8, 20), still ? 0 : 430);
+      if (n === 2) e.currentTarget.classList.add('gone');
+    });
+    new IntersectionObserver((seen, me) => {
+      if (!seen.at(-1).isIntersecting) return;
+      board.classList.add('go');
+      me.disconnect();
+    }, { threshold: 0.3 }).observe(board);
+  }
 }
