@@ -23,7 +23,6 @@
     Lockheart
   </div>
   <h1><span><i>Just</i> <i>the</i> <i>two</i></span> <span><i>of</i> <i>you</i></span></h1>
-  <p class="lead">Draw something and it lands on your partner’s lock screen. Chat, share your mood, and fill a jar of hearts together.</p>
   <div class="cta">{{PLAY}}</div>
   <button class="jar" id="jar" type="button" aria-label="Drop hearts into the jar"><canvas id="c"></canvas></button>
   <svg class="wave w3" viewBox="0 0 2400 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60C200 10 400 10 600 60S1000 110 1200 60S1600 10 1800 60S2200 110 2400 60V400H0Z"/></svg>
@@ -89,9 +88,13 @@
     <div class="chat" id="chat">
       <h2>Talk all day</h2>
       <p class="b a">did you eat?</p>
-      <p class="b me">not yet, come over</p>
+      <p class="b me">not yet</p>
       <p class="b a voice" aria-label="A voice message, 9 seconds"><svg viewBox="0 0 24 24" width="22" aria-hidden="true"><path fill="#E8456B" d="M7 4.5v15l12-7.5z"/></svg><span id="bars" aria-hidden="true"></span>0:09</p>
       <p class="b me">on my way ♡</p>
+      <p class="b a drawn"><svg viewBox="0 0 220 170" role="img" aria-label="A drawing of two steaming bowls of noodles"><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"><path stroke="#E8456B" d="M16 92q43 6 88-1c-2 32-16 52-43 53-28 1-43-20-45-52zM44 145q17 5 35-1"/><path stroke="#E8456B" d="M118 94q42 5 87-2c-1 33-17 53-43 54-28 0-42-21-44-52zM146 147q16 5 33-1"/><path stroke="#FFB84D" d="M28 88c6-16 16-14 19-2 5-17 17-15 20-1 5-14 17-13 22 1M130 90c6-16 16-14 19-2 5-17 17-15 20-1 5-14 17-13 22 1"/><path stroke="#F7A9BA" d="M46 58q-9-10 0-20t0-19M72 58q-9-10 0-20M150 58q-9-10 0-20M176 58q-9-10 0-20t0-19"/><path stroke="#3A1F2A" d="M46 113v5M74 112v5M54 124q7 6 14 0M148 115v5M176 114v5M156 126q7 6 14 0"/></g><path fill="#E8456B" d="M111 62c-9-6-17-13-15-21 2-7 11-8 15 0 4-8 14-7 15 0 2 8-6 15-15 21z"/></svg></p>
+      <p class="b me reply"><span><b>Your love</b>Drawing</span>the big one is mine<i class="react" aria-label="They reacted with a laugh">😂</i></p>
+      <p class="next" id="next" aria-hidden="true"></p>
+      <canvas class="typing" id="typing" aria-hidden="true"></canvas>
     </div>
     <div>
       <h2>One question a day</h2>
@@ -105,6 +108,7 @@
         <small>Only here on the page, nothing is sent.</small></div>
         <div class="both" id="both" aria-live="polite" hidden><div class="box"><b>Your love</b>the way you laugh at your own jokes</div><div class="box you"><b>You</b><span id="yours"></span></div></div>
       </form>
+      <p class="safe"><svg viewBox="0 0 24 24" width="24" aria-hidden="true"><path fill="#E8456B" d="M17 9V7A5 5 0 0 0 7 7v2a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7a3 3 0 0 0-3-3zM9 7a3 3 0 0 1 6 0v2H9z"/></svg><span><b>Just between you two</b>With end-to-end encryption on, only your two phones can read your chats and answers. Not even us.</span></p>
     </div>
   </div></section>
 </main>

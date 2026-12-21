@@ -768,14 +768,114 @@ void main() {
   touch.addEventListener('pointerup', (e) => e.pointerType !== 'mouse' && lift());
 
   // ---------- Chat and the question ----------
-  document.querySelectorAll('.b').forEach((b, i) => b.style.setProperty('--n', i));
   $('bars').innerHTML = [9, 16, 26, 14, 30, 22, 12, 28, 18, 32, 20, 10, 24, 15, 8].map((h, i) => `<i style="height:${h}px;--n:${i}"></i>`).join('');
-  new IntersectionObserver((seen, me) => {
-    const e = seen.at(-1);
-    if (!e.isIntersecting) return;
-    e.target.classList.add('go');
-    me.disconnect();
-  }, { threshold: 0.4 }).observe($('chat'));
+  // The app's typing bubble (TypingHearts.tsx): hearts on a wave, or a heart beating with a voice.
+  {
+    const chat = $('chat');
+    const typing = $('typing');
+    const tx = typing.getContext('2d');
+    typing.width = 160 * dpr;
+    typing.height = 90 * dpr;
+    let [chatSeen, chatting, typed, recording, spot] = [false, false, 0, false, null];
+    const blend = (up) => `rgb(${[[249, 232], [188, 69], [203, 107]].map(([from, to]) => Math.round(from + (to - from) * up)).join()})`;
+    const deg = Math.PI / 180;
+    const voice = (at) => {
+      const word = Math.max(0, Math.sin(at * 2.3) + 0.5 * Math.sin(at * 3.7 + 1) + 0.25);
+      return Math.min(1, word * (0.55 + 0.45 * Math.abs(Math.sin(at * 9.1))));
+    };
+    /** Small hearts that come off and drift away. */
+    const driftAway = (many, seconds, each) => {
+      for (let i = 0; i < many; i++) {
+        const round = typed / seconds + i / many;
+        const f = round - Math.floor(round);
+        const id = Math.floor(round) * many + i;
+        tx.globalAlpha = 0.9 * Math.min(1, f * 5) * (1 - f) * (1 - f);
+        drawHeart(tx, each(f, id), 33 - 34 * f, 16 * deg * Math.sin(f * 4 + id), 5 + 3.5 * seeded(id + 0.5), '#F2708D');
+      }
+      tx.globalAlpha = 1;
+    };
+    const glowing = (x, y, turn, size, color, light) => {
+      tx.shadowColor = `rgba(232,69,107,${light})`;
+      tx.shadowBlur = 10 * dpr;
+      tx.shadowOffsetY = 2 * dpr;
+      drawHeart(tx, x, y, turn, size, color);
+      tx.shadowColor = 'transparent';
+    };
+    const paintTyping = () => {
+      // In the app's points, as much bigger as the messages here are. The bubble's own corner is at 10, 78.
+      const z = 1.25 * dpr;
+      tx.setTransform(1, 0, 0, 1, 0, 0);
+      tx.clearRect(0, 0, typing.width, typing.height);
+      tx.setTransform(z, 0, 0, z, 10 * dpr, 78 * dpr - 58 * z);
+      tx.fillStyle = '#fff';
+      tx.shadowColor = '#c7304f1a';
+      tx.shadowBlur = 8 * dpr;
+      tx.shadowOffsetY = 2 * dpr;
+      tx.beginPath();
+      tx.roundRect(0, 20, recording ? 118 : 78, 38, [20, 20, 20, 7]);
+      tx.fill();
+      tx.shadowColor = 'transparent';
+      if (recording) {
+        driftAway(5, 2.2, (f, id) => 21 + 84 * f * seeded(id) + 4 * Math.sin(f * 5 + id));
+        for (let i = 0; i < 11; i++) {
+          const level = voice(typed - i * 0.085);
+          const h = 4 + 18 * level;
+          tx.globalAlpha = 1 - (0.5 * i) / 11;
+          tx.fillStyle = blend(Math.min(1, level * 1.4));
+          tx.beginPath();
+          tx.roundRect(37 + i * 6.4, 39 - h / 2, 3.6, h, 1.8);
+          tx.fill();
+        }
+        tx.globalAlpha = 1;
+        const loud = voice(typed);
+        return glowing(21, 39.5, 5 * deg * Math.sin(typed * 2.6), 13.5 + 5 * loud, '#E8456B', 0.35 * loud);
+      }
+      driftAway(4, 2.4, (f, id) => 21 + 36 * seeded(id) + 5 * Math.sin(f * 5 + id));
+      for (let i = 0; i < 3; i++) {
+        const phase = typed * 4.4 - i * 0.95;
+        const wave = 0.5 + 0.5 * Math.sin(phase);
+        const up = wave * wave * (3 - 2 * wave);
+        glowing(21 + i * 18, 41.2 - 5.4 * up, 8 * deg * Math.cos(phase), 11 + 4.2 * up, blend(up), 0.4 * up);
+      }
+    };
+    const type = loop((steps) => {
+      typed += steps / 60;
+      paintTyping();
+      return chatSeen && !still;
+    });
+    const place = () => {
+      if (spot) [typing.style.left, typing.style.top] = [`${spot.offsetLeft - 10}px`, `${spot.offsetTop - 30}px`];
+    };
+    const showTyping = (at, voiced = false) => {
+      [spot, recording] = [at, voiced];
+      place();
+      typing.classList.add('on');
+    };
+    const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+    const talk = async () => {
+      for (const b of still ? [] : chat.querySelectorAll('.b')) {
+        const theirs = b.classList.contains('a');
+        await pause(theirs ? 500 : 750);
+        if (theirs) {
+          showTyping(b, b.classList.contains('voice'));
+          await pause(1500);
+          typing.classList.remove('on');
+          await pause(90);
+        }
+        b.classList.add('said');
+      }
+      if (!still) await pause(1900);
+      showTyping($('next'));
+    };
+    new ResizeObserver(place).observe(chat);
+    new IntersectionObserver((seen) => {
+      chatSeen = seen.at(-1).isIntersecting;
+      if (!chatSeen) return;
+      type();
+      if (!chatting) void talk();
+      chatting = true;
+    }, { threshold: 0.25 }).observe(chat);
+  }
   const field = $('answer');
   field.addEventListener('animationend', () => field.classList.remove('nope'));
   $('ask').addEventListener('submit', (e) => {
